@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **CLI LXC creation**: Allocate managed data mounts and override runtime environment variables or the entrypoint when creating a container. Runtime overrides are applied after template import and before optional startup.
+
 ## [1.4.5] - 2026-11-13
 
 ### Added

@@ -434,8 +434,19 @@ pvetui guests create vm --node pve01 --name myvm --disk-storage local-zfs --disk
 | `--bridge` | no | vmbr0 | |
 | `--unprivileged` | no | true | |
 | `--nesting` | no | true | Enable Docker/nested containers |
+| `--mount` | no | — | Repeat `STORAGE:SIZE_GIB:/PATH[:backup]` to allocate managed data volumes |
+| `--env` | no | — | Repeat `NAME=VALUE` to override non-secret runtime environment keys |
+| `--entrypoint` | no | — | Override the image startup command and arguments |
 | `--start` | no | false | Start after create |
 | `--no-wait` | no | false | Return UPID immediately |
+
+For OCI images, pull first and pass the full resulting volume ID to `--template`.
+When using `--env` or `--entrypoint`, omit `--no-wait`: pvetui waits for
+creation, merges imported environment defaults with overrides, configures the
+stopped LXC, and only then starts it if requested. A config failure leaves the
+created LXC stopped for inspection; use its returned VMID rather than retrying
+creation blindly. Mounts survive restarts but are not automatically carried over
+to a replacement LXC. Do not pass credentials through these flags.
 
 **JSON shape — guests create:**
 ```json

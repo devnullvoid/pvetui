@@ -527,6 +527,11 @@ pvetui guests create lxc --node pve01 --hostname myct --rootfs-storage local-zfs
 pvetui guests create lxc --node pve01 --hostname myct --rootfs-storage local-zfs \
   --template debian-12-standard --memory 1024 --swap 512 --start
 
+# Create an LXC from an already pulled OCI image with a managed data mount
+pvetui guests create lxc --node pve01 --hostname myapp --rootfs-storage local-lvm \
+  --template local:vztmpl/myapp.tar --mount local-lvm:2:/data:backup \
+  --env APP_MODE=production --start
+
 # Migrate a guest to another node (mode selected automatically)
 pvetui guests migrate 100 pve02
 pvetui guests migrate 100 pve02 --offline --target-storage shared-ssd
@@ -534,6 +539,12 @@ pvetui guests migrate 200 pve02 --target-storage shared-ssd
 pvetui guests migrate 100 pve02 --wait-timeout 2h
 pvetui guests migrate 100 pve02 --no-wait   # return UPID immediately
 ```
+
+Repeat `--mount STORAGE:SIZE_GIB:/PATH[:backup]` for multiple managed volumes.
+Mounts persist across restarts, not automatically across guest deletion or replacement.
+Repeat `--env NAME=VALUE` for non-secret overrides, or use `--entrypoint 'COMMAND ARGS'`
+to replace the image startup command. These options require node support for the
+native runtime settings and cannot be combined with `--no-wait`.
 
 `exec` automatically wraps commands in `/bin/sh -c` on Linux guests and `powershell.exe` on Windows guests. The guest must be running with the QEMU guest agent active.
 

@@ -1092,6 +1092,7 @@ type guestCreateOutput struct {
 	UPID       string `json:"upid"`
 	Status     string `json:"status"`
 	ExitStatus string `json:"exit_status,omitempty"`
+	StartUPID  string `json:"start_upid,omitempty"`
 }
 
 func newGuestsCreateVMCmd() *cobra.Command {
@@ -1260,6 +1261,9 @@ func newGuestsCreateLXCCmd() *cobra.Command {
 	cmd.Flags().String("bridge", "vmbr0", "Network bridge")
 	cmd.Flags().Bool("unprivileged", true, "Run as unprivileged container")
 	cmd.Flags().Bool("nesting", true, "Enable nesting (allows Docker inside container)")
+	cmd.Flags().StringArray("mount", nil, "Managed data mount STORAGE:SIZE_GIB:/PATH[:backup] (repeatable)")
+	cmd.Flags().StringArray("env", nil, "Non-secret runtime override NAME=VALUE (repeatable)")
+	cmd.Flags().String("entrypoint", "", "Override the container's startup command and arguments")
 	cmd.Flags().Bool("start", false, "Start container after creation")
 	addNoWaitFlag(cmd)
 
@@ -1274,6 +1278,17 @@ func newGuestsCreateLXCCmd() *cobra.Command {
 }
 
 func runGuestsCreateLXC(cmd *cobra.Command, _ []string) error {
+	mountArgs, _ := cmd.Flags().GetStringArray("mount")
+	envArgs, _ := cmd.Flags().GetStringArray("env")
+	entrypoint, _ := cmd.Flags().GetString("entrypoint")
+	mounts, runtime, err := parseLXCCreateExtras(mountArgs, envArgs, entrypoint)
+	if err != nil {
+		return printError(err)
+	}
+	configure := len(runtime.Environment) > 0 || runtime.Entrypoint != ""
+	if configure && getNoWait(cmd) {
+		return printError(fmt.Errorf("--env and --entrypoint require waiting for creation; omit --no-wait"))
+	}
 	session, err := initCLISession(cmd)
 	if err != nil {
 		return printError(err)
@@ -1300,7 +1315,7 @@ func runGuestsCreateLXC(cmd *cobra.Command, _ []string) error {
 		return printError(fmt.Errorf("--swap must be >= 0"))
 	}
 
-	ctx := context.Background()
+	ctx := cmd.Context()
 
 	node, err := session.findNodeByName(ctx, nodeName)
 	if err != nil {
@@ -1354,7 +1369,8 @@ func runGuestsCreateLXC(cmd *cobra.Command, _ []string) error {
 		Bridge:        bridge,
 		Unprivileged:  unprivileged,
 		Nesting:       nesting,
-		Start:         start,
+		Start:         start && !configure,
+		Mounts:        mounts,
 	}
 
 	upid, err := client.CreateLXC(nodeName, options)
@@ -1384,7 +1400,56 @@ func runGuestsCreateLXC(cmd *cobra.Command, _ []string) error {
 		return printError(waitErr)
 	}
 
+	if configure {
+		if err := client.ConfigureLXCRuntime(ctx, nodeName, vmid, runtime); err != nil {
+			out.Status = "failed"
+			out.ExitStatus = ""
+			_ = printJSON(out)
+			return printError(fmt.Errorf("LXC %d was created and not started: %w", vmid, err))
+		}
+		if start {
+			vm := &api.VM{ID: vmid, Node: nodeName, Type: api.VMTypeLXC}
+			out.StartUPID, err = client.StartVM(vm)
+			out.ExitStatus = ""
+			if err == nil {
+				out.ExitStatus, err = waitForTask(ctx, client, nodeName, out.StartUPID, "start LXC")
+			}
+			if err != nil {
+				out.Status = "failed"
+				_ = printJSON(out)
+				return printError(fmt.Errorf("LXC %d was created but startup could not be confirmed: %w", vmid, err))
+			}
+		}
+	}
+
 	return printJSON(out)
+}
+
+func parseLXCCreateExtras(mountArgs, envArgs []string, entrypoint string) ([]api.LXCMount, api.LXCRuntimeOptions, error) {
+	runtime := api.LXCRuntimeOptions{Entrypoint: entrypoint, Environment: make(map[string]string, len(envArgs))}
+	for _, arg := range envArgs {
+		name, value, ok := strings.Cut(arg, "=")
+		if !ok {
+			return nil, runtime, fmt.Errorf("--env requires NAME=VALUE")
+		}
+		runtime.Environment[name] = value
+	}
+	if err := runtime.Validate(); err != nil {
+		return nil, runtime, err
+	}
+	mounts := make([]api.LXCMount, 0, len(mountArgs))
+	for _, arg := range mountArgs {
+		parts := strings.Split(arg, ":")
+		if len(parts) < 3 || len(parts) > 4 || (len(parts) == 4 && parts[3] != "backup") {
+			return nil, runtime, fmt.Errorf("--mount requires STORAGE:SIZE_GIB:/PATH[:backup]")
+		}
+		size, err := strconv.Atoi(parts[1])
+		if err != nil || size <= 0 {
+			return nil, runtime, fmt.Errorf("--mount size must be a positive integer in GiB")
+		}
+		mounts = append(mounts, api.LXCMount{Storage: parts[0], SizeGB: size, Target: parts[2], Backup: len(parts) == 4})
+	}
+	return mounts, runtime, nil
 }
 
 // resolveLXCTemplateFromStorage resolves a package name to a storage volid by
