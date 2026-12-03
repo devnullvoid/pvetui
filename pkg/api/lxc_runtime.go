@@ -12,10 +12,10 @@ import (
 
 // LXCMount allocates a Proxmox-managed volume at a guest path during creation.
 type LXCMount struct {
-	Storage string
-	SizeGB  int
-	Target  string
-	Backup  bool
+	Storage string `yaml:"storage"`
+	SizeGB  int    `yaml:"size_gib"`
+	Target  string `yaml:"target"`
+	Backup  bool   `yaml:"backup"`
 }
 
 var (
@@ -24,7 +24,8 @@ var (
 	lxcControl     = regexp.MustCompile(`[\x00-\x08\x0a-\x1f\x7f]`)
 )
 
-func addLXCMounts(data map[string]interface{}, mounts []LXCMount) error {
+// ValidateLXCMounts validates managed volume requests without contacting Proxmox.
+func ValidateLXCMounts(mounts []LXCMount) error {
 	if len(mounts) > 256 {
 		return fmt.Errorf("at most 256 LXC mount points are supported")
 	}
@@ -41,6 +42,15 @@ func addLXCMounts(data map[string]interface{}, mounts []LXCMount) error {
 			return fmt.Errorf("mount %d duplicates a guest path", i+1)
 		}
 		targets[mount.Target] = true
+	}
+	return nil
+}
+
+func addLXCMounts(data map[string]interface{}, mounts []LXCMount) error {
+	if err := ValidateLXCMounts(mounts); err != nil {
+		return err
+	}
+	for i, mount := range mounts {
 		backup := 0
 		if mount.Backup {
 			backup = 1

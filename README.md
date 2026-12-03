@@ -546,6 +546,9 @@ Repeat `--env NAME=VALUE` for non-secret overrides, or use `--entrypoint 'COMMAN
 to replace the image startup command. These options require node support for the
 native runtime settings and cannot be combined with `--no-wait`.
 
+To preview multiple OCI-backed LXCs together, see
+[OCI LXC stack planning](docs/OCI_STACKS.md).
+
 `exec` automatically wraps commands in `/bin/sh -c` on Linux guests and `powershell.exe` on Windows guests. The guest must be running with the QEMU guest agent active.
 
 Commands that produce Proxmox tasks (`create`, `migrate`, `resize`) block until completion by default. Pass `--no-wait` to return the task UPID immediately.

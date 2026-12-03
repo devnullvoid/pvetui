@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **OCI LXC stacks**: Preview a stack YAML file with `stacks plan`, or use `stacks up --yes` to pull images, create unprivileged LXCs, and start services on one Proxmox node. Reruns can resume stopped guests without replacing them.
+
 - **CLI LXC creation**: Allocate managed data mounts and override runtime environment variables or the entrypoint when creating a container. Runtime overrides are applied after template import and before optional startup.
 
 ## [1.4.5] - 2026-11-13

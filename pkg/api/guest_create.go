@@ -36,6 +36,7 @@ type LXCCreateOptions struct {
 	Nesting       bool
 	Start         bool
 	Mounts        []LXCMount
+	Tags          []string
 }
 
 // GetNextID returns the next free VMID, optionally validating a requested one.
@@ -185,6 +186,9 @@ func (c *Client) CreateLXC(nodeName string, options LXCCreateOptions) (string, e
 	}
 	if err := addLXCMounts(data, options.Mounts); err != nil {
 		return "", err
+	}
+	if len(options.Tags) > 0 {
+		data["tags"] = strings.Join(options.Tags, ";")
 	}
 	if options.Nesting {
 		data["features"] = "nesting=1"

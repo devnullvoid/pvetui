@@ -70,6 +70,8 @@ with `pvetui --startup-page guests` to override its configured initial view.
 | `pvetui guests shell <vmid>` | Open an interactive shell inside a guest |
 | `pvetui guests create vm` | Create a QEMU VM |
 | `pvetui guests create lxc` | Create an LXC container |
+| `pvetui --profile <profile> stacks plan <file>` | Preview an OCI LXC stack without changing Proxmox |
+| `pvetui --profile <profile> stacks up <file> --yes` | Create or start OCI LXC stack services without replacing them |
 | `pvetui guests migrate <vmid> <node>` | Migrate a guest to another node |
 | `pvetui tasks list` | List recent cluster tasks |
 | `pvetui storage list` | List storages across the cluster |
@@ -447,6 +449,14 @@ stopped LXC, and only then starts it if requested. A config failure leaves the
 created LXC stopped for inspection; use its returned VMID rather than retrying
 creation blindly. Mounts survive restarts but are not automatically carried over
 to a replacement LXC. Do not pass credentials through these flags.
+
+For a multi-service preview, run
+`pvetui --profile <single-profile> stacks plan stack.yaml`. See the
+[stack file example](../../docs/OCI_STACKS.md). Planning is read-only. Apply only
+when deployment is authorized, using `stacks up <file> --yes` with unique
+cluster-wide VMIDs in the manifest. Review `blocked` and `replace-required`
+findings before deploying. Replan after failures; do not remove or replace guests
+just to get a clean run.
 
 **JSON shape — guests create:**
 ```json

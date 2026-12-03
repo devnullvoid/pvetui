@@ -1,0 +1,85 @@
+package stacks
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/devnullvoid/pvetui/pkg/api"
+)
+
+const sample = `version: 1
+name: demo
+node: pve2
+image_storage: local
+rootfs_storage: local-lvm
+services:
+  redis:
+    image: redis:7-alpine
+    mounts:
+      - storage: local-lvm
+        size_gib: 1
+        target: /data
+  nginx:
+    image: nginx:latest
+    environment:
+      APP_MODE: test
+`
+
+func TestReadManifest(t *testing.T) {
+	m, err := ReadManifest(strings.NewReader(sample))
+	require.NoError(t, err)
+	require.Equal(t, "test", m.Services["nginx"].Environment["APP_MODE"])
+	require.Equal(t, "/data", m.Services["redis"].Mounts[0].Target)
+	for _, input := range []string{
+		sample + "---\n{}\n",
+		sample + "    unknown: sensitive-marker\n",
+		strings.Replace(sample, "version: 1", "version: 2", 1),
+		strings.Replace(sample, "target: /data", "target: /", 1),
+		strings.Replace(sample, "nginx:latest", "https://example.invalid/foo", 1),
+	} {
+		_, err := ReadManifest(strings.NewReader(input))
+		require.Error(t, err)
+		require.NotContains(t, err.Error(), "sensitive-marker")
+	}
+}
+
+func TestBuildPlan(t *testing.T) {
+	m, err := ReadManifest(strings.NewReader(sample))
+	require.NoError(t, err)
+	storage := []*api.Storage{
+		{Name: "local", Content: "iso,vztmpl"},
+		{Name: "local-lvm", Content: "rootdir,images"},
+	}
+	owner := tag("pvetui-stack-", "demo\x00nginx")
+	image := tag("pvetui-image-", "nginx:latest")
+	stopped := &api.VM{ID: 233, Name: "demo-nginx", Type: api.VMTypeLXC, Status: api.VMStatusStopped, Tags: owner + ";" + image}
+	for _, tc := range []struct {
+		name   string
+		guests []*api.VM
+		want   string
+	}{
+		{name: "empty", want: "create"},
+		{name: "untagged collision", guests: []*api.VM{{Name: "demo-nginx"}}, want: "blocked"},
+		{name: "owned stopped", guests: []*api.VM{stopped}, want: "start"},
+		{name: "owned running", guests: []*api.VM{{ID: 233, Name: "demo-nginx", Type: api.VMTypeLXC, Status: api.VMStatusRunning, Tags: stopped.Tags}}, want: "unchanged"},
+		{name: "multiple owners", guests: []*api.VM{stopped, stopped}, want: "blocked"},
+		{name: "image changed", guests: []*api.VM{{ID: 233, Name: "demo-nginx", Type: api.VMTypeLXC, Tags: owner + ";" + tag("pvetui-image-", "nginx:old")}}, want: "replace-required"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			actions, err := BuildPlan(m, storage, tc.guests)
+			require.NoError(t, err)
+			require.Len(t, actions, 2)
+			require.Equal(t, "nginx", actions[0].Service)
+			require.Equal(t, tc.want, actions[0].Action)
+			require.Equal(t, "create", actions[1].Action)
+		})
+	}
+	_, err = BuildPlan(m, storage[:1], nil)
+	require.ErrorContains(t, err, "rootdir")
+	redis := m.Services["redis"]
+	redis.Mounts[0].Storage = "missing"
+	_, err = BuildPlan(m, storage, nil)
+	require.ErrorContains(t, err, "mount storage")
+}
