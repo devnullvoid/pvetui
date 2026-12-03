@@ -72,6 +72,8 @@ with `pvetui --startup-page guests` to override its configured initial view.
 | `pvetui guests create lxc` | Create an LXC container |
 | `pvetui --profile <profile> stacks plan <file>` | Preview an OCI LXC stack without changing Proxmox |
 | `pvetui --profile <profile> stacks up <file> --yes` | Create or start OCI LXC stack services without replacing them |
+| `pvetui --profile <profile> stacks status <file>` | Inspect observed state of declared stack services |
+| `pvetui --profile <profile> stacks stop <file> --yes` | Gracefully shut down owned stack LXCs without deleting guests or data |
 | `pvetui guests migrate <vmid> <node>` | Migrate a guest to another node |
 | `pvetui tasks list` | List recent cluster tasks |
 | `pvetui storage list` | List storages across the cluster |

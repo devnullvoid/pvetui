@@ -13,7 +13,7 @@ import (
 )
 
 func newStacksCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "stacks", Short: "Plan and deploy OCI LXC stacks"}
+	cmd := &cobra.Command{Use: "stacks", Short: "Manage OCI LXC stacks"}
 	plan := &cobra.Command{
 		Use:   "plan <file>",
 		Short: "Preview stack changes without modifying Proxmox",
@@ -27,16 +27,29 @@ func newStacksCmd() *cobra.Command {
 		RunE:  runStacks,
 	}
 	up.Flags().Bool("yes", false, "Confirm image pulls and guest creation or startup")
-	cmd.AddCommand(plan, up)
+	status := &cobra.Command{
+		Use:   "status <file>",
+		Short: "Show observed states of stack services",
+		Args:  cobra.ExactArgs(1),
+		RunE:  runStacks,
+	}
+	stop := &cobra.Command{
+		Use:   "stop <file>",
+		Short: "Gracefully shut down owned stack services without deleting them",
+		Args:  cobra.ExactArgs(1),
+		RunE:  runStacks,
+	}
+	stop.Flags().Bool("yes", false, "Confirm graceful shutdown of stack services")
+	cmd.AddCommand(plan, up, status, stop)
 	return cmd
 }
 
 func runStacks(cmd *cobra.Command, args []string) error {
-	apply := cmd.Name() == "up"
-	if apply {
+	operation := cmd.Name()
+	if operation == "up" || operation == "stop" {
 		confirmed, _ := cmd.Flags().GetBool("yes")
 		if !confirmed {
-			return printError(fmt.Errorf("stacks up requires --yes; use stacks plan to preview changes"))
+			return printError(fmt.Errorf("stacks %s requires --yes", operation))
 		}
 	}
 	profile, _ := cmd.Flags().GetString("profile")
@@ -78,11 +91,22 @@ func runStacks(cmd *cobra.Command, args []string) error {
 	if !online {
 		return printError(fmt.Errorf("node %q is not online or visible in profile %q", manifest.Node, profile))
 	}
-	storages, err := client.GetNodeStorages(manifest.Node)
+	backend := stackBackend{client: client, node: manifest.Node}
+	guests, err := backend.ListGuests(cmd.Context())
 	if err != nil {
 		return printError(err)
 	}
-	guests, err := client.ListNodeGuestsContext(cmd.Context(), manifest.Node)
+	switch operation {
+	case "status":
+		return printStackActions(cmd, manifest, profile, stacks.Status(manifest, guests))
+	case "stop":
+		results, stopErr := stacks.Stop(cmd.Context(), backend, manifest, guests)
+		if stopErr != nil {
+			return printError(stopErr)
+		}
+		return printStackActions(cmd, manifest, profile, results)
+	}
+	storages, err := client.GetNodeStorages(manifest.Node)
 	if err != nil {
 		return printError(err)
 	}
@@ -90,8 +114,8 @@ func runStacks(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return printError(err)
 	}
-	if apply {
-		results, applyErr := stacks.Up(cmd.Context(), stackBackend{client: client, node: manifest.Node}, manifest, actions)
+	if operation == "up" {
+		results, applyErr := stacks.Up(cmd.Context(), backend, manifest, actions)
 		if applyErr != nil {
 			return printError(applyErr)
 		}
@@ -110,7 +134,11 @@ func printStackActions(cmd *cobra.Command, manifest stacks.Manifest, profile str
 			}
 			rows = append(rows, []string{action.Service, action.Hostname, action.Image, id, action.Action, action.Reason})
 		}
-		printTable([]string{"SERVICE", "HOSTNAME", "IMAGE", "VMID", "ACTION", "REASON"}, rows)
+		column := "ACTION"
+		if cmd.Name() == "status" || cmd.Name() == "stop" {
+			column = "STATE"
+		}
+		printTable([]string{"SERVICE", "HOSTNAME", "IMAGE", "VMID", column, "REASON"}, rows)
 		return nil
 	}
 	return printJSON(struct {
@@ -124,6 +152,19 @@ func printStackActions(cmd *cobra.Command, manifest stacks.Manifest, profile str
 type stackBackend struct {
 	client *api.Client
 	node   string
+}
+
+func (b stackBackend) ListGuests(ctx context.Context) ([]*api.VM, error) {
+	return b.client.ListNodeGuestsContext(ctx, b.node)
+}
+
+func (b stackBackend) Shutdown(ctx context.Context, id int) error {
+	upid, err := b.client.ShutdownVM(&api.VM{Node: b.node, ID: id, Type: api.VMTypeLXC})
+	if err != nil {
+		return err
+	}
+	_, err = waitForTask(ctx, b.client, b.node, upid, "shut down stack LXC")
+	return err
 }
 
 func (b stackBackend) CheckID(id int) error {

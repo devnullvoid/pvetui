@@ -117,32 +117,15 @@ func BuildPlan(m Manifest, storages []*api.Storage, guests []*api.VM) ([]Action,
 			}
 		}
 		a := Action{Service: name, Hostname: m.Name + "-" + name, Image: s.Image, VMID: s.VMID, Action: "create"}
-		owner, image := serviceTags(m.Name, name, s.Image)
-		var owned *api.VM
-		collision := false
-		for _, guest := range guests {
-			if guest == nil {
-				continue
-			}
-			tags := strings.Split(guest.Tags, ";")
-			if hasTag(tags, owner) {
-				if owned != nil {
-					collision = true
-				}
-				owned = guest
-			} else if strings.EqualFold(guest.Name, a.Hostname) || (s.VMID != 0 && guest.ID == s.VMID) {
-				collision = true
-			}
-		}
+		_, image := serviceTags(m.Name, name, s.Image)
+		owned, reason := findOwned(m.Name, a, guests)
 		switch {
-		case collision:
-			a.Action, a.Reason = "blocked", "hostname or VMID collision, or duplicate ownership"
+		case reason != "":
+			a.Action, a.Reason = "blocked", reason
 		case owned != nil:
 			a.VMID = owned.ID
 			tags := strings.Split(owned.Tags, ";")
 			switch {
-			case owned.ID <= 0 || (s.VMID != 0 && owned.ID != s.VMID) || owned.Type != api.VMTypeLXC || owned.Template || owned.Name != a.Hostname:
-				a.Action, a.Reason = "blocked", "owned guest does not match the expected LXC"
 			case countTags(tags, "pvetui-image-") != 1:
 				a.Action, a.Reason = "blocked", "owned guest has missing or ambiguous image metadata"
 			case !hasTag(tags, image):
@@ -158,6 +141,29 @@ func BuildPlan(m Manifest, storages []*api.Storage, guests []*api.VM) ([]Action,
 		actions = append(actions, a)
 	}
 	return actions, nil
+}
+
+func findOwned(stack string, expected Action, guests []*api.VM) (*api.VM, string) {
+	owner, _ := serviceTags(stack, expected.Service, expected.Image)
+	var owned *api.VM
+	for _, guest := range guests {
+		if guest == nil {
+			continue
+		}
+		if hasTag(strings.Split(guest.Tags, ";"), owner) {
+			if owned != nil {
+				return nil, "duplicate stack ownership"
+			}
+			owned = guest
+		} else if strings.EqualFold(guest.Name, expected.Hostname) || (expected.VMID != 0 && guest.ID == expected.VMID) {
+			return nil, "hostname or VMID collision"
+		}
+	}
+	if owned != nil && (owned.ID <= 0 || (expected.VMID != 0 && owned.ID != expected.VMID) ||
+		owned.Type != api.VMTypeLXC || owned.Template || owned.Name != expected.Hostname) {
+		return nil, "owned guest does not match the expected LXC"
+	}
+	return owned, ""
 }
 
 func serviceTags(stack, service, image string) (string, string) {

@@ -70,3 +70,20 @@ retry. A stopped, owned guest is configured before it starts; an already running
 guest is left alone. Don't run concurrent deployments against the same stack.
 There is no automatic rollback, service readiness check, or deletion. Managed
 mounts are not automatically reattached to replacement guests.
+
+## Inspect and Stop
+
+```bash
+pvetui --profile pve2 stacks status stack.yaml --output table
+pvetui --profile pve2 stacks stop stack.yaml --yes
+```
+
+`status` reports the observed state of declared services without querying
+storage. The image column shows the requested reference, not the running
+image. A missing service is not visible on the selected node; this is not a
+cluster-wide absence check. JSON reports the state in each row's `action` field.
+
+`stop` requires explicit VMIDs and skips missing or already stopped services.
+It rejects ambiguous ownership before changing anything, then rechecks each
+running guest before requesting graceful shutdown. A failed shutdown stops the
+run; there is no forced stop, deletion, or volume removal.
