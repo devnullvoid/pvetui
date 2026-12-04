@@ -49,7 +49,16 @@ func newStacksCmd() *cobra.Command {
 	replace.Flags().Int("candidate-vmid", 0, "Unused cluster-wide VMID for the replacement candidate")
 	replace.Flags().Bool("yes", false, "Confirm creation and transfer of the source data mount")
 	_ = replace.MarkFlagRequired("candidate-vmid")
-	cmd.AddCommand(plan, up, status, stop, replace)
+	rollback := &cobra.Command{
+		Use:   "rollback <file> <service>",
+		Short: "Preview or return a trial data mount to its original LXC",
+		Args:  cobra.ExactArgs(2),
+		RunE:  runStacks,
+	}
+	rollback.Flags().Int("candidate-vmid", 0, "Exact VMID of the replacement candidate")
+	rollback.Flags().Bool("yes", false, "Confirm candidate shutdown and return of the data mount")
+	_ = rollback.MarkFlagRequired("candidate-vmid")
+	cmd.AddCommand(plan, up, status, stop, replace, rollback)
 	return cmd
 }
 
@@ -115,16 +124,21 @@ func runStacks(cmd *cobra.Command, args []string) error {
 		}
 		return printStackActions(cmd, manifest, profile, results)
 	}
-	storages, err := client.GetNodeStorages(manifest.Node)
-	if err != nil {
-		return printError(err)
-	}
-	if operation == "replace" {
+	if operation == "replace" || operation == "rollback" {
 		candidate, _ := cmd.Flags().GetInt("candidate-vmid")
 		apply, _ := cmd.Flags().GetBool("yes")
-		result, replaceErr := stacks.TrialReplacement(cmd.Context(), backend, manifest, storages, guests, args[1], candidate, apply)
-		if replaceErr != nil {
-			return printError(fmt.Errorf("replacement of %s (%d -> %d): %w; inspect both VMIDs before retrying", result.Service, result.Source, result.Candidate, replaceErr))
+		var result stacks.Replacement
+		if operation == "rollback" {
+			result, err = stacks.RollbackReplacement(cmd.Context(), backend, manifest, guests, args[1], candidate, apply)
+		} else {
+			storages, storageErr := client.GetNodeStorages(manifest.Node)
+			if storageErr != nil {
+				return printError(storageErr)
+			}
+			result, err = stacks.TrialReplacement(cmd.Context(), backend, manifest, storages, guests, args[1], candidate, apply)
+		}
+		if err != nil {
+			return printError(fmt.Errorf("%s for %s (source %d, candidate %d): %w; inspect both VMIDs before retrying", operation, result.Service, result.Source, result.Candidate, err))
 		}
 		if getOutputFormat(cmd) == outputTable {
 			printTable([]string{"SERVICE", "SOURCE", "CANDIDATE", "MOUNT", "VOLUME", "STATE"}, [][]string{{
@@ -133,6 +147,10 @@ func runStacks(cmd *cobra.Command, args []string) error {
 			return nil
 		}
 		return printJSON(result)
+	}
+	storages, err := client.GetNodeStorages(manifest.Node)
+	if err != nil {
+		return printError(err)
 	}
 	actions, err := stacks.BuildPlan(manifest, storages, guests)
 	if err != nil {

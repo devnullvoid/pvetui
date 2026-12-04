@@ -3,6 +3,7 @@ package stacks
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -19,6 +20,16 @@ type replacementTestBackend struct {
 
 func (b *replacementTestBackend) ListGuests(context.Context) ([]*api.VM, error) {
 	return b.guests, nil
+}
+
+func (b *replacementTestBackend) Shutdown(_ context.Context, id int) error {
+	for _, guest := range b.guests {
+		if guest.ID == id {
+			guest.Status = api.VMStatusStopped
+			return nil
+		}
+	}
+	return errors.New("guest missing")
 }
 
 func (b *replacementTestBackend) Create(ctx context.Context, options api.LXCCreateOptions) error {
@@ -56,10 +67,11 @@ func (b *replacementTestBackend) MoveDataMount(_ context.Context, source, target
 	if b.failMove {
 		return errors.New("move failed")
 	}
-	if sourceDigest != "parked-digest" || targetDigest != "candidate-digest" {
+	if sourceDigest != b.configs[source].Digest || targetDigest != b.configs[target].Digest {
 		return errors.New("missing expected digests")
 	}
-	b.configs[target].Mounts[slot] = strings.Replace(b.configs[source].Mounts[slot], "vm-2107-", "vm-2109-", 1)
+	b.configs[target].Mounts[slot] = strings.Replace(b.configs[source].Mounts[slot],
+		fmt.Sprintf("vm-%d-", source), fmt.Sprintf("vm-%d-", target), 1)
 	delete(b.configs[source].Mounts, slot)
 	return nil
 }
@@ -103,5 +115,36 @@ func TestReplacementTrial(t *testing.T) {
 		plan, err := BuildPlan(m, storages, b.guests)
 		require.NoError(t, err)
 		require.Equal(t, "blocked", plan[1].Action)
+		if failMove {
+			_, err = RollbackReplacement(t.Context(), b, m, b.guests, "redis", 2109, true)
+			require.ErrorContains(t, err, "matching mount")
+			continue
+		}
+		result, err = RollbackReplacement(t.Context(), b, m, b.guests, "redis", 2109, false)
+		require.NoError(t, err)
+		require.Equal(t, "rollback-planned", result.State)
+		require.Equal(t, api.VMStatusRunning, b.guests[1].Status)
+		candidateCfg := b.configs[2109]
+		mismatched := candidateCfg
+		mismatched.Tags = replacementTag(m.Name, "redis", 2110, 2109)
+		b.configs[2109] = mismatched
+		_, err = RollbackReplacement(t.Context(), b, m, b.guests, "redis", 2109, true)
+		require.ErrorContains(t, err, "same parked trial")
+		require.Equal(t, api.VMStatusRunning, b.guests[1].Status)
+		b.configs[2109] = candidateCfg
+		b.failMove = true
+		_, err = RollbackReplacement(t.Context(), b, m, b.guests, "redis", 2109, true)
+		require.ErrorContains(t, err, "move failed")
+		require.Contains(t, source.Tags, parkedTag)
+		b.failMove = false
+		result, err = RollbackReplacement(t.Context(), b, m, b.guests, "redis", 2109, true)
+		require.NoError(t, err)
+		require.Equal(t, "rolled-back", result.State)
+		require.Equal(t, "local-lvm:vm-2107-disk-1", result.Volume)
+		require.Equal(t, tags, source.Tags)
+		require.Equal(t, api.VMStatusStopped, b.guests[1].Status)
+		require.Empty(t, b.configs[2109].Mounts)
+		_, err = RollbackReplacement(t.Context(), b, m, b.guests, "redis", 2109, true)
+		require.ErrorContains(t, err, "same parked trial")
 	}
 }

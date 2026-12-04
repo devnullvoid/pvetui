@@ -124,7 +124,24 @@ could modify the data format.
 This moves the only live volume, not a clone. It does not carry over an IP
 address, promote the candidate, or delete either LXC. The parked source is
 blocked from `stacks up`. After an error, inspect both VMIDs and the native
-move task before attempting recovery. To roll back, stop the candidate,
-reassign the verified data mount back to the stopped source, and clear the
-`pvetui-replacement-parked` tag only after verifying the original mount was
-restored. Do not run concurrent apply operations during a trial or recovery.
+move task before attempting recovery. Do not run concurrent apply operations
+during a trial or recovery.
+
+### Roll Back a Trial
+
+```bash
+pvetui --profile pve2 stacks rollback stack.yaml redis --candidate-vmid 2109
+pvetui --profile pve2 stacks rollback stack.yaml redis --candidate-vmid 2109 --yes
+```
+
+Use the same manifest with the original service VMID and mount path. Rollback
+requires matching trial tags on both guests, an empty source data-mount
+configuration, and the expected volume on the candidate. Apply gracefully
+shuts down the candidate if it is running, moves the mount back using both
+config digests, and verifies both configs before clearing the source's parked
+and trial tags. Neither guest is deleted or started. Start the original with
+`stacks up` after restoring its original image reference in the manifest.
+
+Rollback returns the existing volume, not a snapshot; it does not undo data
+format changes made by the candidate. Older trials without paired tags and
+interrupted moves with ambiguous ownership require manual inspection.

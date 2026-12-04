@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **OCI LXC replacement trials**: Preview or stage a same-node candidate and move one managed LVM-thin data mount without deleting or promoting either guest.
+- **OCI LXC replacement trials**: Preview or stage a same-node candidate and move one managed LVM-thin data mount without deleting or promoting either guest. Use `stacks rollback` to return a verified trial mount to the stopped source.
 
 - **OCI LXC stacks**: Preview a stack YAML file with `stacks plan`, or use `stacks up --yes` to pull images, create unprivileged LXCs, and start services on one Proxmox node. Use `stacks status` to inspect services and `stacks stop --yes` to shut them down without deleting them. Reruns can resume stopped guests without replacing them.
 

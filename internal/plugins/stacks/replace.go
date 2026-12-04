@@ -79,7 +79,8 @@ func TrialReplacement(ctx context.Context, backend ReplacementBackend, m Manifes
 	validSource := func(c api.LXCVolumeConfig) bool {
 		return c.Unprivileged && c.Hostname == expected.Hostname && hasTag(strings.Split(c.Tags, ";"), ownerTag)
 	}
-	if !validSource(sourceConfig) || hasTag(strings.Split(sourceConfig.Tags, ";"), parkedTag) {
+	sourceTags := strings.Split(sourceConfig.Tags, ";")
+	if !validSource(sourceConfig) || hasTag(sourceTags, parkedTag) || countTags(sourceTags, "pvetui-trial-") != 0 {
 		return result, fmt.Errorf("source is not an unprivileged stack LXC or already has a replacement trial")
 	}
 	result.Mount, result.Volume, err = matchingDataMount(sourceConfig, source.ID, mount)
@@ -96,7 +97,7 @@ func TrialReplacement(ctx context.Context, backend ReplacementBackend, m Manifes
 	if err != nil {
 		return result, err
 	}
-	candidateTag := tag("pvetui-trial-", m.Name+"\x00"+name+"\x00"+strconv.Itoa(candidate))
+	candidateTag := replacementTag(m.Name, name, source.ID, candidate)
 	err = backend.Create(ctx, api.LXCCreateOptions{
 		VMID: candidate, Hostname: hostname, OSTemplate: archive,
 		RootFSStorage: m.RootStorage, RootFSSizeGB: positiveOr(service.RootSizeGB, 8),
@@ -117,7 +118,7 @@ func TrialReplacement(ctx context.Context, backend ReplacementBackend, m Manifes
 	if !target.Unprivileged || target.Hostname != hostname || !hasTag(strings.Split(target.Tags, ";"), candidateTag) || len(target.Mounts) != 0 {
 		return result, fmt.Errorf("candidate must be the expected unprivileged LXC with no data mounts")
 	}
-	parkedTags := sourceConfig.Tags + ";" + parkedTag
+	parkedTags := sourceConfig.Tags + ";" + parkedTag + ";" + candidateTag
 	if err := backend.SetTags(ctx, source.ID, sourceConfig.Digest, parkedTags); err != nil {
 		return result, fmt.Errorf("mark source as parked: %w", err)
 	}
@@ -126,7 +127,8 @@ func TrialReplacement(ctx context.Context, backend ReplacementBackend, m Manifes
 		return result, err
 	}
 	slot, volume, matchErr := matchingDataMount(parked, source.ID, mount)
-	if !validSource(parked) || !hasTag(strings.Split(parked.Tags, ";"), parkedTag) ||
+	trialTags := strings.Split(parked.Tags, ";")
+	if !validSource(parked) || !hasTag(trialTags, parkedTag) || !hasTag(trialTags, candidateTag) ||
 		matchErr != nil || slot != result.Mount || volume != result.Volume {
 		return result, fmt.Errorf("source configuration changed before volume reassignment")
 	}
@@ -166,6 +168,10 @@ func TrialReplacement(ctx context.Context, backend ReplacementBackend, m Manifes
 		}
 	}
 	return result, fmt.Errorf("candidate running state was not confirmed")
+}
+
+func replacementTag(stack, service string, source, candidate int) string {
+	return tag("pvetui-trial-", fmt.Sprintf("%s\x00%s\x00%d\x00%d", stack, service, source, candidate))
 }
 
 func matchingDataMount(config api.LXCVolumeConfig, id int, mount api.LXCMount) (string, string, error) {
