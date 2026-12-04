@@ -40,7 +40,16 @@ func newStacksCmd() *cobra.Command {
 		RunE:  runStacks,
 	}
 	stop.Flags().Bool("yes", false, "Confirm graceful shutdown of stack services")
-	cmd.AddCommand(plan, up, status, stop)
+	replace := &cobra.Command{
+		Use:   "replace <file> <service>",
+		Short: "Preview or stage a same-node replacement without deleting the source",
+		Args:  cobra.ExactArgs(2),
+		RunE:  runStacks,
+	}
+	replace.Flags().Int("candidate-vmid", 0, "Unused cluster-wide VMID for the replacement candidate")
+	replace.Flags().Bool("yes", false, "Confirm creation and transfer of the source data mount")
+	_ = replace.MarkFlagRequired("candidate-vmid")
+	cmd.AddCommand(plan, up, status, stop, replace)
 	return cmd
 }
 
@@ -110,6 +119,21 @@ func runStacks(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return printError(err)
 	}
+	if operation == "replace" {
+		candidate, _ := cmd.Flags().GetInt("candidate-vmid")
+		apply, _ := cmd.Flags().GetBool("yes")
+		result, replaceErr := stacks.TrialReplacement(cmd.Context(), backend, manifest, storages, guests, args[1], candidate, apply)
+		if replaceErr != nil {
+			return printError(fmt.Errorf("replacement of %s (%d -> %d): %w; inspect both VMIDs before retrying", result.Service, result.Source, result.Candidate, replaceErr))
+		}
+		if getOutputFormat(cmd) == outputTable {
+			printTable([]string{"SERVICE", "SOURCE", "CANDIDATE", "MOUNT", "VOLUME", "STATE"}, [][]string{{
+				result.Service, strconv.Itoa(result.Source), strconv.Itoa(result.Candidate), result.Mount, result.Volume, result.State,
+			}})
+			return nil
+		}
+		return printJSON(result)
+	}
 	actions, err := stacks.BuildPlan(manifest, storages, guests)
 	if err != nil {
 		return printError(err)
@@ -156,6 +180,23 @@ type stackBackend struct {
 
 func (b stackBackend) ListGuests(ctx context.Context) ([]*api.VM, error) {
 	return b.client.ListNodeGuestsContext(ctx, b.node)
+}
+
+func (b stackBackend) ReadVolumeConfig(ctx context.Context, id int) (api.LXCVolumeConfig, error) {
+	return b.client.ReadLXCVolumeConfig(ctx, b.node, id)
+}
+
+func (b stackBackend) SetTags(ctx context.Context, id int, digest, tags string) error {
+	return b.client.SetLXCTags(ctx, b.node, id, digest, tags)
+}
+
+func (b stackBackend) MoveDataMount(ctx context.Context, source, target int, slot, sourceDigest, targetDigest string) error {
+	upid, err := b.client.MoveLXCDataMountTask(ctx, b.node, source, target, slot, sourceDigest, targetDigest)
+	if err != nil {
+		return err
+	}
+	_, err = waitForTask(ctx, b.client, b.node, upid, "move stack data mount")
+	return err
 }
 
 func (b stackBackend) Shutdown(ctx context.Context, id int) error {

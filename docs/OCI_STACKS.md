@@ -87,3 +87,44 @@ cluster-wide absence check. JSON reports the state in each row's `action` field.
 It rejects ambiguous ownership before changing anything, then rechecks each
 running guest before requesting graceful shutdown. A failed shutdown stops the
 run; there is no forced stop, deletion, or volume removal.
+
+## Managed Volume Reassignment
+
+A same-node test on Proxmox VE 9.3.1 moved a managed LVM-thin data mount
+between two stopped, unprivileged OCI LXCs using Proxmox's native volume move.
+The target inherited the mount path and backup flag, and Redis loaded the
+saved data on the replacement. Proxmox renamed the volume for the target VMID
+and removed the source mount entry; it did not create a second copy.
+
+This is not a guarantee that guest deletion preserves data. Do not treat
+detachment alone as independent retention. A future teardown workflow should
+require a verified retention destination or a restorable backup before any
+deletion, and refuse unsupported storage and mount types. It should verify
+ownership on both sides, use source and target config digests, and reconcile
+actual volume ownership after an interrupted move rather than retry blindly.
+Cross-node moves, other backends, and deletion were not tested.
+
+## Replacement Trial
+
+```bash
+pvetui --profile pve2 stacks replace stack.yaml redis --candidate-vmid 2109
+pvetui --profile pve2 stacks replace stack.yaml redis --candidate-vmid 2109 --yes
+```
+
+Keep the original service VMID in the manifest and set the desired candidate
+image and runtime settings there. Shut down the source first. The trial
+requires one owned managed data mount on LVM-thin and a free candidate VMID.
+Without `--yes` it only previews. With confirmation it creates an unprivileged
+candidate on the same node with a distinct hostname, parks the source,
+reassigns the mount with both config digests, and starts the candidate.
+Only the candidate's running state and mount are checked, not app readiness
+or data compatibility. Take a verified backup before testing software that
+could modify the data format.
+
+This moves the only live volume, not a clone. It does not carry over an IP
+address, promote the candidate, or delete either LXC. The parked source is
+blocked from `stacks up`. After an error, inspect both VMIDs and the native
+move task before attempting recovery. To roll back, stop the candidate,
+reassign the verified data mount back to the stopped source, and clear the
+`pvetui-replacement-parked` tag only after verifying the original mount was
+restored. Do not run concurrent apply operations during a trial or recovery.

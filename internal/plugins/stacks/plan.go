@@ -126,6 +126,8 @@ func BuildPlan(m Manifest, storages []*api.Storage, guests []*api.VM) ([]Action,
 			a.VMID = owned.ID
 			tags := strings.Split(owned.Tags, ";")
 			switch {
+			case hasTag(tags, parkedTag):
+				a.Action, a.Reason = "blocked", "replacement trial in progress; inspect volume ownership before recovery"
 			case countTags(tags, "pvetui-image-") != 1:
 				a.Action, a.Reason = "blocked", "owned guest has missing or ambiguous image metadata"
 			case !hasTag(tags, image):
