@@ -145,3 +145,24 @@ and trial tags. Neither guest is deleted or started. Start the original with
 Rollback returns the existing volume, not a snapshot; it does not undo data
 format changes made by the candidate. Older trials without paired tags and
 interrupted moves with ambiguous ownership require manual inspection.
+
+### Promote a Verified Candidate
+
+Verify the application and its data, then shut down the candidate gracefully.
+Keep the original VMID in the manifest and use the candidate's image reference:
+
+```bash
+pvetui --profile pve2 stacks promote stack.yaml redis --candidate-vmid 2109
+pvetui --profile pve2 stacks promote stack.yaml redis --candidate-vmid 2109 --yes
+```
+
+Promotion verifies the paired trial, data mount, and image reference. It renames
+the stopped source to `pvetui-retired-<vmid>` and assigns the service hostname
+and ownership tags to the stopped candidate. It does not move data, change
+network configuration, start a guest, or delete the retired source. If the
+candidate identity update fails after retirement, fix the reported error and
+retry with the original manifest and the same candidate VMID.
+
+After success, update that service's manifest VMID to the candidate ID before
+running `stacks status` or `stacks up`. Trial rollback no longer applies after
+promotion. DNS, address continuity, and application readiness are operator checks.

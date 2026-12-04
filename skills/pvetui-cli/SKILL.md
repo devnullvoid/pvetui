@@ -76,6 +76,7 @@ with `pvetui --startup-page guests` to override its configured initial view.
 | `pvetui --profile <profile> stacks stop <file> --yes` | Gracefully shut down owned stack LXCs without deleting guests or data |
 | `pvetui --profile <profile> stacks replace <file> <service> --candidate-vmid <id>` | Preview a same-node replacement trial; add `--yes` to move the data mount |
 | `pvetui --profile <profile> stacks rollback <file> <service> --candidate-vmid <id>` | Preview a trial rollback; add `--yes` to shut down the candidate and return the data mount |
+| `pvetui --profile <profile> stacks promote <file> <service> --candidate-vmid <id>` | Preview promotion; after verifying and stopping the candidate, add `--yes` to transfer stack ownership |
 | `pvetui guests migrate <vmid> <node>` | Migrate a guest to another node |
 | `pvetui tasks list` | List recent cluster tasks |
 | `pvetui storage list` | List storages across the cluster |

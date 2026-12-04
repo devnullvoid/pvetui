@@ -58,7 +58,16 @@ func newStacksCmd() *cobra.Command {
 	rollback.Flags().Int("candidate-vmid", 0, "Exact VMID of the replacement candidate")
 	rollback.Flags().Bool("yes", false, "Confirm candidate shutdown and return of the data mount")
 	_ = rollback.MarkFlagRequired("candidate-vmid")
-	cmd.AddCommand(plan, up, status, stop, replace, rollback)
+	promote := &cobra.Command{
+		Use:   "promote <file> <service>",
+		Short: "Preview or assign stack identity to a stopped replacement candidate",
+		Args:  cobra.ExactArgs(2),
+		RunE:  runStacks,
+	}
+	promote.Flags().Int("candidate-vmid", 0, "Exact VMID of the verified replacement candidate")
+	promote.Flags().Bool("yes", false, "Confirm retirement of the original and assignment of stack identity")
+	_ = promote.MarkFlagRequired("candidate-vmid")
+	cmd.AddCommand(plan, up, status, stop, replace, rollback, promote)
 	return cmd
 }
 
@@ -124,13 +133,16 @@ func runStacks(cmd *cobra.Command, args []string) error {
 		}
 		return printStackActions(cmd, manifest, profile, results)
 	}
-	if operation == "replace" || operation == "rollback" {
+	if operation == "replace" || operation == "rollback" || operation == "promote" {
 		candidate, _ := cmd.Flags().GetInt("candidate-vmid")
 		apply, _ := cmd.Flags().GetBool("yes")
 		var result stacks.Replacement
-		if operation == "rollback" {
+		switch operation {
+		case "promote":
+			result, err = stacks.PromoteReplacement(cmd.Context(), backend, manifest, guests, args[1], candidate, apply)
+		case "rollback":
 			result, err = stacks.RollbackReplacement(cmd.Context(), backend, manifest, guests, args[1], candidate, apply)
-		} else {
+		default:
 			storages, storageErr := client.GetNodeStorages(manifest.Node)
 			if storageErr != nil {
 				return printError(storageErr)
@@ -164,6 +176,10 @@ func runStacks(cmd *cobra.Command, args []string) error {
 		actions = results
 	}
 	return printStackActions(cmd, manifest, profile, actions)
+}
+
+func (b stackBackend) SetIdentity(ctx context.Context, id int, digest, hostname, tags string) error {
+	return b.client.SetLXCIdentity(ctx, b.node, id, digest, hostname, tags)
 }
 
 func printStackActions(cmd *cobra.Command, manifest stacks.Manifest, profile string, actions []stacks.Action) error {

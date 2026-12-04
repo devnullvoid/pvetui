@@ -46,13 +46,23 @@ func (c *Client) ReadLXCVolumeConfig(ctx context.Context, node string, id int) (
 
 // SetLXCTags updates tags only if the supplied guest configuration digest matches.
 func (c *Client) SetLXCTags(ctx context.Context, node string, id int, digest, tags string) error {
+	return c.updateLXCIdentity(ctx, node, id, digest, map[string]interface{}{"tags": tags})
+}
+
+// SetLXCIdentity changes a stopped guest's hostname and tags in one digest-guarded request.
+func (c *Client) SetLXCIdentity(ctx context.Context, node string, id int, digest, hostname, tags string) error {
+	return c.updateLXCIdentity(ctx, node, id, digest, map[string]interface{}{"hostname": hostname, "tags": tags})
+}
+
+func (c *Client) updateLXCIdentity(ctx context.Context, node string, id int, digest string, fields map[string]interface{}) error {
 	if digest == "" {
 		return fmt.Errorf("LXC tag update requires a config digest")
 	}
 	ctx, cancel := context.WithTimeout(ctx, DefaultAPITimeout)
 	defer cancel()
 	endpoint := fmt.Sprintf("/nodes/%s/lxc/%d/config", url.PathEscape(node), id)
-	return c.httpClient.Put(ctx, endpoint, map[string]interface{}{"digest": digest, "tags": tags}, nil)
+	fields["digest"] = digest
+	return c.httpClient.Put(ctx, endpoint, fields, nil)
 }
 
 // MoveLXCDataMountTask queues a same-node reassignment of an attached data mount.

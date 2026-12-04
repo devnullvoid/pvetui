@@ -148,11 +148,14 @@ func BuildPlan(m Manifest, storages []*api.Storage, guests []*api.VM) ([]Action,
 func findOwned(stack string, expected Action, guests []*api.VM) (*api.VM, string) {
 	owner, _ := serviceTags(stack, expected.Service, expected.Image)
 	var owned *api.VM
+	retired := false
 	for _, guest := range guests {
 		if guest == nil {
 			continue
 		}
-		if hasTag(strings.Split(guest.Tags, ";"), owner) {
+		tags := strings.Split(guest.Tags, ";")
+		retired = retired || hasTag(tags, retiredOwnerTag(owner))
+		if hasTag(tags, owner) {
 			if owned != nil {
 				return nil, "duplicate stack ownership"
 			}
@@ -160,6 +163,9 @@ func findOwned(stack string, expected Action, guests []*api.VM) (*api.VM, string
 		} else if strings.EqualFold(guest.Name, expected.Hostname) || (expected.VMID != 0 && guest.ID == expected.VMID) {
 			return nil, "hostname or VMID collision"
 		}
+	}
+	if owned == nil && retired {
+		return nil, "retired source found without an active owner; inspect the promotion"
 	}
 	if owned != nil && (owned.ID <= 0 || (expected.VMID != 0 && owned.ID != expected.VMID) ||
 		owned.Type != api.VMTypeLXC || owned.Template || owned.Name != expected.Hostname) {
