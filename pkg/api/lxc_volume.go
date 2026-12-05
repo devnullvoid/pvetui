@@ -14,6 +14,9 @@ type LXCVolumeConfig struct {
 	Hostname     string
 	Tags         string
 	Unprivileged bool
+	RootFS       string
+	Locked       bool
+	Protected    bool
 	Mounts       map[string]string
 }
 
@@ -33,6 +36,7 @@ func (c *Client) ReadLXCVolumeConfig(ctx context.Context, node string, id int) (
 	config := LXCVolumeConfig{
 		Digest: getString(data, "digest"), Hostname: getString(data, "hostname"), Tags: getString(data, "tags"),
 		Unprivileged: getBool(data, "unprivileged"), Mounts: make(map[string]string),
+		RootFS: getString(data, "rootfs"), Locked: getString(data, "lock") != "", Protected: getBool(data, "protection"),
 	}
 	for key, value := range data {
 		if strings.HasPrefix(key, "mp") || strings.HasPrefix(key, "unused") {

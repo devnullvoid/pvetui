@@ -102,7 +102,42 @@ require a verified retention destination or a restorable backup before any
 deletion, and refuse unsupported storage and mount types. It should verify
 ownership on both sides, use source and target config digests, and reconcile
 actual volume ownership after an interrupted move rather than retry blindly.
-Cross-node moves, other backends, and deletion were not tested.
+Cross-node moves and other backends were not tested.
+
+### Retention After Source Deletion
+
+A separate disposable test on Proxmox VE 9.3.1 reassigned an LVM-thin data
+mount to a second stopped LXC's `unused0` slot. Proxmox renamed the volume
+for the retention LXC's VMID. Before deleting the source, both its config
+and the storage inventory showed that it owned only its disposable rootfs.
+Deleting the source removed that rootfs and left the retained volume's LVM
+UUID unchanged. Attaching the retained volume at `/data` on the second LXC
+let Redis read the original saved key.
+
+The retention LXC owns the volume; it is not independent of that LXC or a
+backup. An unused slot records the volume ID but not the guest mount path or
+backup flag. A future `down` should use an explicit retention LXC, record the
+original mount options and the new volume ID, and verify ownership on both
+configs and storage inventory before deleting the source. Do not delete the
+retention LXC while it owns retained data.
+
+### Preview Teardown
+
+```bash
+pvetui --profile pve2 stacks down stack.yaml --retain-on 2114 --output table
+```
+
+`down` is preview-only and does not accept `--yes`. It checks current guest
+configuration, reports each source root disk and any data mount, and proposes
+a free `unusedN` slot on the explicit, stopped retention LXC. Each declared
+service must be owned by the stack, have an explicit VMID, and have at most
+one matching managed data mount. Root and data volumes must be on active
+LVM-thin storage; unexpected mounts, unused volumes, and active replacement
+trials are rejected.
+
+The preview does not enumerate orphaned volumes or authorize deletion.
+Future apply support must independently check storage inventory, persist
+the retention mapping, and verify the transfer before deleting any guest.
 
 ## Replacement Trial
 

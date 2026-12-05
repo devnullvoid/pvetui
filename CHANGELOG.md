@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **OCI LXC teardown preview**: Use `stacks down --retain-on <vmid>` to inspect proposed root disk removals and data mount destinations without changing Proxmox.
+
 - **OCI LXC replacement trials**: Stage a same-node candidate and move one managed LVM-thin data mount without deleting either guest. Return the mount with `stacks rollback` or explicitly promote a verified stopped candidate with `stacks promote`.
 
 - **OCI LXC stacks**: Preview a stack YAML file with `stacks plan`, or use `stacks up --yes` to pull images, create unprivileged LXCs, and start services on one Proxmox node. Use `stacks status` to inspect services and `stacks stop --yes` to shut them down without deleting them. Reruns can resume stopped guests without replacing them.

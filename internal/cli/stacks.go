@@ -67,7 +67,15 @@ func newStacksCmd() *cobra.Command {
 	promote.Flags().Int("candidate-vmid", 0, "Exact VMID of the verified replacement candidate")
 	promote.Flags().Bool("yes", false, "Confirm retirement of the original and assignment of stack identity")
 	_ = promote.MarkFlagRequired("candidate-vmid")
-	cmd.AddCommand(plan, up, status, stop, replace, rollback, promote)
+	down := &cobra.Command{
+		Use:   "down <file>",
+		Short: "Preview stack removal and data retention without modifying Proxmox",
+		Args:  cobra.ExactArgs(1),
+		RunE:  runStacks,
+	}
+	down.Flags().Int("retain-on", 0, "VMID of the stopped retention LXC")
+	_ = down.MarkFlagRequired("retain-on")
+	cmd.AddCommand(plan, up, status, stop, replace, rollback, promote, down)
 	return cmd
 }
 
@@ -164,6 +172,14 @@ func runStacks(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return printError(err)
 	}
+	if operation == "down" {
+		carrier, _ := cmd.Flags().GetInt("retain-on")
+		services, err := stacks.PreviewDown(cmd.Context(), backend, manifest, storages, guests, carrier)
+		if err != nil {
+			return printError(err)
+		}
+		return printDownPreview(cmd, manifest, profile, carrier, services)
+	}
 	actions, err := stacks.BuildPlan(manifest, storages, guests)
 	if err != nil {
 		return printError(err)
@@ -176,6 +192,30 @@ func runStacks(cmd *cobra.Command, args []string) error {
 		actions = results
 	}
 	return printStackActions(cmd, manifest, profile, actions)
+}
+
+func printDownPreview(cmd *cobra.Command, manifest stacks.Manifest, profile string, carrier int, services []stacks.DownService) error {
+	if getOutputFormat(cmd) == outputTable {
+		rows := make([][]string, 0, len(services))
+		for _, service := range services {
+			mount, destination := "-", "-"
+			if service.Retain != nil {
+				mount = service.Retain.Mount
+				destination = fmt.Sprintf("%d/%s", carrier, service.Retain.CarrierSlot)
+			}
+			rows = append(rows, []string{service.Service, strconv.Itoa(service.VMID), service.Status, service.RootFS, mount, destination})
+		}
+		printTable([]string{"SERVICE", "VMID", "STATE", "WOULD DELETE ROOTFS", "WOULD RETAIN MOUNT", "CARRIER SLOT"}, rows)
+		return nil
+	}
+	return printJSON(struct {
+		Stack    string               `json:"stack"`
+		Profile  string               `json:"profile"`
+		Node     string               `json:"node"`
+		Carrier  int                  `json:"retention_vmid"`
+		Preview  bool                 `json:"preview"`
+		Services []stacks.DownService `json:"services"`
+	}{manifest.Name, profile, manifest.Node, carrier, true, services})
 }
 
 func (b stackBackend) SetIdentity(ctx context.Context, id int, digest, hostname, tags string) error {
