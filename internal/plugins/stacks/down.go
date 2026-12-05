@@ -56,7 +56,7 @@ func PreviewDown(ctx context.Context, reader DownInventory, manifest Manifest, s
 	if err != nil {
 		return nil, err
 	}
-	if !carrierConfig.Unprivileged || carrierConfig.Locked || carrierConfig.Protected || countTags(strings.Split(carrierConfig.Tags, ";"), "pvetui-") != 0 {
+	if !validRetentionCarrier(carrierConfig) {
 		return nil, fmt.Errorf("retention carrier %d must be unlocked, unprotected, unprivileged, and independent of stack management", carrier)
 	}
 	occupied := make(map[string]bool, len(carrierConfig.Mounts))
@@ -86,7 +86,7 @@ func previewDownService(manifest Manifest, storages []*api.Storage, state Action
 	owner, _ := serviceTags(manifest.Name, state.Service, state.Image)
 	tags := strings.Split(config.Tags, ";")
 	if !config.Unprivileged || config.Locked || config.Protected || config.Hostname != state.Hostname ||
-		!hasTag(tags, owner) || countTags(tags, "pvetui-stack-") != 1 || hasTag(tags, parkedTag) || countTags(tags, "pvetui-trial-") != 0 {
+		!hasTag(tags, owner) || countTags(tags, "pvetui-stack-") != 1 || hasTag(tags, parkedTag) || hasTag(tags, teardownParkedTag) || countTags(tags, "pvetui-trial-") != 0 {
 		return row, fmt.Errorf("source must be owned, unprivileged, unlocked, unprotected, and outside a trial")
 	}
 	root, _, _ := strings.Cut(config.RootFS, ",")

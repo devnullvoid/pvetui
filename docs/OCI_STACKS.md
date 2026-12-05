@@ -127,7 +127,7 @@ retention LXC while it owns retained data.
 pvetui --profile pve2 stacks down stack.yaml --retain-on 2114 --output table
 ```
 
-`down` is preview-only and does not accept `--yes`. It checks current guest
+`down` previews by default and does not accept `--yes`. It checks current guest
 configuration, reports each source root disk and any data mount, and proposes
 a free `unusedN` slot on the explicit, stopped retention LXC. Each declared
 service must be owned by the stack, have an explicit VMID, and have at most
@@ -136,8 +136,24 @@ LVM-thin storage; unexpected mounts, unused volumes, and active replacement
 trials are rejected.
 
 The preview does not enumerate orphaned volumes or authorize deletion.
-Future apply support must independently check storage inventory, persist
-the retention mapping, and verify the transfer before deleting any guest.
+To retain data without deleting any guests, first stop the stack:
+
+```bash
+pvetui --profile pve2 stacks stop stack.yaml --yes
+pvetui --profile pve2 stacks down stack.yaml --retain-on 2114 \
+  --retain --journal retention.jsonl
+```
+
+Retention compares each source's disks against uncached storage inventory,
+uses config digests for the move, and verifies the new volume on the carrier.
+The private, newly created journal records the plan and original mount
+options before a transfer and its new volume ID after verification.
+Sources with moved data are parked so normal `stacks up` will not start them.
+A transfer-pending record without a retained result means the operation
+may have been interrupted. Inspect both configs and storage inventory
+before recovery; do not retry blindly or clear the parked marker before
+restoring the source mount. Concurrent apply operations are unsupported.
+Guest deletion and automated restore are not implemented.
 
 ## Replacement Trial
 

@@ -72,8 +72,24 @@ func (c *Client) updateLXCIdentity(ctx context.Context, node string, id int, dig
 // MoveLXCDataMountTask queues a same-node reassignment of an attached data mount.
 // Both config digests are required; rootfs and unused volumes are not accepted.
 func (c *Client) MoveLXCDataMountTask(ctx context.Context, node string, source, target int, slot, sourceDigest, targetDigest string) (string, error) {
-	index, err := strconv.Atoi(strings.TrimPrefix(slot, "mp"))
-	if err != nil || index < 0 || index >= 256 || slot != "mp"+strconv.Itoa(index) ||
+	return c.moveLXCDataMountTask(ctx, node, source, target, slot, slot, sourceDigest, targetDigest)
+}
+
+// ParkLXCDataMountTask reassigns an attached mount to an unused carrier slot.
+func (c *Client) ParkLXCDataMountTask(ctx context.Context, node string, source, target int, slot, unused, sourceDigest, targetDigest string) (string, error) {
+	if !validLXCDiskSlot(unused, "unused") {
+		return "", fmt.Errorf("retention requires an unused carrier slot")
+	}
+	return c.moveLXCDataMountTask(ctx, node, source, target, slot, unused, sourceDigest, targetDigest)
+}
+
+func validLXCDiskSlot(slot, prefix string) bool {
+	index, err := strconv.Atoi(strings.TrimPrefix(slot, prefix))
+	return err == nil && index >= 0 && index < 256 && slot == prefix+strconv.Itoa(index)
+}
+
+func (c *Client) moveLXCDataMountTask(ctx context.Context, node string, source, target int, slot, targetSlot, sourceDigest, targetDigest string) (string, error) {
+	if !validLXCDiskSlot(slot, "mp") ||
 		source <= 0 || target <= 0 || source == target || sourceDigest == "" || targetDigest == "" {
 		return "", fmt.Errorf("volume move requires distinct VMIDs, a data mount slot, and both config digests")
 	}
@@ -81,11 +97,35 @@ func (c *Client) MoveLXCDataMountTask(ctx context.Context, node string, source, 
 	defer cancel()
 	endpoint := fmt.Sprintf("/nodes/%s/lxc/%d/move_volume", url.PathEscape(node), source)
 	payload := map[string]interface{}{
-		"volume": slot, "target-vmid": target, "target-volume": slot, "digest": sourceDigest, "target-digest": targetDigest,
+		"volume": slot, "target-vmid": target, "target-volume": targetSlot, "digest": sourceDigest, "target-digest": targetDigest,
 	}
 	var response map[string]interface{}
 	if err := c.httpClient.Post(ctx, endpoint, payload, &response); err != nil {
 		return "", fmt.Errorf("queue LXC data mount move: %w", err)
 	}
 	return c.extractUPID(response)
+}
+
+// ListLXCOwnedVolumes reads uncached rootdir volume IDs for a guest on one storage.
+func (c *Client) ListLXCOwnedVolumes(ctx context.Context, node, storage string, id int) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, DefaultAPITimeout)
+	defer cancel()
+	endpoint := fmt.Sprintf("/nodes/%s/storage/%s/content?content=rootdir&vmid=%d", url.PathEscape(node), url.PathEscape(storage), id)
+	var response map[string]interface{}
+	if err := c.httpClient.Get(ctx, endpoint, &response); err != nil {
+		return nil, fmt.Errorf("list volumes on %s for VMID %d: %w", storage, id, err)
+	}
+	items, ok := response["data"].([]interface{})
+	if !ok {
+		return nil, fmt.Errorf("unexpected volume inventory on %s", storage)
+	}
+	volumes := make([]string, 0, len(items))
+	for _, item := range items {
+		row, ok := item.(map[string]interface{})
+		if !ok || getInt(row, "vmid") != id || !strings.HasPrefix(getString(row, "volid"), storage+":") {
+			return nil, fmt.Errorf("could not confirm ownership in storage %s for VMID %d", storage, id)
+		}
+		volumes = append(volumes, getString(row, "volid"))
+	}
+	return volumes, nil
 }
