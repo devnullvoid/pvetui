@@ -153,7 +153,26 @@ A transfer-pending record without a retained result means the operation
 may have been interrupted. Inspect both configs and storage inventory
 before recovery; do not retry blindly or clear the parked marker before
 restoring the source mount. Concurrent apply operations are unsupported.
-Guest deletion and automated restore are not implemented.
+
+#### Delete Emptied Sources
+
+```bash
+pvetui --profile pve2 stacks down stack.yaml --retain-on 2114 \
+  --delete --journal retention.jsonl
+```
+
+This irreversibly removes the source root disks. Use the original manifest
+and a completed version 2 journal from `--retain`. Older journals lack
+config digests and are rejected. All guests must be stopped. The command
+checks the sealed configs, carrier slots, storage inventory, and absence of
+source snapshots before deleting anything. It rechecks each source and the
+carrier before deletion. It does not use force or purge, delete unreferenced
+disks, or touch the carrier, retained volumes, image archives, or journal.
+
+Do not modify these guests or their storage concurrently: the Proxmox
+delete endpoint does not accept a config digest. On failure, inspect the
+reported confirmed deletions and current state; automatic resume of partial
+deletion and automated restore are not implemented.
 
 ## Replacement Trial
 

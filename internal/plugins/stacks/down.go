@@ -89,8 +89,7 @@ func previewDownService(manifest Manifest, storages []*api.Storage, state Action
 		!hasTag(tags, owner) || countTags(tags, "pvetui-stack-") != 1 || hasTag(tags, parkedTag) || hasTag(tags, teardownParkedTag) || countTags(tags, "pvetui-trial-") != 0 {
 		return row, fmt.Errorf("source must be owned, unprivileged, unlocked, unprotected, and outside a trial")
 	}
-	root, _, _ := strings.Cut(config.RootFS, ",")
-	root = strings.TrimPrefix(root, "volume=")
+	root := rootVolume(config.RootFS)
 	storage, _, _ := strings.Cut(root, ":")
 	if !ownedThinVolume(root, storage, state.VMID, storages) {
 		return row, fmt.Errorf("rootfs must be an owned volume on active LVM-thin storage")
@@ -118,6 +117,10 @@ func previewDownService(manifest Manifest, storages []*api.Storage, state Action
 	return row, fmt.Errorf("retention carrier has no free unused volume slots")
 }
 
+func rootVolume(configValue string) string {
+	root, _, _ := strings.Cut(configValue, ",")
+	return strings.TrimPrefix(root, "volume=")
+}
 func ownedThinVolume(volume, storage string, id int, storages []*api.Storage) bool {
 	name, ok := strings.CutPrefix(volume, fmt.Sprintf("%s:vm-%d-disk-", storage, id))
 	index, err := strconv.Atoi(name)

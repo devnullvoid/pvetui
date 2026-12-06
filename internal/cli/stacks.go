@@ -75,7 +75,8 @@ func newStacksCmd() *cobra.Command {
 	}
 	down.Flags().Int("retain-on", 0, "VMID of the stopped retention LXC")
 	down.Flags().Bool("retain", false, "Move data mounts to the carrier without deleting guests")
-	down.Flags().String("journal", "", "New recovery journal path (required with --retain)")
+	down.Flags().Bool("delete", false, "Delete stopped sources only after verifying a completed retention journal")
+	down.Flags().String("journal", "", "New journal for --retain or completed journal for --delete")
 	_ = down.MarkFlagRequired("retain-on")
 	cmd.AddCommand(plan, up, status, stop, replace, rollback, promote, down)
 	return cmd
@@ -177,9 +178,13 @@ func runStacks(cmd *cobra.Command, args []string) error {
 	if operation == "down" {
 		carrier, _ := cmd.Flags().GetInt("retain-on")
 		retain, _ := cmd.Flags().GetBool("retain")
+		remove, _ := cmd.Flags().GetBool("delete")
 		journal, _ := cmd.Flags().GetString("journal")
-		if retain != (journal != "") {
-			return printError(fmt.Errorf("--retain and --journal must be supplied together"))
+		if (retain && remove) || (retain || remove) != (journal != "") {
+			return printError(fmt.Errorf("supply --journal with exactly one of --retain or --delete"))
+		}
+		if remove {
+			return runStackDeletion(cmd, backend, manifest, profile, storages, carrier, journal)
 		}
 		services, err := stacks.PreviewDown(cmd.Context(), backend, manifest, storages, guests, carrier)
 		if err != nil {

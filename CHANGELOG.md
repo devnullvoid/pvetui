@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **OCI LXC teardown preparation**: Preview proposed root disk removals and data mount destinations with `stacks down --retain-on <vmid>`. Add `--retain --journal <path>` to transfer managed data mounts to a carrier without deleting guests.
+- **OCI LXC teardown**: Preview root disk removals and data destinations with `stacks down --retain-on <vmid>`. Use `--retain --journal <path>` to transfer managed mounts, then `--delete --journal <path>` to delete verified emptied sources while preserving the carrier and data.
 
 - **OCI LXC replacement trials**: Stage a same-node candidate and move one managed LVM-thin data mount without deleting either guest. Return the mount with `stacks rollback` or explicitly promote a verified stopped candidate with `stacks promote`.
 

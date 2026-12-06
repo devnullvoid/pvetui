@@ -13,8 +13,22 @@ import (
 
 type retentionTestBackend struct {
 	replacementTestBackend
-	hiddenDisk bool
-	moveCount  int
+	hiddenDisk   bool
+	moveCount    int
+	hasSnapshots bool
+	deleted      []int
+}
+
+func (b *retentionTestBackend) CheckNoSnapshots(context.Context, int) error {
+	if b.hasSnapshots {
+		return errors.New("snapshot exists")
+	}
+	return nil
+}
+
+func (b *retentionTestBackend) DeleteStoppedLXC(_ context.Context, id int) error {
+	b.deleted = append(b.deleted, id)
+	return nil
 }
 
 func (b *retentionTestBackend) ListOwnedVolumes(_ context.Context, _ string, id int) ([]string, error) {
@@ -89,4 +103,20 @@ func TestRetainDownMounts(t *testing.T) {
 	plan, err := BuildPlan(m, storages, guests)
 	require.NoError(t, err)
 	require.Equal(t, "blocked", plan[0].Action)
+	seal, err := SealRetention(t.Context(), b, rows, 2114, events[1:])
+	require.NoError(t, err)
+	b.hasSnapshots = true
+	_, err = DeleteRetainedSources(t.Context(), b, m, storages, rows, 2114, events[1:], seal)
+	require.ErrorContains(t, err, "snapshot exists")
+	b.hasSnapshots = false
+	carrier := b.configs[2114]
+	carrier.Mounts["unused0"] = "local-lvm:vm-2114-disk-9"
+	_, err = DeleteRetainedSources(t.Context(), b, m, storages, rows, 2114, events[1:], seal)
+	require.ErrorContains(t, err, "carrier configuration")
+	require.Empty(t, b.deleted)
+	carrier.Mounts["unused0"] = events[1].NewVolume
+	deleted, err := DeleteRetainedSources(t.Context(), b, m, storages, rows, 2114, events[1:], seal)
+	require.NoError(t, err)
+	require.Equal(t, []int{2107}, deleted)
+	require.Equal(t, deleted, b.deleted)
 }

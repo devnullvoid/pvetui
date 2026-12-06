@@ -27,7 +27,7 @@ func runStackRetention(cmd *cobra.Command, backend stacks.RetentionBackend, mani
 		return file.Sync()
 	}
 	header := map[string]any{
-		"version": 1, "state": "planned", "profile": profile, "node": manifest.Node,
+		"version": 2, "state": "planned", "profile": profile, "node": manifest.Node,
 		"stack": manifest.Name, "retention_vmid": carrier, "services": services,
 	}
 	if err := persist(header); err != nil {
@@ -46,7 +46,11 @@ func runStackRetention(cmd *cobra.Command, backend stacks.RetentionBackend, mani
 	if err := stacks.RetainDownMounts(cmd.Context(), backend, manifest, storages, services, carrier, record); err != nil {
 		return printError(fmt.Errorf("retention halted: %w; inspect journal %q and actual volume ownership before recovery", err, path))
 	}
-	if err := persist(map[string]string{"state": "complete"}); err != nil {
+	seal, err := stacks.SealRetention(cmd.Context(), backend, services, carrier, events)
+	if err != nil {
+		return printError(fmt.Errorf("seal retention in %q: %w", path, err))
+	}
+	if err := persist(map[string]any{"state": "complete", "seal": seal}); err != nil {
 		return printError(fmt.Errorf("persist retention completion in %q: %w", path, err))
 	}
 	if getOutputFormat(cmd) == outputTable {

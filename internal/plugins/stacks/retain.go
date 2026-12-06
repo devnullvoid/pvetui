@@ -29,6 +29,41 @@ type RetentionEvent struct {
 	NewVolume string        `json:"retained_volume,omitempty"`
 }
 
+// RetentionSeal pins the configurations observed after verified retention.
+type RetentionSeal struct {
+	CarrierDigest string         `json:"carrier_digest"`
+	SourceDigests map[int]string `json:"source_digests"`
+}
+
+// SealRetention captures the current configuration digests for later teardown.
+func SealRetention(ctx context.Context, b RetentionBackend, rows []DownService, carrier int, events []RetentionEvent) (RetentionSeal, error) {
+	seal := RetentionSeal{SourceDigests: make(map[int]string)}
+	config, err := b.ReadVolumeConfig(ctx, carrier)
+	if err != nil {
+		return seal, err
+	}
+	if !validRetentionCarrier(config) {
+		return seal, fmt.Errorf("carrier changed before sealing retention")
+	}
+	for _, event := range events {
+		if config.Mounts[event.Mount.CarrierSlot] != event.NewVolume || event.NewVolume == "" {
+			return seal, fmt.Errorf("retained volume changed before sealing retention")
+		}
+	}
+	seal.CarrierDigest = config.Digest
+	for _, row := range rows {
+		source, err := b.ReadVolumeConfig(ctx, row.VMID)
+		if err != nil {
+			return seal, err
+		}
+		if len(source.Mounts) != 0 || rootVolume(source.RootFS) != row.RootFS {
+			return seal, fmt.Errorf("source VMID %d still has data mounts or its root volume changed", row.VMID)
+		}
+		seal.SourceDigests[row.VMID] = source.Digest
+	}
+	return seal, nil
+}
+
 // RetainDownMounts parks every declared data mount, leaving source LXCs intact.
 // The recorder must persist each event before returning nil.
 func RetainDownMounts(ctx context.Context, b RetentionBackend, manifest Manifest, storages []*api.Storage, rows []DownService, carrier int, record func(RetentionEvent) error) error {
@@ -153,7 +188,9 @@ func verifiedParkedSource(before, after api.LXCVolumeConfig) bool {
 		after.Hostname == before.Hostname && after.RootFS == before.RootFS && slices.Equal(tags, expectedTags)
 }
 
-func verifyOwnedVolumes(ctx context.Context, b RetentionBackend, storages []*api.Storage, id int, expected []string) error {
+func verifyOwnedVolumes(ctx context.Context, b interface {
+	ListOwnedVolumes(ctx context.Context, storage string, id int) ([]string, error)
+}, storages []*api.Storage, id int, expected []string) error {
 	var found []string
 	for _, storage := range storages {
 		if storage == nil || !hasTag(strings.Split(storage.Content, ","), "rootdir") {
