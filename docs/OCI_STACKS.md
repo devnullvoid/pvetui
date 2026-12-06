@@ -73,6 +73,12 @@ mounts are not automatically reattached to replacement guests.
 
 ## Inspect and Stop
 
+`pvetui --profile pve2 stacks ls --node pve2` lists observed stacks without a
+manifest. Omit `--node` for cluster inventory. Counts are per node and include
+only visible LXCs whose hostname matches their stack ownership tag; missing
+services and removed stacks cannot be discovered this way. Use `stacks status`
+with a manifest to check the expected services.
+
 ```bash
 pvetui --profile pve2 stacks status stack.yaml --output table
 pvetui --profile pve2 stacks stop stack.yaml --yes

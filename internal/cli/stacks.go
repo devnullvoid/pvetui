@@ -79,7 +79,7 @@ func newStacksCmd() *cobra.Command {
 	down.Flags().Bool("yes", false, "Retain managed data and delete verified stopped sources in one command")
 	down.Flags().String("journal", "", "New journal for --yes or --retain, or completed journal for --delete")
 	_ = down.MarkFlagRequired("retain-on")
-	cmd.AddCommand(plan, up, status, stop, replace, rollback, promote, down, newStacksRestoreCmd())
+	cmd.AddCommand(newStacksListCmd(), plan, up, status, stop, replace, rollback, promote, down, newStacksRestoreCmd())
 	return cmd
 }
 
