@@ -56,6 +56,24 @@ func TestReadManifestNetwork(t *testing.T) {
 	require.ErrorContains(t, err, "same static IPv4 address")
 }
 
+func TestReadNativeTemplate(t *testing.T) {
+	const native = "local:vztmpl/debian-template.tar.zst"
+	input := strings.Replace(sample, "image: redis:7-alpine", "template: "+native, 1)
+	m, err := ReadManifest(strings.NewReader(input))
+	require.NoError(t, err)
+	require.Equal(t, native, m.Services["redis"].source())
+	require.Equal(t, "local", m.Services["redis"].sourceStorage("other"))
+	for _, invalid := range []string{
+		strings.Replace(input, native, "local:vztmpl/../bad.tar", 1),
+		strings.Replace(input, "template: "+native, "template: "+native+"\n    image: redis:7-alpine", 1),
+		strings.Replace(input, "template: "+native, "template: "+native+"\n    entrypoint: /bin/sh", 1),
+		strings.Replace(input, "image_storage: local\n", "", 1),
+	} {
+		_, err := ReadManifest(strings.NewReader(invalid))
+		require.Error(t, err)
+	}
+}
+
 func TestBuildPlan(t *testing.T) {
 	m, err := ReadManifest(strings.NewReader(sample))
 	require.NoError(t, err)

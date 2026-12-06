@@ -14,7 +14,7 @@ import (
 )
 
 func newStacksCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "stacks", Short: "Manage OCI LXC stacks"}
+	cmd := &cobra.Command{Use: "stacks", Short: "Manage LXC stacks"}
 	plan := &cobra.Command{
 		Use:   "plan <file>",
 		Short: "Preview stack changes without modifying Proxmox",
@@ -217,6 +217,12 @@ func runStacks(cmd *cobra.Command, args []string) error {
 	}
 	for i := range actions {
 		action := &actions[i]
+		if action.Template != "" && action.Action == "create" {
+			storage, _, _ := strings.Cut(action.Template, ":")
+			if _, err := backend.EnsureImage(cmd.Context(), storage, action.Template, ""); err != nil {
+				return printError(fmt.Errorf("service %s: %w", action.Service, err))
+			}
+		}
 		if action.Network == "" || (action.Action != "start" && action.Action != "unchanged") {
 			continue
 		}
@@ -304,7 +310,11 @@ func printStackActions(cmd *cobra.Command, manifest stacks.Manifest, profile str
 			if action.VMID != 0 {
 				id = strconv.Itoa(action.VMID)
 			}
-			row := []string{action.Service, action.Hostname, action.Image, id, action.Action, action.Reason}
+			source := action.Image
+			if action.Template != "" {
+				source = action.Template
+			}
+			row := []string{action.Service, action.Hostname, source, id, action.Action, action.Reason}
 			if showNetwork {
 				row = append(row, action.Network)
 			}
@@ -314,7 +324,7 @@ func printStackActions(cmd *cobra.Command, manifest stacks.Manifest, profile str
 		if cmd.Name() == "status" || cmd.Name() == "stop" {
 			column = "STATE"
 		}
-		headers := []string{"SERVICE", "HOSTNAME", "IMAGE", "VMID", column, "REASON"}
+		headers := []string{"SERVICE", "HOSTNAME", "SOURCE", "VMID", column, "REASON"}
 		if showNetwork {
 			headers = append(headers, "REQUESTED NET0")
 		}
@@ -377,6 +387,10 @@ func (b stackBackend) CheckID(id int) error {
 
 func (b stackBackend) EnsureImage(ctx context.Context, storage, image, filename string) (string, error) {
 	volID := storage + ":vztmpl/" + filename + ".tar"
+	native := strings.HasPrefix(image, storage+":vztmpl/")
+	if native {
+		volID = image
+	}
 	exists := func() (bool, error) {
 		items, err := b.client.GetStorageContent(b.node, storage, "vztmpl")
 		if err != nil {
@@ -392,6 +406,9 @@ func (b stackBackend) EnsureImage(ctx context.Context, storage, image, filename 
 	found, err := exists()
 	if err != nil || found {
 		return volID, err
+	}
+	if native {
+		return "", fmt.Errorf("template %q is not present on node %s", volID, b.node)
 	}
 	upid, err := b.client.PullStorageOCIImage(b.node, storage, api.StorageOCIPullOptions{Reference: image, Filename: filename})
 	if err != nil {

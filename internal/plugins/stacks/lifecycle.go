@@ -13,7 +13,7 @@ func Status(manifest Manifest, guests []*api.VM) []Action {
 	results := make([]Action, 0, len(manifest.Services))
 	for _, name := range serviceNames(manifest) {
 		service := manifest.Services[name]
-		expected := Action{Service: name, Hostname: manifest.Name + "-" + name, Image: service.Image, VMID: service.VMID}
+		expected := Action{Service: name, Hostname: manifest.Name + "-" + name, Image: service.Image, Template: service.Template, VMID: service.VMID}
 		results = append(results, inspectService(manifest.Name, expected, guests))
 	}
 	return results

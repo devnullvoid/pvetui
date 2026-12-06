@@ -48,7 +48,7 @@ func TrialReplacement(ctx context.Context, backend ReplacementBackend, m Manifes
 		return result, fmt.Errorf("replacement trials require exactly one declared data mount")
 	}
 	mount := service.Mounts[0]
-	if !supports(storages, m.ImageStorage, "vztmpl") || !supports(storages, m.RootStorage, "rootdir") {
+	if !supports(storages, service.sourceStorage(m.ImageStorage), "vztmpl") || !supports(storages, m.RootStorage, "rootdir") {
 		return result, fmt.Errorf("image or rootfs storage does not support the required content")
 	}
 	lvmThin := false
@@ -75,7 +75,7 @@ func TrialReplacement(ctx context.Context, backend ReplacementBackend, m Manifes
 	if err != nil {
 		return result, err
 	}
-	ownerTag, imageTag := serviceTags(m.Name, name, service.Image)
+	ownerTag, imageTag := serviceTags(m.Name, name, service.source())
 	validSource := func(c api.LXCVolumeConfig) bool {
 		return c.Unprivileged && c.Hostname == expected.Hostname && hasTag(strings.Split(c.Tags, ";"), ownerTag)
 	}
@@ -94,7 +94,7 @@ func TrialReplacement(ctx context.Context, backend ReplacementBackend, m Manifes
 	if !apply {
 		return result, nil
 	}
-	archive, err := backend.EnsureImage(ctx, m.ImageStorage, service.Image, imageTag)
+	archive, err := backend.EnsureImage(ctx, service.sourceStorage(m.ImageStorage), service.source(), imageTag)
 	if err != nil {
 		return result, err
 	}

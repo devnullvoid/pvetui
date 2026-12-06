@@ -15,21 +15,43 @@ type testBackend struct {
 	guests       []*api.VM
 	creates      int
 	pulls        int
+	lastTemplate string
 	rejectConfig bool
 }
 
 func (*testBackend) CheckID(int) error { return nil }
-func (b *testBackend) EnsureImage(_ context.Context, storage, _, filename string) (string, error) {
+func (b *testBackend) EnsureImage(_ context.Context, storage, source, filename string) (string, error) {
+	if strings.HasPrefix(source, storage+":vztmpl/") {
+		return source, nil
+	}
 	b.pulls++
 	return storage + ":vztmpl/" + filename + ".tar", nil
 }
 func (b *testBackend) Create(_ context.Context, opts api.LXCCreateOptions) error {
 	b.creates++
+	b.lastTemplate = opts.OSTemplate
 	b.guests = append(b.guests, &api.VM{
 		ID: opts.VMID, Name: opts.Hostname, Type: api.VMTypeLXC,
 		Status: api.VMStatusStopped, Tags: strings.Join(opts.Tags, ";"),
 	})
 	return nil
+}
+
+func TestUpFromNativeTemplate(t *testing.T) {
+	const template = "local:vztmpl/debian-template.tar.zst"
+	m := Manifest{Name: "demo", Node: "pve2", RootStorage: "local-lvm",
+		Services: map[string]Service{"db": {VMID: 2125, Template: template}}}
+	storages := []*api.Storage{{Name: "local", Content: "vztmpl"}, {Name: "local-lvm", Content: "rootdir"}}
+	b := &testBackend{}
+	plan, err := BuildPlan(m, storages, nil)
+	require.NoError(t, err)
+	_, err = Up(t.Context(), b, m, plan)
+	require.NoError(t, err)
+	require.Equal(t, template, b.lastTemplate)
+	require.Zero(t, b.pulls)
+	plan, err = BuildPlan(m, storages, b.guests)
+	require.NoError(t, err)
+	require.Equal(t, "unchanged", plan[0].Action)
 }
 func (b *testBackend) Configure(context.Context, int, api.LXCRuntimeOptions) error {
 	if b.rejectConfig {

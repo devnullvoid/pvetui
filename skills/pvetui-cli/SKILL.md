@@ -102,7 +102,9 @@ with `pvetui --startup-page guests` to override its configured initial view.
 
 ## Global Flags
 
-For OCI stack networking, set per-service `bridge`, `vlan`, `ipv4` (`dhcp` or IPv4 CIDR), and optional static `gateway`. Omitted settings use untagged DHCP on `vmbr0`. Preview with `stacks plan`; `stacks up` does not reconfigure an existing guest's network.
+Stack services accept either an OCI `image` or a pre-downloaded Proxmox `template` volume ID (`storage:vztmpl/archive.tar.zst`). Only OCI services accept `environment` and `entrypoint`.
+
+For stack networking, set per-service `bridge`, `vlan`, `ipv4` (`dhcp` or IPv4 CIDR), and optional static `gateway`. Omitted settings use untagged DHCP on `vmbr0`. Preview with `stacks plan`; `stacks up` does not reconfigure an existing guest's network.
 
 Guest commands targeting existing guests accept either `<vmid>` or an exact,
 case-sensitive name, for example `pvetui guests shell docker-test`. Numeric

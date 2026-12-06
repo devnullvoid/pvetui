@@ -37,7 +37,7 @@ func PromoteReplacement(ctx context.Context, b PromotionBackend, m Manifest, gue
 	hostname := m.Name + "-" + name
 	candidateHost := fmt.Sprintf("pvetui-replacement-%d", candidate)
 	retiredHost := fmt.Sprintf("pvetui-retired-%d", service.VMID)
-	owner, image := serviceTags(m.Name, name, service.Image)
+	owner, image := serviceTags(m.Name, name, service.source())
 	pair := replacementTag(m.Name, name, service.VMID, candidate)
 	seenSource, seenCandidate := false, false
 	for _, guest := range guests {

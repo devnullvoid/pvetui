@@ -60,7 +60,7 @@ func RestoreRetained(ctx context.Context, b RestoreBackend, m Manifest, storages
 		return out, err
 	}
 	out.Mount, out.Volume = event.Mount, event.NewVolume
-	if !supports(storages, m.ImageStorage, "vztmpl") ||
+	if !supports(storages, service.sourceStorage(m.ImageStorage), "vztmpl") ||
 		!ownedThinVolume(fmt.Sprintf("%s:vm-%d-disk-0", m.RootStorage, destination), m.RootStorage, destination, storages) {
 		return out, fmt.Errorf("restore requires template storage and an active LVM-thin rootfs storage")
 	}
@@ -68,7 +68,7 @@ func RestoreRetained(ctx context.Context, b RestoreBackend, m Manifest, storages
 		return out, fmt.Errorf("original VMID %d must have been removed: %w", service.VMID, err)
 	}
 	hostname := m.Name + "-" + name
-	owner, image := serviceTags(m.Name, name, service.Image)
+	owner, image := serviceTags(m.Name, name, service.source())
 	stage := tag(restoreTagPrefix, fmt.Sprintf("%s\x00%s\x00%d\x00%d\x00%d\x00%s", m.Name, name, service.VMID, carrier, destination, event.NewVolume))
 	guests, err := b.ListGuests(ctx)
 	if err != nil {
@@ -110,7 +110,7 @@ func RestoreRetained(ctx context.Context, b RestoreBackend, m Manifest, storages
 		if !apply {
 			return out, nil
 		}
-		archive, err := b.EnsureImage(ctx, m.ImageStorage, service.Image, image)
+		archive, err := b.EnsureImage(ctx, service.sourceStorage(m.ImageStorage), service.source(), image)
 		if err != nil {
 			return out, err
 		}

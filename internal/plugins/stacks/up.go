@@ -58,10 +58,10 @@ func applyService(ctx context.Context, backend Backend, m Manifest, action Actio
 	case "unchanged":
 		return nil
 	case "create":
-		owner, image := serviceTags(m.Name, action.Service, service.Image)
-		archive, err := backend.EnsureImage(ctx, m.ImageStorage, service.Image, image)
+		owner, image := serviceTags(m.Name, action.Service, service.source())
+		archive, err := backend.EnsureImage(ctx, service.sourceStorage(m.ImageStorage), service.source(), image)
 		if err != nil {
-			return fmt.Errorf("pull image: %w", err)
+			return fmt.Errorf("resolve container source: %w", err)
 		}
 		err = backend.Create(ctx, api.LXCCreateOptions{
 			VMID: action.VMID, Hostname: action.Hostname, OSTemplate: archive,

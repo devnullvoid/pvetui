@@ -11,7 +11,7 @@ import (
 
 func newStacksListCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use: "ls [stack]", Aliases: []string{"list"}, Short: "List observed OCI LXC stacks or their containers",
+		Use: "ls [stack]", Aliases: []string{"list"}, Short: "List observed LXC stacks or their containers",
 		Args: cobra.MaximumNArgs(1), RunE: runStacksList,
 	}
 	cmd.Flags().String("node", "", "List stacks on one node instead of querying cluster inventory")

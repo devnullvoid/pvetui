@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Native LXC stack templates**: Use an existing Proxmox template volume with per-service `template:`, alongside or instead of OCI images.
+
 - **OCI stack networking**: Set a VLAN tag, static IPv4 CIDR, and gateway per service. Plans show the requested interface and block changes to existing guest networking.
 
 ### Added

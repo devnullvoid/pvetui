@@ -16,9 +16,10 @@ import (
 )
 
 var (
-	slug     = regexp.MustCompile(`^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$`)
-	resource = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
-	imageRef = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/@-]*$`)
+	slug        = regexp.MustCompile(`^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$`)
+	resource    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+	imageRef    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/@-]*$`)
+	templateRef = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}:vztmpl/[A-Za-z0-9][A-Za-z0-9_.+-]*\.tar(?:\.(?:gz|xz|zst|bz2))?$`)
 )
 
 // Manifest describes a stack placed on one Proxmox node.
@@ -31,10 +32,11 @@ type Manifest struct {
 	Services     map[string]Service `yaml:"services"`
 }
 
-// Service describes one unprivileged OCI LXC.
+// Service describes one unprivileged LXC using an OCI image or stored template.
 type Service struct {
 	VMID        int                   `yaml:"vmid"`
 	Image       string                `yaml:"image"`
+	Template    string                `yaml:"template"`
 	Cores       int                   `yaml:"cores"`
 	MemoryMB    int                   `yaml:"memory_mb"`
 	RootSizeGB  int                   `yaml:"rootfs_size_gib"`
@@ -43,6 +45,20 @@ type Service struct {
 	Mounts      []api.LXCMount        `yaml:"mounts"`
 	Environment map[string]string     `yaml:"environment"`
 	Entrypoint  string                `yaml:"entrypoint"`
+}
+
+func (s Service) source() string {
+	if s.Template != "" {
+		return s.Template
+	}
+	return s.Image
+}
+
+func (s Service) sourceStorage(ociStorage string) string {
+	if storage, _, ok := strings.Cut(s.Template, ":"); ok {
+		return storage
+	}
+	return ociStorage
 }
 
 // ReadManifest decodes one strict YAML document. Decoder details are withheld
@@ -59,8 +75,8 @@ func ReadManifest(r io.Reader) (Manifest, error) {
 		return m, fmt.Errorf("stack file must contain exactly one YAML document")
 	}
 	if m.Version != 1 || !slug.MatchString(m.Name) || !resource.MatchString(m.Node) ||
-		!resource.MatchString(m.ImageStorage) || !resource.MatchString(m.RootStorage) || len(m.Services) == 0 {
-		return m, fmt.Errorf("stack requires version 1, a lowercase name, a node, both storages, and at least one service")
+		(m.ImageStorage != "" && !resource.MatchString(m.ImageStorage)) || !resource.MatchString(m.RootStorage) || len(m.Services) == 0 {
+		return m, fmt.Errorf("stack requires version 1, a lowercase name, a node, rootfs storage, and at least one service")
 	}
 	ids := make(map[int]bool)
 	addresses := make(map[string]string)
@@ -75,7 +91,16 @@ func ReadManifest(r io.Reader) (Manifest, error) {
 			}
 			ids[s.VMID] = true
 		}
-		if !imageRef.MatchString(s.Image) || strings.Contains(s.Image, "://") {
+		switch {
+		case (s.Image == "") == (s.Template == ""):
+			return m, fmt.Errorf("service %s requires exactly one of image or template", name)
+		case s.Template != "" && !templateRef.MatchString(s.Template):
+			return m, fmt.Errorf("service %s requires a template volume ID in storage:vztmpl/archive.tar format", name)
+		case s.Template != "" && (len(s.Environment) != 0 || s.Entrypoint != ""):
+			return m, fmt.Errorf("service %s: environment and entrypoint require an OCI image", name)
+		case s.Image != "" && m.ImageStorage == "":
+			return m, fmt.Errorf("service %s requires image_storage for OCI images", name)
+		case s.Image != "" && (!imageRef.MatchString(s.Image) || strings.Contains(s.Image, "://") || strings.Contains(s.Image, ":vztmpl/")):
 			return m, fmt.Errorf("service %s requires an OCI image reference without a URL scheme", name)
 		}
 		if s.Cores < 0 || s.MemoryMB < 0 || s.RootSizeGB < 0 || (s.Bridge != "" && !resource.MatchString(s.Bridge)) {
@@ -104,7 +129,8 @@ func ReadManifest(r io.Reader) (Manifest, error) {
 type Action struct {
 	Service  string `json:"service"`
 	Hostname string `json:"hostname"`
-	Image    string `json:"image"`
+	Image    string `json:"image,omitempty"`
+	Template string `json:"template,omitempty"`
 	VMID     int    `json:"vmid,omitempty"`
 	Action   string `json:"action"`
 	Reason   string `json:"reason,omitempty"`
@@ -114,21 +140,21 @@ type Action struct {
 // BuildPlan compares desired services with inventory on the selected node.
 // It neither adopts guests by hostname nor resolves registry tags to digests.
 func BuildPlan(m Manifest, storages []*api.Storage, guests []*api.VM) ([]Action, error) {
-	if !supports(storages, m.ImageStorage, "vztmpl") {
-		return nil, fmt.Errorf("image storage %q must support vztmpl on node %s", m.ImageStorage, m.Node)
-	}
 	if !supports(storages, m.RootStorage, "rootdir") {
 		return nil, fmt.Errorf("rootfs storage %q must support rootdir on node %s", m.RootStorage, m.Node)
 	}
 	actions := make([]Action, 0, len(m.Services))
 	for _, name := range serviceNames(m) {
 		s := m.Services[name]
+		if storage := s.sourceStorage(m.ImageStorage); !supports(storages, storage, "vztmpl") {
+			return nil, fmt.Errorf("service %s source storage %q must support vztmpl on node %s", name, storage, m.Node)
+		}
 		for _, mount := range s.Mounts {
 			if !supports(storages, mount.Storage, "rootdir") {
 				return nil, fmt.Errorf("service %s mount storage %q must support rootdir on node %s", name, mount.Storage, m.Node)
 			}
 		}
-		a := Action{Service: name, Hostname: m.Name + "-" + name, Image: s.Image, VMID: s.VMID, Action: "create"}
+		a := Action{Service: name, Hostname: m.Name + "-" + name, Image: s.Image, Template: s.Template, VMID: s.VMID, Action: "create"}
 		if s.Bridge != "" || s.Network != (api.LXCNetworkOptions{}) {
 			var err error
 			a.Network, err = s.Network.Net0(s.Bridge)
@@ -136,7 +162,7 @@ func BuildPlan(m Manifest, storages []*api.Storage, guests []*api.VM) ([]Action,
 				return nil, fmt.Errorf("service %s: %w", name, err)
 			}
 		}
-		_, image := serviceTags(m.Name, name, s.Image)
+		_, image := serviceTags(m.Name, name, s.source())
 		owned, reason := findOwned(m.Name, a, guests)
 		switch {
 		case reason != "":
@@ -154,7 +180,7 @@ func BuildPlan(m Manifest, storages []*api.Storage, guests []*api.VM) ([]Action,
 			case countTags(tags, "pvetui-image-") != 1:
 				a.Action, a.Reason = "blocked", "owned guest has missing or ambiguous image metadata"
 			case !hasTag(tags, image):
-				a.Action, a.Reason = "replace-required", "recorded image reference differs; replacement is not automatic"
+				a.Action, a.Reason = "replace-required", "recorded source reference differs; replacement is not automatic"
 			case owned.Status == api.VMStatusStopped:
 				a.Action = "start"
 			case owned.Status == api.VMStatusRunning:
