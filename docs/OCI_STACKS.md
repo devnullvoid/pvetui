@@ -172,7 +172,29 @@ disks, or touch the carrier, retained volumes, image archives, or journal.
 Do not modify these guests or their storage concurrently: the Proxmox
 delete endpoint does not accept a config digest. On failure, inspect the
 reported confirmed deletions and current state; automatic resume of partial
-deletion and automated restore are not implemented.
+deletion is not implemented.
+
+#### Restore a Retained Service
+
+```bash
+pvetui --profile pve2 stacks restore stack.yaml redis --journal retention.jsonl \
+  --destination-vmid 2120
+pvetui --profile pve2 stacks restore stack.yaml redis --journal retention.jsonl \
+  --destination-vmid 2120 --yes
+```
+
+Keep the original service VMID and one declared mount in the manifest. The
+original VMID must be free and the journaled data must still be in its unused
+carrier slot. Restore is same-node and LVM-thin only. It creates a stopped
+destination without allocating a fresh data disk, moves the retained volume
+and reattaches it with the original mount options. The journal remains intact.
+
+After success, update the manifest's service VMID to the destination and
+run `stacks up` to start it. If restore stops partway through, inspect both
+guests, then rerun with the same original manifest, journal and destination.
+The command resumes only a matching stopped, staged guest with unambiguous
+volume ownership; it does not overwrite existing mounts, start guests, or
+delete anything. Do not change either guest or the volume concurrently.
 
 ## Replacement Trial
 

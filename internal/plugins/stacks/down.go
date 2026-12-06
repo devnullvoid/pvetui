@@ -86,7 +86,8 @@ func previewDownService(manifest Manifest, storages []*api.Storage, state Action
 	owner, _ := serviceTags(manifest.Name, state.Service, state.Image)
 	tags := strings.Split(config.Tags, ";")
 	if !config.Unprivileged || config.Locked || config.Protected || config.Hostname != state.Hostname ||
-		!hasTag(tags, owner) || countTags(tags, "pvetui-stack-") != 1 || hasTag(tags, parkedTag) || hasTag(tags, teardownParkedTag) || countTags(tags, "pvetui-trial-") != 0 {
+		!hasTag(tags, owner) || countTags(tags, "pvetui-stack-") != 1 || hasTag(tags, parkedTag) || hasTag(tags, teardownParkedTag) ||
+		countTags(tags, "pvetui-trial-") != 0 || countTags(tags, restoreTagPrefix) != 0 {
 		return row, fmt.Errorf("source must be owned, unprivileged, unlocked, unprotected, and outside a trial")
 	}
 	root := rootVolume(config.RootFS)

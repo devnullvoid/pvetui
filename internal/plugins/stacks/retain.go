@@ -188,9 +188,11 @@ func verifiedParkedSource(before, after api.LXCVolumeConfig) bool {
 		after.Hostname == before.Hostname && after.RootFS == before.RootFS && slices.Equal(tags, expectedTags)
 }
 
-func verifyOwnedVolumes(ctx context.Context, b interface {
+type ownedVolumeReader interface {
 	ListOwnedVolumes(ctx context.Context, storage string, id int) ([]string, error)
-}, storages []*api.Storage, id int, expected []string) error {
+}
+
+func verifyOwnedVolumes(ctx context.Context, b ownedVolumeReader, storages []*api.Storage, id int, expected []string) error {
 	var found []string
 	for _, storage := range storages {
 		if storage == nil || !hasTag(strings.Split(storage.Content, ","), "rootdir") {

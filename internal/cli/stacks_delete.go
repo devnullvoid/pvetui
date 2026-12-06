@@ -69,18 +69,22 @@ func readRetentionCompletion(r io.Reader) (retentionHeader, []stacks.RetentionEv
 	}
 }
 
-func runStackDeletion(cmd *cobra.Command, backend stackBackend, manifest stacks.Manifest, profile string, storages []*api.Storage, carrier int, path string) error {
+func openRetentionJournal(path string) (retentionHeader, []stacks.RetentionEvent, stacks.RetentionSeal, error) {
 	// #nosec G304 -- the operator explicitly selects the journal.
 	file, err := os.Open(path)
 	if err != nil {
-		return printError(fmt.Errorf("open retention journal: %w", err))
+		return retentionHeader{}, nil, stacks.RetentionSeal{}, fmt.Errorf("open retention journal: %w", err)
 	}
 	defer func() { _ = file.Close() }()
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 8*1024*1024 {
-		return printError(fmt.Errorf("retention journal must be a regular file no larger than 8 MiB"))
+		return retentionHeader{}, nil, stacks.RetentionSeal{}, fmt.Errorf("retention journal must be a regular file no larger than 8 MiB")
 	}
-	header, events, seal, err := readRetentionCompletion(file)
+	return readRetentionCompletion(io.LimitReader(file, 8*1024*1024+1))
+}
+
+func runStackDeletion(cmd *cobra.Command, backend stackBackend, manifest stacks.Manifest, profile string, storages []*api.Storage, carrier int, path string) error {
+	header, events, seal, err := openRetentionJournal(path)
 	if err != nil {
 		return printError(err)
 	}

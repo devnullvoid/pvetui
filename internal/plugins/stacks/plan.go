@@ -126,6 +126,8 @@ func BuildPlan(m Manifest, storages []*api.Storage, guests []*api.VM) ([]Action,
 			a.VMID = owned.ID
 			tags := strings.Split(owned.Tags, ";")
 			switch {
+			case countTags(tags, restoreTagPrefix) != 0:
+				a.Action, a.Reason = "blocked", "retained volume restore is incomplete; resume stacks restore"
 			case hasTag(tags, teardownParkedTag):
 				a.Action, a.Reason = "blocked", "data retention started; inspect the teardown journal"
 			case hasTag(tags, parkedTag):

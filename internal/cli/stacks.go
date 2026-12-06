@@ -78,7 +78,7 @@ func newStacksCmd() *cobra.Command {
 	down.Flags().Bool("delete", false, "Delete stopped sources only after verifying a completed retention journal")
 	down.Flags().String("journal", "", "New journal for --retain or completed journal for --delete")
 	_ = down.MarkFlagRequired("retain-on")
-	cmd.AddCommand(plan, up, status, stop, replace, rollback, promote, down)
+	cmd.AddCommand(plan, up, status, stop, replace, rollback, promote, down, newStacksRestoreCmd())
 	return cmd
 }
 
@@ -174,6 +174,9 @@ func runStacks(cmd *cobra.Command, args []string) error {
 	storages, err := client.GetNodeStorages(manifest.Node)
 	if err != nil {
 		return printError(err)
+	}
+	if operation == "restore" {
+		return runStackRestore(cmd, backend, manifest, profile, storages, args[1])
 	}
 	if operation == "down" {
 		carrier, _ := cmd.Flags().GetInt("retain-on")

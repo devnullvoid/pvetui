@@ -112,7 +112,7 @@ func DeleteRetainedSources(ctx context.Context, b TeardownBackend, m Manifest, s
 	return deleted, nil
 }
 
-func verifyRetainedInventory(ctx context.Context, b TeardownBackend, carrier int, config api.LXCVolumeConfig, events []RetentionEvent) error {
+func verifyRetainedInventory(ctx context.Context, b ownedVolumeReader, carrier int, config api.LXCVolumeConfig, events []RetentionEvent) error {
 	for _, event := range events {
 		storage, _, _ := strings.Cut(event.NewVolume, ":")
 		if config.Mounts[event.Mount.CarrierSlot] != event.NewVolume {

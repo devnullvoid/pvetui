@@ -80,7 +80,8 @@ func TrialReplacement(ctx context.Context, backend ReplacementBackend, m Manifes
 		return c.Unprivileged && c.Hostname == expected.Hostname && hasTag(strings.Split(c.Tags, ";"), ownerTag)
 	}
 	sourceTags := strings.Split(sourceConfig.Tags, ";")
-	if !validSource(sourceConfig) || hasTag(sourceTags, parkedTag) || countTags(sourceTags, "pvetui-trial-") != 0 {
+	if !validSource(sourceConfig) || hasTag(sourceTags, parkedTag) || countTags(sourceTags, "pvetui-trial-") != 0 ||
+		countTags(sourceTags, restoreTagPrefix) != 0 || hasTag(sourceTags, teardownParkedTag) {
 		return result, fmt.Errorf("source is not an unprivileged stack LXC or already has a replacement trial")
 	}
 	result.Mount, result.Volume, err = matchingDataMount(sourceConfig, source.ID, mount)

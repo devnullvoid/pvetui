@@ -72,15 +72,34 @@ func (c *Client) updateLXCIdentity(ctx context.Context, node string, id int, dig
 // MoveLXCDataMountTask queues a same-node reassignment of an attached data mount.
 // Both config digests are required; rootfs and unused volumes are not accepted.
 func (c *Client) MoveLXCDataMountTask(ctx context.Context, node string, source, target int, slot, sourceDigest, targetDigest string) (string, error) {
+	if !validLXCDiskSlot(slot, "mp") {
+		return "", fmt.Errorf("invalid attached data mount slot")
+	}
 	return c.moveLXCDataMountTask(ctx, node, source, target, slot, slot, sourceDigest, targetDigest)
 }
 
 // ParkLXCDataMountTask reassigns an attached mount to an unused carrier slot.
 func (c *Client) ParkLXCDataMountTask(ctx context.Context, node string, source, target int, slot, unused, sourceDigest, targetDigest string) (string, error) {
-	if !validLXCDiskSlot(unused, "unused") {
+	if !validLXCDiskSlot(slot, "mp") || !validLXCDiskSlot(unused, "unused") {
 		return "", fmt.Errorf("retention requires an unused carrier slot")
 	}
 	return c.moveLXCDataMountTask(ctx, node, source, target, slot, unused, sourceDigest, targetDigest)
+}
+
+// TransferLXCUnusedVolumeTask reassigns an unused volume to an unused destination slot.
+func (c *Client) TransferLXCUnusedVolumeTask(ctx context.Context, node string, source, target int, slot, destination, sourceDigest, targetDigest string) (string, error) {
+	if !validLXCDiskSlot(slot, "unused") || !validLXCDiskSlot(destination, "unused") {
+		return "", fmt.Errorf("retained volume transfer requires unused slots")
+	}
+	return c.moveLXCDataMountTask(ctx, node, source, target, slot, destination, sourceDigest, targetDigest)
+}
+
+// AttachLXCDataMount configures an existing volume at a data mount slot.
+func (c *Client) AttachLXCDataMount(ctx context.Context, node string, id int, digest, slot, value string) error {
+	if !validLXCDiskSlot(slot, "mp") || value == "" {
+		return fmt.Errorf("invalid LXC data mount")
+	}
+	return c.updateLXCIdentity(ctx, node, id, digest, map[string]interface{}{slot: value})
 }
 
 func validLXCDiskSlot(slot, prefix string) bool {
@@ -89,7 +108,7 @@ func validLXCDiskSlot(slot, prefix string) bool {
 }
 
 func (c *Client) moveLXCDataMountTask(ctx context.Context, node string, source, target int, slot, targetSlot, sourceDigest, targetDigest string) (string, error) {
-	if !validLXCDiskSlot(slot, "mp") ||
+	if (!validLXCDiskSlot(slot, "mp") && !validLXCDiskSlot(slot, "unused")) ||
 		source <= 0 || target <= 0 || source == target || sourceDigest == "" || targetDigest == "" {
 		return "", fmt.Errorf("volume move requires distinct VMIDs, a data mount slot, and both config digests")
 	}

@@ -79,6 +79,7 @@ with `pvetui --startup-page guests` to override its configured initial view.
 | `pvetui --profile <profile> stacks promote <file> <service> --candidate-vmid <id>` | Preview promotion; after verifying and stopping the candidate, add `--yes` to transfer stack ownership |
 | `pvetui --profile <profile> stacks down <file> --retain-on <vmid>` | Preview teardown; add `--retain --journal <path>` to move data from stopped guests without deleting them |
 | `pvetui --profile <profile> stacks down <file> --retain-on <vmid> --delete --journal <path>` | Delete verified emptied sources using a completed version 2 journal; requires explicit deletion authorization |
+| `pvetui --profile <profile> stacks restore <file> <service> --journal <path> --destination-vmid <vmid>` | Preview retained-data restore; add `--yes` to create a stopped destination and reattach the mount |
 | `pvetui guests migrate <vmid> <node>` | Migrate a guest to another node |
 | `pvetui tasks list` | List recent cluster tasks |
 | `pvetui storage list` | List storages across the cluster |
