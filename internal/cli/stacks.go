@@ -69,14 +69,15 @@ func newStacksCmd() *cobra.Command {
 	_ = promote.MarkFlagRequired("candidate-vmid")
 	down := &cobra.Command{
 		Use:   "down <file>",
-		Short: "Preview stack removal and data retention without modifying Proxmox",
+		Short: "Preview or remove a stopped stack while retaining managed data",
 		Args:  cobra.ExactArgs(1),
 		RunE:  runStacks,
 	}
 	down.Flags().Int("retain-on", 0, "VMID of the stopped retention LXC")
 	down.Flags().Bool("retain", false, "Move data mounts to the carrier without deleting guests")
 	down.Flags().Bool("delete", false, "Delete stopped sources only after verifying a completed retention journal")
-	down.Flags().String("journal", "", "New journal for --retain or completed journal for --delete")
+	down.Flags().Bool("yes", false, "Retain managed data and delete verified stopped sources in one command")
+	down.Flags().String("journal", "", "New journal for --yes or --retain, or completed journal for --delete")
 	_ = down.MarkFlagRequired("retain-on")
 	cmd.AddCommand(plan, up, status, stop, replace, rollback, promote, down, newStacksRestoreCmd())
 	return cmd
@@ -182,9 +183,10 @@ func runStacks(cmd *cobra.Command, args []string) error {
 		carrier, _ := cmd.Flags().GetInt("retain-on")
 		retain, _ := cmd.Flags().GetBool("retain")
 		remove, _ := cmd.Flags().GetBool("delete")
+		apply, _ := cmd.Flags().GetBool("yes")
 		journal, _ := cmd.Flags().GetString("journal")
-		if (retain && remove) || (retain || remove) != (journal != "") {
-			return printError(fmt.Errorf("supply --journal with exactly one of --retain or --delete"))
+		if err := validateDownMode(retain, remove, apply, journal); err != nil {
+			return printError(err)
 		}
 		if remove {
 			return runStackDeletion(cmd, backend, manifest, profile, storages, carrier, journal)
@@ -193,8 +195,18 @@ func runStacks(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return printError(err)
 		}
-		if retain {
-			return runStackRetention(cmd, backend, manifest, profile, storages, carrier, services, journal)
+		if apply {
+			for _, service := range services {
+				if err := backend.CheckNoSnapshots(cmd.Context(), service.VMID); err != nil {
+					return printError(fmt.Errorf("teardown preflight for VMID %d: %w", service.VMID, err))
+				}
+			}
+		}
+		if retain || apply {
+			if err := runStackRetention(cmd, backend, manifest, profile, storages, carrier, services, journal, !apply); err != nil || retain {
+				return err
+			}
+			return runStackDeletion(cmd, backend, manifest, profile, storages, carrier, journal)
 		}
 		return printDownPreview(cmd, manifest, profile, carrier, services)
 	}
@@ -210,6 +222,13 @@ func runStacks(cmd *cobra.Command, args []string) error {
 		actions = results
 	}
 	return printStackActions(cmd, manifest, profile, actions)
+}
+
+func validateDownMode(retain, remove, apply bool, journal string) error {
+	if (retain && remove) || (apply && (retain || remove)) || (retain || remove || apply) != (journal != "") {
+		return fmt.Errorf("supply --journal with exactly one of --retain, --delete, or --yes")
+	}
+	return nil
 }
 
 func printDownPreview(cmd *cobra.Command, manifest stacks.Manifest, profile string, carrier int, services []stacks.DownService) error {

@@ -116,10 +116,8 @@ let Redis read the original saved key.
 
 The retention LXC owns the volume; it is not independent of that LXC or a
 backup. An unused slot records the volume ID but not the guest mount path or
-backup flag. A future `down` should use an explicit retention LXC, record the
-original mount options and the new volume ID, and verify ownership on both
-configs and storage inventory before deleting the source. Do not delete the
-retention LXC while it owns retained data.
+backup flag. The teardown journal records those mount options and the new
+volume ID. Do not delete the retention LXC while it owns retained data.
 
 ### Preview Teardown
 
@@ -127,7 +125,7 @@ retention LXC while it owns retained data.
 pvetui --profile pve2 stacks down stack.yaml --retain-on 2114 --output table
 ```
 
-`down` previews by default and does not accept `--yes`. It checks current guest
+`down` previews by default. It checks current guest
 configuration, reports each source root disk and any data mount, and proposes
 a free `unusedN` slot on the explicit, stopped retention LXC. Each declared
 service must be owned by the stack, have an explicit VMID, and have at most
@@ -136,7 +134,20 @@ LVM-thin storage; unexpected mounts, unused volumes, and active replacement
 trials are rejected.
 
 The preview does not enumerate orphaned volumes or authorize deletion.
-To retain data without deleting any guests, first stop the stack:
+To remove the stack while retaining managed data, stop it first, then run:
+
+```bash
+pvetui --profile pve2 stacks stop stack.yaml --yes
+pvetui --profile pve2 stacks down stack.yaml --retain-on 2114 \
+  --yes --journal retention.jsonl
+```
+
+This creates a new journal, retains and verifies the data, then deletes the
+verified source containers and their root disks. Keep the carrier and journal
+for restore. If interrupted, inspect the journal and current state before
+retrying; do not overwrite the journal.
+
+To retain data without deleting any guests, use the staged workflow:
 
 ```bash
 pvetui --profile pve2 stacks stop stack.yaml --yes
