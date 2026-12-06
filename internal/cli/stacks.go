@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -214,6 +215,19 @@ func runStacks(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return printError(err)
 	}
+	for i := range actions {
+		action := &actions[i]
+		if action.Network == "" || (action.Action != "start" && action.Action != "unchanged") {
+			continue
+		}
+		cfg, err := client.GetVMConfig(&api.VM{ID: action.VMID, Node: manifest.Node, Type: api.VMTypeLXC})
+		if err != nil {
+			return printError(fmt.Errorf("read network config for service %s (VMID %d): %w", action.Service, action.VMID, err))
+		}
+		if !matchesStackNetwork(action.Network, cfg.NetworkInterfaces["net0"]) {
+			action.Action, action.Reason = "blocked", "existing net0 differs from the manifest; network changes are not automatic"
+		}
+	}
 	if operation == "up" {
 		results, applyErr := stacks.Up(cmd.Context(), backend, manifest, actions)
 		if applyErr != nil {
@@ -222,6 +236,25 @@ func runStacks(cmd *cobra.Command, args []string) error {
 		actions = results
 	}
 	return printStackActions(cmd, manifest, profile, actions)
+}
+
+func matchesStackNetwork(requested, actual string) bool {
+	parse := func(value string) map[string]string {
+		fields := make(map[string]string)
+		for _, option := range strings.Split(value, ",") {
+			if key, val, ok := strings.Cut(option, "="); ok {
+				fields[key] = val
+			}
+		}
+		return fields
+	}
+	want, got := parse(requested), parse(actual)
+	for _, key := range []string{"name", "bridge", "ip", "tag", "gw"} {
+		if want[key] != got[key] {
+			return false
+		}
+	}
+	return true
 }
 
 func validateDownMode(retain, remove, apply bool, journal string) error {
@@ -261,19 +294,31 @@ func (b stackBackend) SetIdentity(ctx context.Context, id int, digest, hostname,
 
 func printStackActions(cmd *cobra.Command, manifest stacks.Manifest, profile string, actions []stacks.Action) error {
 	if getOutputFormat(cmd) == outputTable {
+		showNetwork := false
+		for _, action := range actions {
+			showNetwork = showNetwork || action.Network != ""
+		}
 		rows := make([][]string, 0, len(actions))
 		for _, action := range actions {
 			id := "-"
 			if action.VMID != 0 {
 				id = strconv.Itoa(action.VMID)
 			}
-			rows = append(rows, []string{action.Service, action.Hostname, action.Image, id, action.Action, action.Reason})
+			row := []string{action.Service, action.Hostname, action.Image, id, action.Action, action.Reason}
+			if showNetwork {
+				row = append(row, action.Network)
+			}
+			rows = append(rows, row)
 		}
 		column := "ACTION"
 		if cmd.Name() == "status" || cmd.Name() == "stop" {
 			column = "STATE"
 		}
-		printTable([]string{"SERVICE", "HOSTNAME", "IMAGE", "VMID", column, "REASON"}, rows)
+		headers := []string{"SERVICE", "HOSTNAME", "IMAGE", "VMID", column, "REASON"}
+		if showNetwork {
+			headers = append(headers, "REQUESTED NET0")
+		}
+		printTable(headers, rows)
 		return nil
 	}
 	return printJSON(struct {

@@ -11,14 +11,14 @@ import (
 
 func newStacksListCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use: "ls", Aliases: []string{"list"}, Short: "List observed OCI LXC stacks",
-		Args: cobra.NoArgs, RunE: runStacksList,
+		Use: "ls [stack]", Aliases: []string{"list"}, Short: "List observed OCI LXC stacks or their containers",
+		Args: cobra.MaximumNArgs(1), RunE: runStacksList,
 	}
 	cmd.Flags().String("node", "", "List stacks on one node instead of querying cluster inventory")
 	return cmd
 }
 
-func runStacksList(cmd *cobra.Command, _ []string) error {
+func runStacksList(cmd *cobra.Command, args []string) error {
 	profile, _ := cmd.Flags().GetString("profile")
 	if profile == "" {
 		return printError(fmt.Errorf("stacks ls requires an explicit --profile"))
@@ -43,6 +43,9 @@ func runStacksList(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return printError(err)
 	}
+	if len(args) == 1 {
+		return printObservedContainers(cmd, profile, args[0], stacks.DiscoverContainers(guests, args[0]))
+	}
 	results := stacks.Discover(guests)
 	if getOutputFormat(cmd) == outputTable {
 		rows := make([][]string, 0, len(results))
@@ -53,4 +56,16 @@ func runStacksList(cmd *cobra.Command, _ []string) error {
 		return nil
 	}
 	return printJSON(map[string]any{"profile": profile, "stacks": results})
+}
+
+func printObservedContainers(cmd *cobra.Command, profile, stack string, containers []stacks.ObservedContainer) error {
+	if getOutputFormat(cmd) == outputTable {
+		rows := make([][]string, 0, len(containers))
+		for _, container := range containers {
+			rows = append(rows, []string{container.Service, container.Hostname, container.Node, strconv.Itoa(container.VMID), container.Status})
+		}
+		printTable([]string{"SERVICE", "HOSTNAME", "NODE", "VMID", "STATUS"}, rows)
+		return nil
+	}
+	return printJSON(map[string]any{"profile": profile, "stack": stack, "containers": containers})
 }

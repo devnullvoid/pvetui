@@ -1,0 +1,37 @@
+version: 1
+name: wp-test
+node: pve2
+image_storage: local
+rootfs_storage: local-lvm
+services:
+  db:
+    vmid: 2122
+    image: mariadb:11.4
+    memory_mb: 768
+    # Keep database files below the mount root, away from ext4 lost+found.
+    entrypoint: /usr/local/bin/docker-entrypoint.sh mariadbd --datadir=/var/lib/mysql/data
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: REPLACE_DB_PASSWORD
+      MARIADB_ROOT_PASSWORD: REPLACE_ROOT_PASSWORD
+    mounts:
+      - storage: local-lvm
+        size_gib: 2
+        target: /var/lib/mysql
+        backup: true
+  web:
+    vmid: 2123
+    image: wordpress:php8.3-apache
+    memory_mb: 768
+    environment:
+      # Use the DHCP-registered FQDN if the guest has no search domain.
+      WORDPRESS_DB_HOST: wp-test-db.devnullvoid.local:3306
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_DB_PASSWORD: REPLACE_DB_PASSWORD
+    mounts:
+      - storage: local-lvm
+        size_gib: 2
+        target: /var/www/html
+        backup: true

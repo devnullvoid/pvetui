@@ -21,10 +21,7 @@ type ObservedStack struct {
 func Discover(guests []*api.VM) []ObservedStack {
 	groups := make(map[[2]string]ObservedStack)
 	for _, guest := range guests {
-		if guest == nil || guest.Template || guest.Type != api.VMTypeLXC || guest.Node == "" {
-			continue
-		}
-		name := discoverName(guest.Name, strings.Split(guest.Tags, ";"))
+		name := observedStackName(guest)
 		if name == "" {
 			continue
 		}
@@ -52,6 +49,46 @@ func Discover(guests []*api.VM) []ObservedStack {
 		return rows[i].Name < rows[j].Name
 	})
 	return rows
+}
+
+// ObservedContainer describes a visible member of a stack, without config details.
+type ObservedContainer struct {
+	Service  string `json:"service"`
+	Hostname string `json:"hostname"`
+	Node     string `json:"node"`
+	VMID     int    `json:"vmid"`
+	Status   string `json:"status"`
+}
+
+// DiscoverContainers lists visible containers for an exact stack name.
+func DiscoverContainers(guests []*api.VM, stack string) []ObservedContainer {
+	rows := make([]ObservedContainer, 0)
+	for _, guest := range guests {
+		if name := observedStackName(guest); name == "" || name != stack {
+			continue
+		}
+		rows = append(rows, ObservedContainer{
+			Service: strings.TrimPrefix(guest.Name, stack+"-"), Hostname: guest.Name,
+			Node: guest.Node, VMID: guest.ID, Status: guest.Status,
+		})
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].Node != rows[j].Node {
+			return rows[i].Node < rows[j].Node
+		}
+		if rows[i].Service != rows[j].Service {
+			return rows[i].Service < rows[j].Service
+		}
+		return rows[i].VMID < rows[j].VMID
+	})
+	return rows
+}
+
+func observedStackName(guest *api.VM) string {
+	if guest == nil || guest.Template || guest.Type != api.VMTypeLXC || guest.Node == "" {
+		return ""
+	}
+	return discoverName(guest.Name, strings.Split(guest.Tags, ";"))
 }
 
 func discoverName(hostname string, tags []string) string {

@@ -24,9 +24,19 @@ func TestDiscover(t *testing.T) {
 	retired.Tags += ";" + retiredTag
 	template.Template = true
 	ambiguous.Tags += ";" + dbOwner
-	got := Discover([]*api.VM{nil, &db, newWeb(), twin, untagged, wrongName, trial, retired, template, ambiguous})
+	guests := []*api.VM{nil, &db, newWeb(), twin, untagged, wrongName, trial, retired, template, ambiguous}
+	got := Discover(guests)
 	want := []ObservedStack{{Name: "wp-test", Node: "pve1", Other: 1}, {Name: "wp-test", Node: "pve2", Running: 1, Stopped: 1}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("Discover returned %+v, want %+v", got, want)
+	}
+	containers := DiscoverContainers(guests, "wp-test")
+	wantContainers := []ObservedContainer{
+		{Service: "web-app", Hostname: "wp-test-web-app", Node: "pve1", VMID: 2123},
+		{Service: "db", Hostname: "wp-test-db", Node: "pve2", VMID: 2122, Status: api.VMStatusStopped},
+		{Service: "web-app", Hostname: "wp-test-web-app", Node: "pve2", VMID: 2123, Status: api.VMStatusRunning},
+	}
+	if !slices.Equal(containers, wantContainers) || len(DiscoverContainers(guests, "wp")) != 0 {
+		t.Fatalf("unexpected observed containers: %+v", containers)
 	}
 }

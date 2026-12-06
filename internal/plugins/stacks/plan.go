@@ -33,15 +33,16 @@ type Manifest struct {
 
 // Service describes one unprivileged OCI LXC.
 type Service struct {
-	VMID        int               `yaml:"vmid"`
-	Image       string            `yaml:"image"`
-	Cores       int               `yaml:"cores"`
-	MemoryMB    int               `yaml:"memory_mb"`
-	RootSizeGB  int               `yaml:"rootfs_size_gib"`
-	Bridge      string            `yaml:"bridge"`
-	Mounts      []api.LXCMount    `yaml:"mounts"`
-	Environment map[string]string `yaml:"environment"`
-	Entrypoint  string            `yaml:"entrypoint"`
+	VMID        int                   `yaml:"vmid"`
+	Image       string                `yaml:"image"`
+	Cores       int                   `yaml:"cores"`
+	MemoryMB    int                   `yaml:"memory_mb"`
+	RootSizeGB  int                   `yaml:"rootfs_size_gib"`
+	Bridge      string                `yaml:"bridge"`
+	Network     api.LXCNetworkOptions `yaml:",inline"`
+	Mounts      []api.LXCMount        `yaml:"mounts"`
+	Environment map[string]string     `yaml:"environment"`
+	Entrypoint  string                `yaml:"entrypoint"`
 }
 
 // ReadManifest decodes one strict YAML document. Decoder details are withheld
@@ -62,6 +63,7 @@ func ReadManifest(r io.Reader) (Manifest, error) {
 		return m, fmt.Errorf("stack requires version 1, a lowercase name, a node, both storages, and at least one service")
 	}
 	ids := make(map[int]bool)
+	addresses := make(map[string]string)
 	for _, name := range serviceNames(m) {
 		s := m.Services[name]
 		if !slug.MatchString(name) || len(m.Name)+1+len(name) > 63 {
@@ -82,6 +84,15 @@ func ReadManifest(r io.Reader) (Manifest, error) {
 		if err := api.ValidateLXCMounts(s.Mounts); err != nil {
 			return m, fmt.Errorf("service %s: %w", name, err)
 		}
+		if err := s.Network.Validate(); err != nil {
+			return m, fmt.Errorf("service %s: %w", name, err)
+		}
+		if ip, _, static := strings.Cut(s.Network.IPv4, "/"); static {
+			if previous, exists := addresses[ip]; exists {
+				return m, fmt.Errorf("services %s and %s request the same static IPv4 address", previous, name)
+			}
+			addresses[ip] = name
+		}
 		if err := (api.LXCRuntimeOptions{Environment: s.Environment, Entrypoint: s.Entrypoint}).Validate(); err != nil {
 			return m, fmt.Errorf("service %s: %w", name, err)
 		}
@@ -97,6 +108,7 @@ type Action struct {
 	VMID     int    `json:"vmid,omitempty"`
 	Action   string `json:"action"`
 	Reason   string `json:"reason,omitempty"`
+	Network  string `json:"net0,omitempty"`
 }
 
 // BuildPlan compares desired services with inventory on the selected node.
@@ -117,6 +129,13 @@ func BuildPlan(m Manifest, storages []*api.Storage, guests []*api.VM) ([]Action,
 			}
 		}
 		a := Action{Service: name, Hostname: m.Name + "-" + name, Image: s.Image, VMID: s.VMID, Action: "create"}
+		if s.Bridge != "" || s.Network != (api.LXCNetworkOptions{}) {
+			var err error
+			a.Network, err = s.Network.Net0(s.Bridge)
+			if err != nil {
+				return nil, fmt.Errorf("service %s: %w", name, err)
+			}
+		}
 		_, image := serviceTags(m.Name, name, s.Image)
 		owned, reason := findOwned(m.Name, a, guests)
 		switch {

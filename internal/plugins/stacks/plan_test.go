@@ -45,6 +45,17 @@ func TestReadManifest(t *testing.T) {
 	}
 }
 
+func TestReadManifestNetwork(t *testing.T) {
+	input := strings.Replace(sample, "    image: nginx:latest", "    image: nginx:latest\n    vlan: 42\n    ipv4: 192.0.2.10/24\n    gateway: 192.0.2.1", 1)
+	m, err := ReadManifest(strings.NewReader(input))
+	require.NoError(t, err)
+	net0, err := m.Services["nginx"].Network.Net0("")
+	require.NoError(t, err)
+	require.Equal(t, "name=eth0,bridge=vmbr0,ip=192.0.2.10/24,tag=42,gw=192.0.2.1", net0)
+	_, err = ReadManifest(strings.NewReader(strings.Replace(input, "    image: redis:7-alpine", "    image: redis:7-alpine\n    ipv4: 192.0.2.10/25", 1)))
+	require.ErrorContains(t, err, "same static IPv4 address")
+}
+
 func TestBuildPlan(t *testing.T) {
 	m, err := ReadManifest(strings.NewReader(sample))
 	require.NoError(t, err)

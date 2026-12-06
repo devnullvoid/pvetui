@@ -116,7 +116,7 @@ func RestoreRetained(ctx context.Context, b RestoreBackend, m Manifest, storages
 		}
 		err = b.Create(ctx, api.LXCCreateOptions{VMID: destination, Hostname: hostname, OSTemplate: archive,
 			RootFSStorage: m.RootStorage, RootFSSizeGB: positiveOr(service.RootSizeGB, 8), Cores: positiveOr(service.Cores, 1),
-			MemoryMB: positiveOr(service.MemoryMB, 512), Bridge: service.Bridge, Unprivileged: true, Tags: []string{owner, image, stage}})
+			MemoryMB: positiveOr(service.MemoryMB, 512), Bridge: service.Bridge, Network: service.Network, Unprivileged: true, Tags: []string{owner, image, stage}})
 		if err != nil {
 			return out, fmt.Errorf("create stopped restore destination: %w", err)
 		}

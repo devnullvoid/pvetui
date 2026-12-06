@@ -103,7 +103,7 @@ func TrialReplacement(ctx context.Context, backend ReplacementBackend, m Manifes
 		VMID: candidate, Hostname: hostname, OSTemplate: archive,
 		RootFSStorage: m.RootStorage, RootFSSizeGB: positiveOr(service.RootSizeGB, 8),
 		Cores: positiveOr(service.Cores, 1), MemoryMB: positiveOr(service.MemoryMB, 512),
-		Bridge: service.Bridge, Unprivileged: true, Tags: []string{candidateTag, imageTag},
+		Bridge: service.Bridge, Network: service.Network, Unprivileged: true, Tags: []string{candidateTag, imageTag},
 	})
 	if err != nil {
 		return result, fmt.Errorf("create candidate: %w", err)

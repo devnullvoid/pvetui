@@ -1,0 +1,15 @@
+version: 1
+name: oci-test
+node: pve2
+image_storage: local
+rootfs_storage: local-lvm
+services:
+  warpgate:
+    vmid: 2121
+    image: ghcr.io/warp-tech/warpgate:latest
+    bridge: vmbr0
+    mounts:
+      - storage: local-lvm
+        size_gib: 2
+        target: /data
+        backup: true

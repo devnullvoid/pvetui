@@ -71,6 +71,24 @@ guest is left alone. Don't run concurrent deployments against the same stack.
 There is no automatic rollback, service readiness check, or deletion. Managed
 mounts are not automatically reattached to replacement guests.
 
+### Per-Service Networking
+
+Add these keys under a service to configure its primary interface:
+
+```yaml
+bridge: vmbr0
+vlan: 42
+ipv4: 192.0.2.10/24
+gateway: 192.0.2.1
+```
+
+Omitting these keys uses untagged DHCP on `vmbr0`. Set `ipv4: dhcp`
+for tagged DHCP, without a gateway override. For static IPv4, choose an
+unused address and a bridge that carries the requested VLAN. Planning does
+not verify VLAN connectivity or detect addresses already in use outside
+the manifest. The requested interface appears in the plan; if an existing
+guest's primary interface differs, `stacks up` blocks instead of changing it.
+
 ## Inspect and Stop
 
 `pvetui --profile pve2 stacks ls --node pve2` lists observed stacks without a
@@ -78,6 +96,8 @@ manifest. Omit `--node` for cluster inventory. Counts are per node and include
 only visible LXCs whose hostname matches their stack ownership tag; missing
 services and removed stacks cannot be discovered this way. Use `stacks status`
 with a manifest to check the expected services.
+Pass an exact stack name, for example `stacks ls wp-test`, to list each
+observed service's hostname, node, VMID, and status.
 
 ```bash
 pvetui --profile pve2 stacks status stack.yaml --output table

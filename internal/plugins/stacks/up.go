@@ -67,7 +67,7 @@ func applyService(ctx context.Context, backend Backend, m Manifest, action Actio
 			VMID: action.VMID, Hostname: action.Hostname, OSTemplate: archive,
 			RootFSStorage: m.RootStorage, RootFSSizeGB: positiveOr(service.RootSizeGB, 8),
 			Cores: positiveOr(service.Cores, 1), MemoryMB: positiveOr(service.MemoryMB, 512),
-			Bridge: service.Bridge, Mounts: service.Mounts, Unprivileged: true,
+			Bridge: service.Bridge, Network: service.Network, Mounts: service.Mounts, Unprivileged: true,
 			Tags: []string{owner, image},
 		})
 		if err != nil {
