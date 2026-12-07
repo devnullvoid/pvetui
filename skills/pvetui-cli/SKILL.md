@@ -70,8 +70,8 @@ with `pvetui --startup-page guests` to override its configured initial view.
 | `pvetui guests shell <vmid>` | Open an interactive shell inside a guest |
 | `pvetui guests create vm` | Create a QEMU VM |
 | `pvetui guests create lxc` | Create an LXC container |
-| `pvetui --profile <profile> stacks plan <file>` | Preview an OCI LXC stack without changing Proxmox |
-| `pvetui --profile <profile> stacks up <file> --yes` | Create or start OCI LXC stack services without replacing them |
+| `pvetui --profile <profile> stacks plan <file>` | Preview an LXC stack without changing Proxmox |
+| `pvetui --profile <profile> stacks up <file> --yes` | Create or start LXC stack services without replacing them |
 | `pvetui --profile <profile> stacks status <file>` | Inspect observed state of declared stack services |
 | `pvetui --profile <profile> stacks stop <file> --yes` | Gracefully shut down owned stack LXCs without deleting guests or data |
 | `pvetui --profile <profile> stacks replace <file> <service> --candidate-vmid <id>` | Preview a same-node replacement trial; add `--yes` to move the data mount |
@@ -472,8 +472,11 @@ For a multi-service preview, run
 [stack file example](../../docs/OCI_STACKS.md). Planning is read-only. Apply only
 when deployment is authorized, using `stacks up <file> --yes` with unique
 cluster-wide VMIDs in the manifest. Review `blocked` and `replace-required`
-findings before deploying. Replan after failures; do not remove or replace guests
-just to get a clean run.
+findings before deploying. Check `stacks status <file>` after a partial failure;
+do not remove or replace guests just to get a clean run. For teardown, first
+preview `stacks down <file>` and confirm whether data should be retained or
+destroyed. Retention is not a backup; keep both the printed journal path and
+its carrier until restore is verified.
 
 **JSON shape — guests create:**
 ```json

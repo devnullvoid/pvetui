@@ -546,9 +546,6 @@ Repeat `--env NAME=VALUE` for non-secret overrides, or use `--entrypoint 'COMMAN
 to replace the image startup command. These options require node support for the
 native runtime settings and cannot be combined with `--no-wait`.
 
-To preview multiple OCI-backed LXCs together, see
-[OCI LXC stack planning](docs/OCI_STACKS.md).
-
 `exec` automatically wraps commands in `/bin/sh -c` on Linux guests and `powershell.exe` on Windows guests. The guest must be running with the QEMU guest agent active.
 
 Commands that produce Proxmox tasks (`create`, `migrate`, `resize`) block until completion by default. Pass `--no-wait` to return the task UPID immediately.
@@ -558,6 +555,26 @@ Guest commands accept either a numeric ID or an exact, case-sensitive guest name
 Community Scripts tools also accept names with `--guest`, for example `pvetui community-scripts plan dockge --guest docker-test`.
 
 For emergency node drains, use `guests list --node <node> --status running` to avoid full cluster guest discovery, migrate critical guests first, then use direct targeting (`--node <node> --type qemu|lxc`) for show/exec/lifecycle/resize operations when the guest's node and type are already known. Pass `--cluster-scan` to `guests list --node` when you explicitly want the older cluster-wide enriched inventory path. `guests migrate --target-storage <storage>` asks Proxmox to place migrated disks or LXC rootfs volumes on a target storage when the migration mode supports it; shared storage can still remain shared by Proxmox design.
+
+### LXC Stacks
+
+Use `pvetui stacks` to plan and manage unprivileged LXCs on one Proxmox
+node. A YAML manifest can mix OCI images, native Proxmox templates, and
+unattended installers from the opt-in Community Scripts plugin.
+
+```bash
+pvetui --profile pve2 stacks plan stack.yaml --output table
+pvetui --profile pve2 stacks up stack.yaml --yes
+pvetui --profile pve2 stacks ls --node pve2 --output table
+pvetui --profile pve2 stacks down stack.yaml --output table
+```
+
+Choose a single profile and unused VMIDs before deploying. `down` previews
+by default. Use `stacks stop <file> --yes` to stop guests without removing
+anything. Confirmed teardown deletes root disks; managed data requires an
+explicit choice to destroy it or retain it on a separate LXC.
+See the [stack guide](docs/OCI_STACKS.md) and
+[example manifests](examples/stacks/) for networking, retention, and restore.
 
 ### Storage
 

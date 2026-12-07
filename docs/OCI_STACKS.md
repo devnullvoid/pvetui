@@ -1,7 +1,12 @@
-# OCI LXC Stack Planning
+# LXC Stacks
 
-Planning is CLI-only. It does not pull images, allocate volumes,
-or start, stop, or replace guests.
+Stacks are a built-in CLI workflow for managing unprivileged LXCs on one
+Proxmox node. A manifest can mix OCI images, native Proxmox templates, and
+supported Community Scripts installers. It is not a Docker Compose file:
+it does not provide Compose service discovery, port publishing, or
+dependency scheduling.
+
+## Quickstart
 
 ```yaml
 version: 1
@@ -34,7 +39,8 @@ pvetui --profile pve2 stacks plan stack.yaml
 pvetui --profile pve2 stacks plan stack.yaml --output table
 ```
 
-Select a single connection profile explicitly. The planner checks that the node
+Planning is read-only: it does not pull images, allocate volumes, or change
+guests. Select a single connection profile explicitly. The planner checks that the node
 is online and that image storage supports `vztmpl` and managed disk storage
 supports `rootdir`. It does not contact registries or verify reachability,
 bridge availability, registry credentials, or free capacity. Optional service
@@ -44,10 +50,16 @@ put secrets in the stack file.
 Proposed hostnames are `<stack>-<service>`. A matching name alone never grants
 ownership: an untagged collision or ambiguous ownership is `blocked`. The plan
 can propose `create`, `start`, or `unchanged`; a change to an owned guest's
-recorded image reference is `replace-required`. The planner compares recorded
-references, not registry digests behind mutable tags, and does not compare
-existing runtime settings or disks for drift. Guests outside the declared
-services are not pruned.
+recorded source reference is `replace-required`. Explicit network settings
+are checked against existing guests. Other settings such as environment,
+entrypoint, and disks are not reconciled; mutable tags are not checked for
+registry digest changes. Guests outside the manifest are not pruned.
+
+More manifests: [native template](../examples/stacks/native-template.yaml),
+[Community Script](../examples/stacks/community-script.yaml),
+[Docker installer options](../examples/stacks/community-docker.yaml), and
+[WordPress with MariaDB](../examples/stacks/wordpress.yaml). Replace example
+node, storage, VMID, and network values to match your environment.
 
 ## Deploy
 
@@ -114,8 +126,9 @@ pvetui --profile pve2 stacks up stack.yaml --yes
 unused IDs before making changes, then works in service-name order. It pulls
 missing image archives into the selected storage and reuses archives named by
 the image reference. A mutable tag is not automatically refreshed. Guests are
-created unprivileged, with DHCP and nesting disabled. Bridge defaults to
-`vmbr0`; omitted CPU, RAM, and root disk default to 1 core, 512 MiB, and 8 GiB.
+created unprivileged. OCI and native-template guests default to DHCP on
+`vmbr0` with nesting disabled, 1 core, 512 MiB RAM, and an 8 GiB root disk.
+Community Scripts may use different installer defaults.
 Redis in the example listens only on a local Unix socket.
 
 If a step fails, inspect the reported service and VMID, then run a new plan and
@@ -175,13 +188,10 @@ The target inherited the mount path and backup flag, and Redis loaded the
 saved data on the replacement. Proxmox renamed the volume for the target VMID
 and removed the source mount entry; it did not create a second copy.
 
-This is not a guarantee that guest deletion preserves data. Do not treat
-detachment alone as independent retention. A future teardown workflow should
-require a verified retention destination or a restorable backup before any
-deletion, and refuse unsupported storage and mount types. It should verify
-ownership on both sides, use source and target config digests, and reconcile
-actual volume ownership after an interrupted move rather than retry blindly.
-Cross-node moves and other backends were not tested.
+Detaching a disk is not a backup. Teardown verifies ownership on both sides
+and uses configuration digests when moving volumes. After an interruption,
+inspect actual disk ownership and the journal before retrying. Retention
+only supports same-node moves on LVM-thin storage.
 
 ### Retention After Source Deletion
 
