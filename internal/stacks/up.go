@@ -16,6 +16,11 @@ type Backend interface {
 	Start(ctx context.Context, id int) error
 }
 
+// ScriptInstaller handles the opt-in installer path for a new stack LXC.
+type ScriptInstaller interface {
+	InstallStackScript(ctx context.Context, manifest Manifest, action Action, owner, sourceTag string) error
+}
+
 // Up applies a fresh plan sequentially. It never replaces or deletes guests.
 // If setup fails after creation, the ownership tags allow a later run to resume.
 func Up(ctx context.Context, backend Backend, manifest Manifest, plan []Action) ([]Action, error) {
@@ -59,6 +64,13 @@ func applyService(ctx context.Context, backend Backend, m Manifest, action Actio
 		return nil
 	case "create":
 		owner, image := serviceTags(m.Name, action.Service, service.source())
+		if service.Script != "" {
+			installer, ok := backend.(ScriptInstaller)
+			if !ok {
+				return fmt.Errorf("community script installer is unavailable")
+			}
+			return installer.InstallStackScript(ctx, m, action, owner, image)
+		}
 		archive, err := backend.EnsureImage(ctx, service.sourceStorage(m.ImageStorage), service.source(), image)
 		if err != nil {
 			return fmt.Errorf("resolve container source: %w", err)

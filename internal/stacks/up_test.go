@@ -53,6 +53,53 @@ func TestUpFromNativeTemplate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "unchanged", plan[0].Action)
 }
+
+type scriptTestBackend struct {
+	testBackend
+	installs int
+	fail     bool
+}
+
+func (b *scriptTestBackend) InstallStackScript(_ context.Context, _ Manifest, a Action, owner, source string) error {
+	b.installs++
+	tags := owner + ";" + source
+	if b.fail {
+		tags = ScriptPendingTag(owner)
+	}
+	b.guests = append(b.guests, &api.VM{ID: a.VMID, Name: a.Hostname, Type: api.VMTypeLXC,
+		Status: api.VMStatusRunning, Tags: tags})
+	if b.fail {
+		return errors.New("installer failed")
+	}
+	return nil
+}
+
+func TestScriptServiceRerun(t *testing.T) {
+	m := Manifest{Name: "demo", Node: "pve2", ImageStorage: "local", RootStorage: "local-lvm",
+		Services: map[string]Service{"os": {VMID: 2125, Script: "alpine"}}}
+	storages := []*api.Storage{{Name: "local", Content: "vztmpl"}, {Name: "local-lvm", Content: "rootdir"}}
+	for _, fail := range []bool{false, true} {
+		b := &scriptTestBackend{fail: fail}
+		plan, err := BuildPlan(m, storages, nil)
+		require.NoError(t, err)
+		_, err = Up(t.Context(), b, m, plan)
+		if fail {
+			require.ErrorContains(t, err, "installer failed")
+		} else {
+			require.NoError(t, err)
+		}
+		plan, err = BuildPlan(m, storages, b.guests)
+		require.NoError(t, err)
+		_, err = Up(t.Context(), b, m, plan)
+		if fail {
+			require.ErrorContains(t, err, "pending Community Script")
+		} else {
+			require.NoError(t, err)
+		}
+		require.Equal(t, 1, b.installs)
+		require.Zero(t, b.creates)
+	}
+}
 func (b *testBackend) Configure(context.Context, int, api.LXCRuntimeOptions) error {
 	if b.rejectConfig {
 		return errors.New("config rejected")

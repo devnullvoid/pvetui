@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Community Script stack services**: Deploy Alpine as a stack service when the Community Scripts plugin is enabled. The guest is added to the stack only after the installer succeeds and pvetui verifies its identity.
+
 - **Native LXC stack templates**: Declare a Proxmox template with per-service `template:`, alongside or instead of OCI images. Plans identify missing catalog archives, and deployment downloads an exact match before creating the guest.
 
 - **OCI stack networking**: Set a VLAN tag, static IPv4 CIDR, and gateway per service. Plans show the requested interface and block changes to existing guest networking.

@@ -64,6 +64,23 @@ For archives not listed in the catalog, place them on the selected storage first
 Native guests boot the template's init system; `environment` and
 `entrypoint` are OCI-only. Guest application provisioning is separate.
 
+### Community Script Services
+
+With `community-scripts` enabled in `plugins.enabled`, a stack service can
+use `community_script: alpine` instead of `image` or `template`. This
+initial integration requires an explicit VMID, `image_storage` for template
+downloads, `rootfs_storage` for the guest disk, and node SSH credentials.
+Review the plan before applying: the installer runs upstream code on the
+Proxmox host, using the same SSH and privilege requirements as the standalone
+Community Scripts deployment command.
+
+The installer receives the VMID, hostname, storage, and supported CPU,
+memory, disk, and network settings. The stack assigns ownership only after a
+successful install and verification of the pending tag and expected guest.
+A pending guest blocks reruns; inspect it before any manual recovery.
+Script services do not support arbitrary installer overrides, data mounts,
+replacement trials, or journaled restore.
+
 ### Apply a Plan
 
 Choose unused, cluster-wide VMIDs and preview the plan before applying it:

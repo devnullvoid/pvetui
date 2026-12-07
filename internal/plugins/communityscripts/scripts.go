@@ -113,7 +113,7 @@ var allowedEnvOverrideNames = map[string]struct{}{
 	"var_pw": {}, "var_ram": {}, "var_sdn_vnet": {}, "var_searchdomain": {}, "var_ssh": {},
 	"var_ssh_authorized_key": {}, "var_tags": {}, "var_template_storage": {}, "var_timezone": {},
 	"var_tun": {}, "var_unprivileged": {}, "var_verbose": {}, "var_version": {}, "var_vlan": {},
-	"var_container_storage": {},
+	"var_container_storage": {}, "var_ctid": {},
 }
 
 // GitHubContent represents a file or directory in the GitHub API.

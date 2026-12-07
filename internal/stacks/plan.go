@@ -36,6 +36,7 @@ type Service struct {
 	VMID        int                   `yaml:"vmid"`
 	Image       string                `yaml:"image"`
 	Template    string                `yaml:"template"`
+	Script      string                `yaml:"community_script"`
 	Cores       int                   `yaml:"cores"`
 	MemoryMB    int                   `yaml:"memory_mb"`
 	RootSizeGB  int                   `yaml:"rootfs_size_gib"`
@@ -47,6 +48,9 @@ type Service struct {
 }
 
 func (s Service) source() string {
+	if s.Script != "" {
+		return "community-script\x00" + s.Script
+	}
 	if s.Template != "" {
 		return s.Template
 	}
@@ -90,9 +94,19 @@ func ReadManifest(r io.Reader) (Manifest, error) {
 			}
 			ids[s.VMID] = true
 		}
+		sources := 0
+		for _, source := range []string{s.Image, s.Template, s.Script} {
+			if source != "" {
+				sources++
+			}
+		}
 		switch {
-		case (s.Image == "") == (s.Template == ""):
-			return m, fmt.Errorf("service %s requires exactly one of image or template", name)
+		case sources != 1:
+			return m, fmt.Errorf("service %s requires exactly one of image, template, or community_script", name)
+		case s.Script != "" && (s.Script != "alpine" || s.VMID == 0 || m.ImageStorage == ""):
+			return m, fmt.Errorf("service %s: community_script currently supports alpine with an explicit vmid and image_storage", name)
+		case s.Script != "" && (len(s.Mounts) != 0 || len(s.Environment) != 0 || s.Entrypoint != ""):
+			return m, fmt.Errorf("service %s: community_script does not support mounts, environment, or entrypoint", name)
 		case s.Template != "" && !templateRef.MatchString(s.Template):
 			return m, fmt.Errorf("service %s requires a template volume ID in storage:vztmpl/archive.tar format", name)
 		case s.Template != "" && (len(s.Environment) != 0 || s.Entrypoint != ""):
@@ -130,6 +144,7 @@ type Action struct {
 	Hostname string `json:"hostname"`
 	Image    string `json:"image,omitempty"`
 	Template string `json:"template,omitempty"`
+	Script   string `json:"community_script,omitempty"`
 	VMID     int    `json:"vmid,omitempty"`
 	Action   string `json:"action"`
 	Reason   string `json:"reason,omitempty"`
@@ -153,7 +168,7 @@ func BuildPlan(m Manifest, storages []*api.Storage, guests []*api.VM) ([]Action,
 				return nil, fmt.Errorf("service %s mount storage %q must support rootdir on node %s", name, mount.Storage, m.Node)
 			}
 		}
-		a := Action{Service: name, Hostname: m.Name + "-" + name, Image: s.Image, Template: s.Template, VMID: s.VMID, Action: "create"}
+		a := Action{Service: name, Hostname: m.Name + "-" + name, Image: s.Image, Template: s.Template, Script: s.Script, VMID: s.VMID, Action: "create"}
 		if s.Bridge != "" || s.Network != (api.LXCNetworkOptions{}) {
 			var err error
 			a.Network, err = s.Network.Net0(s.Bridge)
@@ -202,6 +217,9 @@ func findOwned(stack string, expected Action, guests []*api.VM) (*api.VM, string
 			continue
 		}
 		tags := strings.Split(guest.Tags, ";")
+		if hasTag(tags, ScriptPendingTag(owner)) {
+			return nil, "pending Community Script install found; inspect the guest before retrying"
+		}
 		retired = retired || hasTag(tags, retiredOwnerTag(owner))
 		if hasTag(tags, owner) {
 			if owned != nil {
@@ -224,6 +242,11 @@ func findOwned(stack string, expected Action, guests []*api.VM) (*api.VM, string
 
 func serviceTags(stack, service, image string) (string, string) {
 	return tag("pvetui-stack-", stack+"\x00"+service), tag("pvetui-image-", image)
+}
+
+// ScriptPendingTag identifies an installer-created guest before stack adoption.
+func ScriptPendingTag(owner string) string {
+	return "pvetui-pending-" + strings.TrimPrefix(owner, "pvetui-stack-")
 }
 
 func serviceNames(m Manifest) []string {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	core "github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 	"github.com/devnullvoid/pvetui/internal/stacks"
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
@@ -116,19 +117,30 @@ func runStacks(cmd *cobra.Command, args []string) error {
 	if session.group != nil {
 		return printError(fmt.Errorf("stacks requires a single connection profile, not an aggregate group"))
 	}
+	for _, service := range manifest.Services {
+		if service.Script != "" {
+			if err := ensureCommunityScriptsEnabled(session); err != nil {
+				return printError(err)
+			}
+			break
+		}
+	}
+	if len(args) > 1 && manifest.Services[args[1]].Script != "" {
+		return printError(fmt.Errorf("stacks %s is not supported for Community Script services", operation))
+	}
 	client := session.single
 	nodes, err := client.ListBasicNodes()
 	if err != nil {
 		return printError(err)
 	}
-	online := false
+	var targetNode *api.Node
 	for _, node := range nodes {
 		if node != nil && node.Name == manifest.Node && node.Online {
-			online = true
+			targetNode = node
 			break
 		}
 	}
-	if !online {
+	if targetNode == nil {
 		return printError(fmt.Errorf("node %q is not online or visible in profile %q", manifest.Node, profile))
 	}
 	backend := stackBackend{client: client, node: manifest.Node}
@@ -217,6 +229,14 @@ func runStacks(cmd *cobra.Command, args []string) error {
 	}
 	for i := range actions {
 		action := &actions[i]
+		if action.Script != "" && action.Action == "create" {
+			if backend.scriptInstall == nil {
+				backend.scriptInstall, err = prepareStackScript(session, targetNode, action.Script)
+				if err != nil {
+					return printError(fmt.Errorf("service %s: %w", action.Service, err))
+				}
+			}
+		}
 		if action.Template != "" && action.Action == "create" {
 			needsDownload, err := backend.stageStackTemplate(cmd.Context(), action.Template, false)
 			if err != nil {
@@ -317,6 +337,9 @@ func printStackActions(cmd *cobra.Command, manifest stacks.Manifest, profile str
 			if action.Template != "" {
 				source = action.Template
 			}
+			if action.Script != "" {
+				source = "community-script:" + action.Script
+			}
 			row := []string{action.Service, action.Hostname, source, id, action.Action, action.Reason}
 			if showNetwork {
 				row = append(row, action.Network)
@@ -343,8 +366,9 @@ func printStackActions(cmd *cobra.Command, manifest stacks.Manifest, profile str
 }
 
 type stackBackend struct {
-	client *api.Client
-	node   string
+	client        *api.Client
+	node          string
+	scriptInstall *core.InstallOptions
 }
 
 func (b stackBackend) ListGuests(ctx context.Context) ([]*api.VM, error) {
