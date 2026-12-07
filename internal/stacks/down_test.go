@@ -3,6 +3,7 @@ package stacks
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -14,15 +15,37 @@ import (
 type downTestBackend struct {
 	retentionTestBackend
 	failShutdown bool
+	failVMID     int
 	shutdowns    []int
 }
 
 func (b *downTestBackend) Shutdown(ctx context.Context, id int) error {
 	b.shutdowns = append(b.shutdowns, id)
-	if b.failShutdown {
+	if b.failShutdown || b.failVMID == id {
 		return errors.New("shutdown failed")
 	}
 	return b.replacementTestBackend.Shutdown(ctx, id)
+}
+
+func TestDownStopsOnPartialShutdown(t *testing.T) {
+	m := Manifest{Name: "demo", Services: map[string]Service{"first": {VMID: 2125}, "second": {VMID: 2126}}}
+	storage := []*api.Storage{{Name: "local-lvm", Content: "rootdir", Plugintype: "lvmthin"}}
+	b := &downTestBackend{failVMID: 2126}
+	b.configs = make(map[int]api.LXCVolumeConfig)
+	for name, service := range m.Services {
+		owner, _ := serviceTags(m.Name, name, "")
+		hostname := m.Name + "-" + name
+		b.guests = append(b.guests, &api.VM{ID: service.VMID, Name: hostname, Type: api.VMTypeLXC, Status: api.VMStatusRunning, Tags: owner})
+		b.configs[service.VMID] = api.LXCVolumeConfig{Hostname: hostname, Unprivileged: true, Tags: owner,
+			RootFS: fmt.Sprintf("local-lvm:vm-%d-disk-0", service.VMID)}
+	}
+	rows, err := PreviewDown(t.Context(), b, m, storage, b.guests, 0)
+	require.NoError(t, err)
+	_, err = StopForDown(t.Context(), b, m, storage, b.guests, rows, 0, false)
+	require.ErrorContains(t, err, "confirmed stopped VMIDs: [2125]")
+	require.ErrorContains(t, err, "no disks changed")
+	require.Empty(t, b.deleted)
+	require.Zero(t, b.moveCount)
 }
 
 func TestDirectDown(t *testing.T) {

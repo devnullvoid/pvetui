@@ -105,7 +105,7 @@ with `pvetui --startup-page guests` to override its configured initial view.
 
 Stack services accept either an OCI `image` or a Proxmox `template` volume ID (`storage:vztmpl/archive.tar.zst`). If the template is missing, `stacks plan` checks the catalog and `stacks up --yes` downloads the exact match. Only OCI services accept `environment` and `entrypoint`.
 
-With `community-scripts` in `plugins.enabled`, a service may instead use `community_script: alpine` with an explicit VMID and both storages. An interrupted installer can leave a pending guest; inspect it before retrying. Do not manually assign ownership tags to an unverified guest.
+With `community-scripts` in `plugins.enabled`, a service may instead use `community_script: <slug>` with an explicit VMID and both storages. Use published unprivileged LXC installers that support unattended operation and answer installer-specific prompts with supported `script_vars`. An interrupted installer can leave a pending guest; inspect it before retrying. Do not manually assign ownership tags to an unverified guest.
 
 For stack networking, set per-service `bridge`, `vlan`, `ipv4` (`dhcp` or IPv4 CIDR), and optional static `gateway`. Omitted settings use untagged DHCP on `vmbr0`. Preview with `stacks plan`; `stacks up` does not reconfigure an existing guest's network.
 

@@ -106,8 +106,8 @@ func ReadManifest(r io.Reader) (Manifest, error) {
 		switch {
 		case sources != 1:
 			return m, fmt.Errorf("service %s requires exactly one of image, template, or community_script", name)
-		case s.Script != "" && (s.Script != "alpine" || s.VMID == 0 || m.ImageStorage == ""):
-			return m, fmt.Errorf("service %s: community_script currently supports alpine with an explicit vmid and image_storage", name)
+		case s.Script != "" && (!slug.MatchString(s.Script) || s.VMID == 0 || m.ImageStorage == ""):
+			return m, fmt.Errorf("service %s: community_script requires a script slug, explicit vmid, and image_storage", name)
 		case s.Script != "" && (len(s.Mounts) != 0 || len(s.Environment) != 0 || s.Entrypoint != ""):
 			return m, fmt.Errorf("service %s: community_script does not support mounts, environment, or entrypoint", name)
 		case s.Script == "" && (len(s.ScriptVars) != 0 || s.ScriptHostDefaults):

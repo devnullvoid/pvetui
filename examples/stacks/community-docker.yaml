@@ -1,0 +1,14 @@
+version: 1
+name: docker-alpine-smoke
+node: pve2
+image_storage: local
+rootfs_storage: local-lvm
+services:
+  docker:
+    vmid: 2126
+    community_script: docker
+    script_vars:
+      var_os: "alpine"
+      var_docker_compose: "y"
+      var_docker_socket: "n"
+      var_docker_lxcfs: "n"

@@ -38,13 +38,14 @@ func prepareStackScript(session *cliSession, node *api.Node, slug string) (*core
 }
 
 func (b stackBackend) InstallStackScript(ctx context.Context, m stacks.Manifest, a stacks.Action, owner, sourceTag string) error {
-	if b.scriptInstall == nil || b.scriptInstall.Script.Slug != a.Script {
+	install := b.scriptInstalls[a.Script]
+	if install == nil || install.Script.Slug != a.Script {
 		return fmt.Errorf("community script was not preflighted")
 	}
 	if err := b.CheckID(a.VMID); err != nil {
 		return fmt.Errorf("installer VMID is no longer available: %w", err)
 	}
-	opts := *b.scriptInstall
+	opts := *install
 	opts.Preset = core.UnattendedPreset(opts.Script, m.Services[a.Service].ScriptHostDefaults)
 	pending := stacks.ScriptPendingTag(owner)
 	opts.Env = stackScriptEnv(m, a, pending)
@@ -96,7 +97,7 @@ func validateStackScriptVars(vars map[string]string) error {
 		case "var_ctid", "var_hostname", "var_tags", "var_unprivileged", "var_protection",
 			"var_container_storage", "var_template_storage", "var_storage",
 			"var_brg", "var_bridge", "var_sdn_vnet", "var_net", "var_gateway", "var_vlan",
-			"var_cpu", "var_ram", "var_disk", "var_unattended", "var_external_installer":
+			"var_cpu", "var_ram", "var_disk", "var_unattended", "var_external_installer", "var_post_install":
 			return fmt.Errorf("installer variable %q is reserved by stacks", name)
 		}
 		if err := core.ValidateEnvOverride(core.EnvOverride{Name: name, Value: vars[name]}); err != nil {

@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- **Community Script stack services**: Deploy Alpine as a stack service when the Community Scripts plugin is enabled. Set supported installer options with `script_vars` and opt into existing node defaults with `script_host_defaults`. The guest is added to the stack only after the installer succeeds and pvetui verifies its identity.
+- **Community Script stack services**: Use an unattended, unprivileged LXC installer such as Alpine or Docker when the Community Scripts plugin is enabled. Set supported installer options with `script_vars` and opt into existing node defaults with `script_host_defaults`. The guest joins the stack only after the installer succeeds and pvetui verifies its identity.
 - **Unattended Community Scripts CLI**: LXC installs use upstream generated mode with `--yes`; add `--host-defaults` to read an existing node defaults file. Interactive installs remain available without `--yes`.
 
 - **Native LXC stack templates**: Declare a Proxmox template with per-service `template:`, alongside or instead of OCI images. Plans identify missing catalog archives, and deployment downloads an exact match before creating the guest.

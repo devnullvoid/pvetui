@@ -45,6 +45,9 @@ func (b *retentionTestBackend) ListOwnedVolumes(_ context.Context, _ string, id 
 }
 
 func (b *retentionTestBackend) ParkMount(_ context.Context, source, carrier int, mount RetainedMount, sourceDigest, carrierDigest string) error {
+	if b.failMove {
+		return errors.New("move failed")
+	}
 	if b.configs[source].Digest != sourceDigest || b.configs[carrier].Digest != carrierDigest {
 		return errors.New("stale digest")
 	}
@@ -88,6 +91,19 @@ func TestRetainDownMounts(t *testing.T) {
 	require.Zero(t, b.moveCount)
 	require.Equal(t, tags, b.configs[2107].Tags)
 	var events []RetentionEvent
+	source := b.configs[2107]
+	b.failMove = true
+	err = RetainDownMounts(t.Context(), b, m, storages, rows, 2114, func(e RetentionEvent) error {
+		events = append(events, e)
+		return nil
+	})
+	require.ErrorContains(t, err, "move failed")
+	require.Len(t, events, 1)
+	require.Equal(t, "transfer-pending", events[0].State)
+	require.Equal(t, source.Mounts, b.configs[2107].Mounts)
+	require.Empty(t, b.configs[2114].Mounts)
+	require.Empty(t, b.deleted)
+	b.failMove, events, b.configs[2107], guests[0].Tags = false, nil, source, tags
 	err = RetainDownMounts(t.Context(), b, m, storages, rows, 2114, func(e RetentionEvent) error {
 		events = append(events, e)
 		return nil
@@ -110,6 +126,13 @@ func TestRetainDownMounts(t *testing.T) {
 	require.ErrorContains(t, err, "snapshot exists")
 	b.hasSnapshots = false
 	carrier := b.configs[2114]
+	stale := carrier
+	stale.Digest = "changed"
+	b.configs[2114] = stale
+	_, err = DeleteRetainedSources(t.Context(), b, m, storages, rows, 2114, events[1:], seal)
+	require.ErrorContains(t, err, "changed after journaling")
+	require.Empty(t, b.deleted)
+	b.configs[2114] = carrier
 	carrier.Mounts["unused0"] = "local-lvm:vm-2114-disk-9"
 	_, err = DeleteRetainedSources(t.Context(), b, m, storages, rows, 2114, events[1:], seal)
 	require.ErrorContains(t, err, "carrier configuration")

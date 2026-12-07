@@ -145,7 +145,7 @@ func runStacks(cmd *cobra.Command, args []string) error {
 	if targetNode == nil {
 		return printError(fmt.Errorf("node %q is not online or visible in profile %q", manifest.Node, profile))
 	}
-	backend := stackBackend{client: client, node: manifest.Node}
+	backend := stackBackend{client: client, node: manifest.Node, scriptInstalls: make(map[string]*core.InstallOptions)}
 	guests, err := backend.ListGuests(cmd.Context())
 	if err != nil {
 		return printError(err)
@@ -242,8 +242,8 @@ func runStacks(cmd *cobra.Command, args []string) error {
 	for i := range actions {
 		action := &actions[i]
 		if action.Script != "" && action.Action == "create" {
-			if backend.scriptInstall == nil {
-				backend.scriptInstall, err = prepareStackScript(session, targetNode, action.Script)
+			if backend.scriptInstalls[action.Script] == nil {
+				backend.scriptInstalls[action.Script], err = prepareStackScript(session, targetNode, action.Script)
 				if err != nil {
 					return printError(fmt.Errorf("service %s: %w", action.Service, err))
 				}
@@ -397,9 +397,9 @@ func printStackActions(cmd *cobra.Command, manifest stacks.Manifest, profile str
 }
 
 type stackBackend struct {
-	client        *api.Client
-	node          string
-	scriptInstall *core.InstallOptions
+	client         *api.Client
+	node           string
+	scriptInstalls map[string]*core.InstallOptions
 }
 
 func (b stackBackend) ListGuests(ctx context.Context) ([]*api.VM, error) {

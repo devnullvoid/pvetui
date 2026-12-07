@@ -56,6 +56,17 @@ func TestReadManifestNetwork(t *testing.T) {
 	require.ErrorContains(t, err, "same static IPv4 address")
 }
 
+func TestReadDockerScriptService(t *testing.T) {
+	input := strings.Replace(sample, "    image: nginx:latest\n    environment:\n      APP_MODE: test",
+		"    vmid: 2125\n    community_script: docker\n    script_vars:\n      var_docker_compose: \"y\"", 1)
+	m, err := ReadManifest(strings.NewReader(input))
+	require.NoError(t, err)
+	require.Equal(t, "docker", m.Services["nginx"].Script)
+	require.Equal(t, "y", m.Services["nginx"].ScriptVars["var_docker_compose"])
+	_, err = ReadManifest(strings.NewReader(strings.Replace(input, "community_script: docker", "community_script: ../docker", 1)))
+	require.ErrorContains(t, err, "script slug")
+}
+
 func TestReadNativeTemplate(t *testing.T) {
 	const native = "local:vztmpl/debian-template.tar.zst"
 	input := strings.Replace(sample, "image: redis:7-alpine", "template: "+native, 1)

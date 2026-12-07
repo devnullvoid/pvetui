@@ -67,8 +67,9 @@ Native guests boot the template's init system; `environment` and
 ### Community Script Services
 
 With `community-scripts` enabled in `plugins.enabled`, a stack service can
-use `community_script: alpine` instead of `image` or `template`. This
-initial integration requires an explicit VMID, `image_storage` for template
+use `community_script: <slug>` instead of `image` or `template`. Only
+published, unprivileged LXC installers are eligible, and the script must
+support unattended operation. Each service requires an explicit VMID, `image_storage` for template
 downloads, `rootfs_storage` for the guest disk, and node SSH credentials.
 Review the plan before applying: the installer runs upstream code on the
 Proxmox host, using the same SSH and privilege requirements as the standalone
@@ -96,6 +97,10 @@ does not load per-app defaults. See the upstream
 [configuration reference](https://community-scripts.org/docs/guides/configuration_reference)
 and [defaults and install modes guide](https://community-scripts.org/docs/guides/defaults_system_guide).
 Script services do not support data mounts, replacement trials, or journaled restore.
+See [the Docker example](../examples/stacks/community-docker.yaml) for
+installer-specific variables that answer Docker's optional setup prompts.
+Installer variables apply at creation; changing them does not rerun an
+installer on an existing stack guest.
 
 ### Apply a Plan
 
