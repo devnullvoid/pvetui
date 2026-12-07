@@ -103,6 +103,26 @@ func TestBuildInstallScriptCommandWithStorageDefaultsPrelude(t *testing.T) {
 	require.Contains(t, cmd, "var_hostname='alpine-vlan10-test'")
 }
 
+func TestUnattendedLXCCommand(t *testing.T) {
+	for _, mode := range []string{"generated", "mydefaults"} {
+		cmd, err := BuildInstallScriptCommandWithEnvAndPreset("https://example.invalid/script.sh", []EnvOverride{
+			{Name: "var_container_storage", Value: "local-lvm"},
+			{Name: "var_template_storage", Value: "local"},
+			{Name: "var_ssh_authorized_keys", Value: "ssh-ed25519 public-key"},
+		}, mode)
+		require.NoError(t, err)
+		require.Contains(t, cmd, "mode='"+mode+"'")
+		require.Contains(t, cmd, "var_unattended='yes'")
+		require.Contains(t, cmd, "var_ssh_authorized_key='ssh-ed25519 public-key'")
+		require.NotContains(t, cmd, "cs_backup")
+		if mode == "mydefaults" {
+			require.Contains(t, cmd, "test -s /usr/local/community-scripts/default.vars")
+		} else {
+			require.NotContains(t, cmd, "default.vars")
+		}
+	}
+}
+
 func TestBuildRemoteInstallCommandEscapesNonRootCommand(t *testing.T) {
 	cmd, err := BuildRemoteInstallCommand("admin", Script{ScriptPath: "ct/grafana.sh"}, []EnvOverride{
 		{Name: "var_hostname", Value: "grafana's"},

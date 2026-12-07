@@ -80,7 +80,7 @@ func newStacksCmd() *cobra.Command {
 	down.Flags().Bool("delete", false, "Delete stopped sources only after verifying a completed retention journal")
 	down.Flags().Bool("yes", false, "Confirm graceful shutdown and stack removal")
 	down.Flags().Bool("delete-volumes", false, "Delete declared managed data volumes instead of retaining them")
-	down.Flags().String("journal", "", "New retention journal, or completed journal for --delete")
+	down.Flags().String("journal", "", "Override the new retention journal path, or read a completed journal with --delete")
 	cmd.AddCommand(newStacksListCmd(), plan, up, status, stop, replace, rollback, promote, down, newStacksRestoreCmd())
 	return cmd
 }
@@ -117,12 +117,14 @@ func runStacks(cmd *cobra.Command, args []string) error {
 	if session.group != nil {
 		return printError(fmt.Errorf("stacks requires a single connection profile, not an aggregate group"))
 	}
-	for _, service := range manifest.Services {
+	for name, service := range manifest.Services {
 		if service.Script != "" {
 			if err := ensureCommunityScriptsEnabled(session); err != nil {
 				return printError(err)
 			}
-			break
+			if err := validateStackScriptVars(service.ScriptVars); err != nil {
+				return printError(fmt.Errorf("service %s: %w", name, err))
+			}
 		}
 	}
 	if len(args) > 1 && manifest.Services[args[1]].Script != "" {
@@ -210,10 +212,7 @@ func runStacks(cmd *cobra.Command, args []string) error {
 			return printError(err)
 		}
 		if retain || (apply && carrier != 0) {
-			if err := runStackRetention(cmd, backend, manifest, profile, storages, carrier, services, journal, guests, !apply); err != nil || retain {
-				return err
-			}
-			return runStackDeletion(cmd, backend, manifest, profile, storages, carrier, journal)
+			return runStackRetention(cmd, backend, manifest, profile, storages, carrier, services, journal, guests, !apply)
 		}
 		if apply {
 			stopped, err := stacks.StopForDown(cmd.Context(), backend, manifest, storages, guests, services, 0, deleteVolumes)
@@ -303,8 +302,14 @@ func validateDownMode(retain, remove, apply, deleteVolumes bool, carrier int, jo
 	if (retain && remove) || (apply && (retain || remove)) || (deleteVolumes && (carrier != 0 || retain || remove)) {
 		return fmt.Errorf("choose one teardown mode; --delete-volumes cannot be combined with retention")
 	}
-	if ((retain || remove) && carrier == 0) || (journal != "") != (carrier != 0 && (retain || remove || apply)) {
-		return fmt.Errorf("a retention apply requires both --retain-on and --journal")
+	if (retain || remove) && carrier == 0 {
+		return fmt.Errorf("staged retention and deletion require --retain-on")
+	}
+	if remove && journal == "" {
+		return fmt.Errorf("--delete requires a completed --journal")
+	}
+	if journal != "" && !(carrier != 0 && (retain || remove || apply)) {
+		return fmt.Errorf("--journal requires a retention apply or staged deletion")
 	}
 	return nil
 }

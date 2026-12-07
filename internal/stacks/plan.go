@@ -7,6 +7,7 @@ import (
 	"io"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -33,18 +34,20 @@ type Manifest struct {
 
 // Service describes one unprivileged LXC using an OCI image or stored template.
 type Service struct {
-	VMID        int                   `yaml:"vmid"`
-	Image       string                `yaml:"image"`
-	Template    string                `yaml:"template"`
-	Script      string                `yaml:"community_script"`
-	Cores       int                   `yaml:"cores"`
-	MemoryMB    int                   `yaml:"memory_mb"`
-	RootSizeGB  int                   `yaml:"rootfs_size_gib"`
-	Bridge      string                `yaml:"bridge"`
-	Network     api.LXCNetworkOptions `yaml:",inline"`
-	Mounts      []api.LXCMount        `yaml:"mounts"`
-	Environment map[string]string     `yaml:"environment"`
-	Entrypoint  string                `yaml:"entrypoint"`
+	VMID               int                   `yaml:"vmid"`
+	Image              string                `yaml:"image"`
+	Template           string                `yaml:"template"`
+	Script             string                `yaml:"community_script"`
+	ScriptVars         map[string]string     `yaml:"script_vars"`
+	ScriptHostDefaults bool                  `yaml:"script_host_defaults"`
+	Cores              int                   `yaml:"cores"`
+	MemoryMB           int                   `yaml:"memory_mb"`
+	RootSizeGB         int                   `yaml:"rootfs_size_gib"`
+	Bridge             string                `yaml:"bridge"`
+	Network            api.LXCNetworkOptions `yaml:",inline"`
+	Mounts             []api.LXCMount        `yaml:"mounts"`
+	Environment        map[string]string     `yaml:"environment"`
+	Entrypoint         string                `yaml:"entrypoint"`
 }
 
 func (s Service) source() string {
@@ -107,6 +110,8 @@ func ReadManifest(r io.Reader) (Manifest, error) {
 			return m, fmt.Errorf("service %s: community_script currently supports alpine with an explicit vmid and image_storage", name)
 		case s.Script != "" && (len(s.Mounts) != 0 || len(s.Environment) != 0 || s.Entrypoint != ""):
 			return m, fmt.Errorf("service %s: community_script does not support mounts, environment, or entrypoint", name)
+		case s.Script == "" && (len(s.ScriptVars) != 0 || s.ScriptHostDefaults):
+			return m, fmt.Errorf("service %s requires community_script to set script_vars or script_host_defaults", name)
 		case s.Template != "" && !templateRef.MatchString(s.Template):
 			return m, fmt.Errorf("service %s requires a template volume ID in storage:vztmpl/archive.tar format", name)
 		case s.Template != "" && (len(s.Environment) != 0 || s.Entrypoint != ""):
@@ -115,6 +120,15 @@ func ReadManifest(r io.Reader) (Manifest, error) {
 			return m, fmt.Errorf("service %s requires image_storage for OCI images", name)
 		case s.Image != "" && (!imageRef.MatchString(s.Image) || strings.Contains(s.Image, "://") || strings.Contains(s.Image, ":vztmpl/")):
 			return m, fmt.Errorf("service %s requires an OCI image reference without a URL scheme", name)
+		}
+		if vlan, ok := s.ScriptVars["var_vlan"]; ok {
+			tag, err := strconv.Atoi(vlan)
+			if err != nil || tag < 1 || tag > 4094 || (s.Network.VLAN != 0 && s.Network.VLAN != tag) {
+				return m, fmt.Errorf("service %s: var_vlan must be a VLAN ID from 1 to 4094 and agree with vlan", name)
+			}
+			s.Network.VLAN = tag
+			delete(s.ScriptVars, "var_vlan")
+			m.Services[name] = s
 		}
 		if s.Cores < 0 || s.MemoryMB < 0 || s.RootSizeGB < 0 || (s.Bridge != "" && !resource.MatchString(s.Bridge)) {
 			return m, fmt.Errorf("service %s has invalid resource settings or bridge name", name)

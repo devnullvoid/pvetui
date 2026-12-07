@@ -3,7 +3,9 @@ package cli
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -43,6 +45,7 @@ func (b stackBackend) InstallStackScript(ctx context.Context, m stacks.Manifest,
 		return fmt.Errorf("installer VMID is no longer available: %w", err)
 	}
 	opts := *b.scriptInstall
+	opts.Preset = core.UnattendedPreset(opts.Script, m.Services[a.Service].ScriptHostDefaults)
 	pending := stacks.ScriptPendingTag(owner)
 	opts.Env = stackScriptEnv(m, a, pending)
 	if _, err := core.InstallScriptWithOptions(ctx, opts); err != nil {
@@ -87,6 +90,22 @@ func (b stackBackend) InstallStackScript(ctx context.Context, m stacks.Manifest,
 	return b.SetTags(ctx, a.VMID, cfg.Digest, strings.Join(append(tags, sourceTag), ";"))
 }
 
+func validateStackScriptVars(vars map[string]string) error {
+	for _, name := range slices.Sorted(maps.Keys(vars)) {
+		switch name {
+		case "var_ctid", "var_hostname", "var_tags", "var_unprivileged", "var_protection",
+			"var_container_storage", "var_template_storage", "var_storage",
+			"var_brg", "var_bridge", "var_sdn_vnet", "var_net", "var_gateway", "var_vlan",
+			"var_cpu", "var_ram", "var_disk", "var_unattended", "var_external_installer":
+			return fmt.Errorf("installer variable %q is reserved by stacks", name)
+		}
+		if err := core.ValidateEnvOverride(core.EnvOverride{Name: name, Value: vars[name]}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func matchesStackScriptGuest(cfg api.LXCVolumeConfig, hostname, pending, storage string) bool {
 	return cfg.Digest != "" && cfg.Hostname == hostname && cfg.Unprivileged && !cfg.Locked && !cfg.Protected &&
 		strings.HasPrefix(cfg.RootFS, storage+":") && len(cfg.Mounts) == 0 &&
@@ -123,6 +142,9 @@ func stackScriptEnv(m stacks.Manifest, a stacks.Action, pending string) []core.E
 	}
 	if s.Network.Gateway != "" {
 		env = append(env, core.EnvOverride{Name: "var_gateway", Value: s.Network.Gateway})
+	}
+	for _, name := range slices.Sorted(maps.Keys(s.ScriptVars)) {
+		env = append(env, core.EnvOverride{Name: name, Value: s.ScriptVars[name]})
 	}
 	return env
 }

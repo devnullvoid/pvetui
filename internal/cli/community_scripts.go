@@ -157,6 +157,7 @@ func addCommunityScriptDeployFlags(cmd *cobra.Command) {
 	cmd.Flags().StringArray("set", nil, "Community Scripts var_* override in KEY=VALUE form (repeatable)")
 	cmd.Flags().Bool("yes", false, "Run without allocating a TTY and fail instead of waiting for interactive prompts")
 	cmd.Flags().Bool("non-interactive", false, "Alias for --yes")
+	cmd.Flags().Bool("host-defaults", false, "Use the host's existing default.vars for an unattended LXC install")
 }
 
 func runCommunityScriptsSearch(cmd *cobra.Command, args []string) error {
@@ -269,6 +270,10 @@ func runCommunityScriptsInstall(cmd *cobra.Command, args []string) error {
 	if guestTarget != "" && !script.SupportsGuestInstall() {
 		return printError(fmt.Errorf("script %q is not a tools/addon script and cannot be installed into an existing LXC", script.Slug))
 	}
+	preset, err := communityScriptPreset(cmd, script, guestTarget)
+	if err != nil {
+		return printError(err)
+	}
 	if !skipURLCheck {
 		ok, err := core.ScriptURLExists(script)
 		if err != nil {
@@ -328,6 +333,7 @@ func runCommunityScriptsInstall(cmd *cobra.Command, args []string) error {
 		Script:         script,
 		Env:            env,
 		NonInteractive: nonInteractive,
+		Preset:         preset,
 		Stdin:          installStdin,
 		Stdout:         os.Stderr,
 		Stderr:         os.Stderr,
@@ -427,9 +433,9 @@ func buildCommunityScriptPlan(cmd *cobra.Command, nameOrSlug string) (*community
 
 	redactedEnv := redactCommunityScriptEnv(env)
 	nonInteractive := communityScriptNonInteractive(cmd)
-	preset := ""
-	if nonInteractive {
-		preset = "default"
+	preset, err := communityScriptPreset(cmd, script, guestTarget)
+	if err != nil {
+		return nil, err
 	}
 
 	var remoteCmd string
@@ -513,6 +519,18 @@ func communityScriptNonInteractive(cmd *cobra.Command) bool {
 	nonInteractive, _ := cmd.Flags().GetBool("non-interactive")
 
 	return yes || nonInteractive
+}
+
+func communityScriptPreset(cmd *cobra.Command, script core.Script, guestTarget string) (string, error) {
+	hostDefaults, _ := cmd.Flags().GetBool("host-defaults")
+	unattended := communityScriptNonInteractive(cmd)
+	if hostDefaults && (!unattended || guestTarget != "" || core.UnattendedPreset(script, true) != "mydefaults") {
+		return "", fmt.Errorf("--host-defaults requires an unattended LXC install on the node")
+	}
+	if unattended {
+		return core.UnattendedPreset(script, hostDefaults), nil
+	}
+	return "", nil
 }
 
 func resolveCommunityScriptTarget(ctx context.Context, session *cliSession, nodeName string, guestTarget string) (*api.Node, *api.VM, *guestOutput, error) {

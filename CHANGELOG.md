@@ -7,7 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- **Community Script stack services**: Deploy Alpine as a stack service when the Community Scripts plugin is enabled. The guest is added to the stack only after the installer succeeds and pvetui verifies its identity.
+- **Community Script stack services**: Deploy Alpine as a stack service when the Community Scripts plugin is enabled. Set supported installer options with `script_vars` and opt into existing node defaults with `script_host_defaults`. The guest is added to the stack only after the installer succeeds and pvetui verifies its identity.
+- **Unattended Community Scripts CLI**: LXC installs use upstream generated mode with `--yes`; add `--host-defaults` to read an existing node defaults file. Interactive installs remain available without `--yes`.
 
 - **Native LXC stack templates**: Declare a Proxmox template with per-service `template:`, alongside or instead of OCI images. Plans identify missing catalog archives, and deployment downloads an exact match before creating the guest.
 
@@ -17,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **OCI LXC retained-data restore**: Use `stacks restore` to preview or restore a journaled mount to a stopped replacement LXC without allocating a new data disk.
 
-- **LXC stack teardown**: `stacks down` previews disk removal. Add `--yes` to gracefully stop and remove root-only guests, `--delete-volumes` to also destroy declared data volumes, or `--retain-on <vmid> --journal <new-path>` to preserve data. The staged retention and deletion commands remain available.
+- **LXC stack teardown**: `stacks down` previews disk removal. Add `--yes` to gracefully stop and remove root-only guests, `--delete-volumes` to also destroy declared data volumes, or `--retain-on <vmid>` to preserve data with an automatically created journal. Use `--journal` to override its path. Staged retention and deletion remain available.
 
 - **OCI LXC replacement trials**: Stage a same-node candidate and move one managed LVM-thin data mount without deleting either guest. Return the mount with `stacks rollback` or explicitly promote a verified stopped candidate with `stacks promote`.
 

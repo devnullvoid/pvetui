@@ -78,8 +78,24 @@ The installer receives the VMID, hostname, storage, and supported CPU,
 memory, disk, and network settings. The stack assigns ownership only after a
 successful install and verification of the pending tag and expected guest.
 A pending guest blocks reruns; inspect it before any manual recovery.
-Script services do not support arbitrary installer overrides, data mounts,
-replacement trials, or journaled restore.
+Use `script_vars` for supported installer options, for example:
+
+```yaml
+script_vars:
+  var_ssh: "yes"
+  var_vlan: "10"
+```
+
+`var_ssh_authorized_keys` is accepted as an alias for upstream's
+`var_ssh_authorized_key`, which accepts one public-key line. Identity, storage, and resource settings continue to
+come from the manifest. `var_vlan` is an alias for the service's `vlan` field.
+Stack installers always run without a TTY. They use upstream generated mode
+by default; set `script_host_defaults: true` to use an existing nonempty
+`default.vars` on the node, overridden by configured service values. This
+does not load per-app defaults. See the upstream
+[configuration reference](https://community-scripts.org/docs/guides/configuration_reference)
+and [defaults and install modes guide](https://community-scripts.org/docs/guides/defaults_system_guide).
+Script services do not support data mounts, replacement trials, or journaled restore.
 
 ### Apply a Plan
 
@@ -202,14 +218,16 @@ It never forces a shutdown.
 To remove the stack while retaining managed data, run:
 
 ```bash
-pvetui --profile pve2 stacks down stack.yaml --retain-on 2114 \
-  --yes --journal retention.jsonl
+pvetui --profile pve2 stacks down stack.yaml --retain-on 2114 --yes
 ```
 
-This creates a new journal, stops the stack, retains and verifies the data, then deletes the
-verified source containers and their root disks. Keep the carrier and journal
-for restore. If interrupted, inspect the journal and current state before
-retrying; do not overwrite the journal.
+This creates a private journal under `$XDG_STATE_HOME/pvetui/retention`
+(or `~/.local/state/pvetui/retention`) and prints its path before stopping
+guests. The command retains and verifies data, then deletes the verified
+source containers and their root disks. Use `--journal <new-path>` to
+override the location. Keep the carrier and use the printed journal path
+with `stacks restore`. If interrupted, inspect the journal and current
+state before retrying; do not overwrite the journal.
 
 To retain data without deleting any guests, use the staged workflow:
 
