@@ -1,5 +1,4 @@
-// Package stacks validates OCI LXC stack definitions and plans changes without
-// modifying Proxmox inventory.
+// Package stacks plans and manages declarative Proxmox LXC stacks.
 package stacks
 
 import (

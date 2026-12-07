@@ -179,6 +179,8 @@ The following conventions must be followed for any changes in this repository.
   - `community_scripts.go` - Community Scripts search/show/plan/install/deploy CLI commands, gated by `plugins.enabled: ["community-scripts"]`
   - All subcommands work with single-profile and aggregate group profiles transparently
 
+- **`internal/stacks/`** - Manifest validation, planning, and lifecycle logic for the built-in LXC stacks CLI. This package is not part of plugin loading or enablement.
+
 - **`internal/ui/`** - TUI components using tview library
   - Main interface with tabbed navigation (Nodes, Guests, Tasks)
   - Context menus, dialogs, forms, and detail panels

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/devnullvoid/pvetui/internal/plugins/stacks"
+	"github.com/devnullvoid/pvetui/internal/stacks"
 	"github.com/devnullvoid/pvetui/pkg/api"
 	"github.com/spf13/cobra"
 )
