@@ -54,11 +54,13 @@ services are not pruned.
 ### Native Proxmox Templates
 
 Each service declares exactly one of `image` (an OCI reference) or `template`
-(an existing Proxmox volume ID, for example
+(a Proxmox volume ID, for example
 `local:vztmpl/debian-template.tar.zst`). A stack can mix both. For a
 template-only stack, omit `image_storage`; the template volume ID names
-its storage. Use `pveam` or `pvetui storage download template` to stage
-the archive first. Stack actions do not download missing native templates.
+its storage. If the archive is missing, `stacks plan` checks the node's catalog
+for an exact filename match and reports the required download. `stacks up --yes`
+downloads it and verifies the expected volume before creating the guest.
+For archives not listed in the catalog, place them on the selected storage first.
 Native guests boot the template's init system; `environment` and
 `entrypoint` are OCI-only. Guest application provisioning is separate.
 

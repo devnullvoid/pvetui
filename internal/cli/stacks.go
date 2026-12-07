@@ -218,9 +218,12 @@ func runStacks(cmd *cobra.Command, args []string) error {
 	for i := range actions {
 		action := &actions[i]
 		if action.Template != "" && action.Action == "create" {
-			storage, _, _ := strings.Cut(action.Template, ":")
-			if _, err := backend.EnsureImage(cmd.Context(), storage, action.Template, ""); err != nil {
+			needsDownload, err := backend.stageStackTemplate(cmd.Context(), action.Template, false)
+			if err != nil {
 				return printError(fmt.Errorf("service %s: %w", action.Service, err))
+			}
+			if needsDownload && operation == "plan" {
+				action.Reason = "download template from the Proxmox catalog"
 			}
 		}
 		if action.Network == "" || (action.Action != "start" && action.Action != "unchanged") {
@@ -386,29 +389,14 @@ func (b stackBackend) CheckID(id int) error {
 }
 
 func (b stackBackend) EnsureImage(ctx context.Context, storage, image, filename string) (string, error) {
+	if strings.HasPrefix(image, storage+":vztmpl/") {
+		_, err := b.stageStackTemplate(ctx, image, true)
+		return image, err
+	}
 	volID := storage + ":vztmpl/" + filename + ".tar"
-	native := strings.HasPrefix(image, storage+":vztmpl/")
-	if native {
-		volID = image
-	}
-	exists := func() (bool, error) {
-		items, err := b.client.GetStorageContent(b.node, storage, "vztmpl")
-		if err != nil {
-			return false, err
-		}
-		for _, item := range items {
-			if item.VolID == volID {
-				return true, nil
-			}
-		}
-		return false, nil
-	}
-	found, err := exists()
+	found, err := b.hasTemplateVolume(storage, volID)
 	if err != nil || found {
 		return volID, err
-	}
-	if native {
-		return "", fmt.Errorf("template %q is not present on node %s", volID, b.node)
 	}
 	upid, err := b.client.PullStorageOCIImage(b.node, storage, api.StorageOCIPullOptions{Reference: image, Filename: filename})
 	if err != nil {
@@ -417,7 +405,7 @@ func (b stackBackend) EnsureImage(ctx context.Context, storage, image, filename 
 	if _, err = waitForTask(ctx, b.client, b.node, upid, "pull stack image"); err != nil {
 		return "", err
 	}
-	found, err = exists()
+	found, err = b.hasTemplateVolume(storage, volID)
 	if err != nil {
 		return "", err
 	}
@@ -425,6 +413,62 @@ func (b stackBackend) EnsureImage(ctx context.Context, storage, image, filename 
 		return "", fmt.Errorf("pull completed but the expected image archive %q was not listed", volID)
 	}
 	return volID, nil
+}
+
+func (b stackBackend) hasTemplateVolume(storage, volume string) (bool, error) {
+	items, err := b.client.GetStorageContent(b.node, storage, "vztmpl")
+	if err != nil {
+		return false, err
+	}
+	for _, item := range items {
+		if item.VolID == volume {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (b stackBackend) stageStackTemplate(ctx context.Context, volume string, apply bool) (bool, error) {
+	storage, filename, ok := strings.Cut(volume, ":vztmpl/")
+	if !ok || storage == "" || filename == "" {
+		return false, fmt.Errorf("invalid template volume ID")
+	}
+	found, err := b.hasTemplateVolume(storage, volume)
+	if err != nil || found {
+		return false, err
+	}
+	catalog, err := b.client.GetAvailableTemplates(b.node)
+	if err != nil {
+		return false, err
+	}
+	matches := 0
+	for _, item := range catalog {
+		if item.Filename == filename {
+			matches++
+		}
+	}
+	if matches != 1 {
+		return false, fmt.Errorf("template %q is absent from storage and has %d exact catalog matches on node %s; expected one", volume, matches, b.node)
+	}
+	if !apply {
+		return true, nil
+	}
+	upid, err := b.client.DownloadApplianceTemplate(b.node, storage, filename)
+	if err != nil {
+		return false, err
+	}
+	if _, err := waitForTask(ctx, b.client, b.node, upid, "download stack template"); err != nil {
+		return false, err
+	}
+	b.client.ClearAPICache()
+	found, err = b.hasTemplateVolume(storage, volume)
+	if err != nil {
+		return false, err
+	}
+	if !found {
+		return false, fmt.Errorf("download completed but template %q was not listed", volume)
+	}
+	return true, nil
 }
 
 func (b stackBackend) Create(ctx context.Context, options api.LXCCreateOptions) error {
