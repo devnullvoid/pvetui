@@ -1,6 +1,8 @@
 package stacks
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -8,6 +10,65 @@ import (
 
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
+
+type downTestBackend struct {
+	retentionTestBackend
+	failShutdown bool
+	shutdowns    []int
+}
+
+func (b *downTestBackend) Shutdown(ctx context.Context, id int) error {
+	b.shutdowns = append(b.shutdowns, id)
+	if b.failShutdown {
+		return errors.New("shutdown failed")
+	}
+	return b.replacementTestBackend.Shutdown(ctx, id)
+}
+
+func TestDirectDown(t *testing.T) {
+	for _, tc := range []struct {
+		name                          string
+		data, volumes, hidden, failed bool
+		wantError                     string
+		wantShutdown                  bool
+	}{
+		{name: "root only", wantShutdown: true},
+		{name: "data requires consent", data: true, wantError: "explicitly use --delete-volumes"},
+		{name: "declared data", data: true, volumes: true, wantShutdown: true},
+		{name: "hidden disk", hidden: true, wantError: "storage inventory"},
+		{name: "shutdown failure", failed: true, wantError: "no disks changed", wantShutdown: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := Manifest{Name: "demo", Services: map[string]Service{"redis": {VMID: 2107}}}
+			owner, _ := serviceTags(m.Name, "redis", "")
+			cfg := api.LXCVolumeConfig{Hostname: "demo-redis", RootFS: "local-lvm:vm-2107-disk-0", Unprivileged: true, Tags: owner}
+			if tc.data {
+				cfg.Mounts = map[string]string{"mp0": "local-lvm:vm-2107-disk-1,mp=/data"}
+				m.Services["redis"] = Service{VMID: 2107, Mounts: []api.LXCMount{{Storage: "local-lvm", Target: "/data"}}}
+			}
+			storage := []*api.Storage{{Name: "local-lvm", Content: "rootdir", Plugintype: "lvmthin"}}
+			guests := []*api.VM{{ID: 2107, Name: cfg.Hostname, Type: api.VMTypeLXC, Status: api.VMStatusRunning, Tags: owner}}
+			b := &downTestBackend{failShutdown: tc.failed, retentionTestBackend: retentionTestBackend{
+				hiddenDisk: tc.hidden, replacementTestBackend: replacementTestBackend{
+					testBackend: testBackend{guests: guests}, configs: map[int]api.LXCVolumeConfig{2107: cfg},
+				},
+			}}
+			rows, err := PreviewDown(t.Context(), b, m, storage, guests, 0)
+			require.NoError(t, err)
+			rows, err = StopForDown(t.Context(), b, m, storage, guests, rows, 0, tc.volumes)
+			require.Equal(t, tc.wantShutdown, len(b.shutdowns) != 0)
+			require.Empty(t, b.deleted)
+			if tc.wantError != "" {
+				require.ErrorContains(t, err, tc.wantError)
+				return
+			}
+			require.NoError(t, err)
+			ids, err := DeleteDownSources(t.Context(), b, m, storage, rows)
+			require.NoError(t, err)
+			require.Equal(t, []int{2107}, ids)
+		})
+	}
+}
 
 func TestPreviewDown(t *testing.T) {
 	m, err := ReadManifest(strings.NewReader(sample))

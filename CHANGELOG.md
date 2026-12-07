@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **OCI LXC retained-data restore**: Use `stacks restore` to preview or restore a journaled mount to a stopped replacement LXC without allocating a new data disk.
 
-- **OCI LXC teardown**: Preview root disk removals and data destinations with `stacks down --retain-on <vmid>`. Use `--yes --journal <new-path>` to retain managed mounts and remove verified stopped containers in one command, or use `--retain` and `--delete` to run the phases separately.
+- **LXC stack teardown**: `stacks down` previews disk removal. Add `--yes` to gracefully stop and remove root-only guests, `--delete-volumes` to also destroy declared data volumes, or `--retain-on <vmid> --journal <new-path>` to preserve data. The staged retention and deletion commands remain available.
 
 - **OCI LXC replacement trials**: Stage a same-node candidate and move one managed LVM-thin data mount without deleting either guest. Return the mount with `stacks rollback` or explicitly promote a verified stopped candidate with `stacks promote`.
 

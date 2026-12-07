@@ -180,27 +180,33 @@ volume ID. Do not delete the retention LXC while it owns retained data.
 ### Preview Teardown
 
 ```bash
-pvetui --profile pve2 stacks down stack.yaml --retain-on 2114 --output table
+pvetui --profile pve2 stacks down stack.yaml --output table
 ```
 
 `down` previews by default. It checks current guest
-configuration, reports each source root disk and any data mount, and proposes
-a free `unusedN` slot on the explicit, stopped retention LXC. Each declared
+configuration and reports each source root disk and any data mount. Add
+`--retain-on` to preview a free `unusedN` slot on the stopped retention LXC. Each declared
 service must be owned by the stack, have an explicit VMID, and have at most
 one matching managed data mount. Root and data volumes must be on active
 LVM-thin storage; unexpected mounts, unused volumes, and active replacement
 trials are rejected.
 
 The preview does not enumerate orphaned volumes or authorize deletion.
-To remove the stack while retaining managed data, stop it first, then run:
+For a root-only stack, run `stacks down stack.yaml --yes` without a carrier
+or journal. To delete declared managed data volumes too, add
+`--delete-volumes`. Without that flag or retention, a data volume blocks
+teardown before shutdown. Confirmed teardown checks disk ownership and
+snapshots, gracefully stops the stack, then rechecks disks before removal.
+It never forces a shutdown.
+
+To remove the stack while retaining managed data, run:
 
 ```bash
-pvetui --profile pve2 stacks stop stack.yaml --yes
 pvetui --profile pve2 stacks down stack.yaml --retain-on 2114 \
   --yes --journal retention.jsonl
 ```
 
-This creates a new journal, retains and verifies the data, then deletes the
+This creates a new journal, stops the stack, retains and verifies the data, then deletes the
 verified source containers and their root disks. Keep the carrier and journal
 for restore. If interrupted, inspect the journal and current state before
 retrying; do not overwrite the journal.

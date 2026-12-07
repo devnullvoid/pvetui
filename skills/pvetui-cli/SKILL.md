@@ -78,8 +78,9 @@ with `pvetui --startup-page guests` to override its configured initial view.
 | `pvetui --profile <profile> stacks rollback <file> <service> --candidate-vmid <id>` | Preview a trial rollback; add `--yes` to shut down the candidate and return the data mount |
 | `pvetui --profile <profile> stacks promote <file> <service> --candidate-vmid <id>` | Preview promotion; after verifying and stopping the candidate, add `--yes` to transfer stack ownership |
 | `pvetui --profile <profile> stacks ls [stack] [--node <node>]` | List observed stack counts or the containers in a named stack without a manifest |
-| `pvetui --profile <profile> stacks down <file> --retain-on <vmid>` | Preview teardown; add `--retain --journal <path>` to move data from stopped guests without deleting them |
-| `pvetui --profile <profile> stacks down <file> --retain-on <vmid> --yes --journal <new-path>` | Retain managed mounts and delete verified sources in one command; stop the stack first and keep the carrier and journal |
+| `pvetui --profile <profile> stacks down <file> [--yes]` | Preview teardown; with `--yes`, gracefully stop and remove root-only guests. Add `--delete-volumes` only to destroy declared managed data too |
+| `pvetui --profile <profile> stacks down <file> --retain-on <vmid> --yes --journal <new-path>` | Gracefully stop, retain managed mounts, and delete verified sources; keep the carrier and journal |
+| `pvetui --profile <profile> stacks down <file> --retain-on <vmid> --retain --journal <new-path>` | Move data from stopped guests without deleting them |
 | `pvetui --profile <profile> stacks down <file> --retain-on <vmid> --delete --journal <path>` | Delete verified emptied sources using a completed version 2 journal; requires explicit deletion authorization |
 | `pvetui --profile <profile> stacks restore <file> <service> --journal <path> --destination-vmid <vmid>` | Preview retained-data restore; add `--yes` to create a stopped destination and reattach the mount |
 | `pvetui guests migrate <vmid> <node>` | Migrate a guest to another node |

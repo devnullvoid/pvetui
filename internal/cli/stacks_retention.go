@@ -12,7 +12,7 @@ import (
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
 
-func runStackRetention(cmd *cobra.Command, backend stacks.RetentionBackend, manifest stacks.Manifest, profile string, storages []*api.Storage, carrier int, services []stacks.DownService, path string, report bool) error {
+func runStackRetention(cmd *cobra.Command, backend stackBackend, manifest stacks.Manifest, profile string, storages []*api.Storage, carrier int, services []stacks.DownService, path string, guests []*api.VM, report bool) error {
 	// #nosec G304 -- an explicit destination, created exclusively with private permissions.
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -32,6 +32,12 @@ func runStackRetention(cmd *cobra.Command, backend stacks.RetentionBackend, mani
 	}
 	if err := persist(header); err != nil {
 		return printError(fmt.Errorf("persist retention plan: %w", err))
+	}
+	if !report {
+		services, err = stacks.StopForDown(cmd.Context(), backend, manifest, storages, guests, services, carrier, false)
+		if err != nil {
+			return printError(fmt.Errorf("journal %q was not completed: %w", path, err))
+		}
 	}
 	events := make([]stacks.RetentionEvent, 0)
 	record := func(event stacks.RetentionEvent) error {

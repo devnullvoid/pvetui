@@ -24,17 +24,18 @@ type RetainedMount struct {
 
 // DownService describes a source LXC that a future teardown would remove.
 type DownService struct {
-	Service string         `json:"service"`
-	VMID    int            `json:"vmid"`
-	Status  string         `json:"status"`
-	RootFS  string         `json:"delete_rootfs"`
-	Retain  *RetainedMount `json:"retain,omitempty"`
+	Service    string         `json:"service"`
+	VMID       int            `json:"vmid"`
+	Status     string         `json:"status"`
+	RootFS     string         `json:"delete_rootfs"`
+	DataVolume string         `json:"data_volume,omitempty"`
+	Retain     *RetainedMount `json:"retain,omitempty"`
 }
 
 // PreviewDown validates current ownership and proposes retention slots. It
 // performs no mutations and does not authorize a later teardown.
 func PreviewDown(ctx context.Context, reader DownInventory, manifest Manifest, storages []*api.Storage, guests []*api.VM, carrier int) ([]DownService, error) {
-	if carrier < 100 || carrier > 999999999 {
+	if carrier != 0 && (carrier < 100 || carrier > 999999999) {
 		return nil, fmt.Errorf("invalid retention carrier VMID")
 	}
 	for _, service := range manifest.Services {
@@ -42,6 +43,33 @@ func PreviewDown(ctx context.Context, reader DownInventory, manifest Manifest, s
 			return nil, fmt.Errorf("down requires explicit service VMIDs distinct from the retention carrier")
 		}
 	}
+	var occupied map[string]bool
+	if carrier != 0 {
+		var err error
+		occupied, err = retentionSlots(ctx, reader, guests, carrier)
+		if err != nil {
+			return nil, err
+		}
+	}
+	rows := make([]DownService, 0, len(manifest.Services))
+	for _, state := range Status(manifest, guests) {
+		if state.Action != api.VMStatusStopped && state.Action != api.VMStatusRunning {
+			return nil, fmt.Errorf("service %s cannot be previewed for teardown: %s %s", state.Service, state.Action, state.Reason)
+		}
+		config, err := reader.ReadVolumeConfig(ctx, state.VMID)
+		if err != nil {
+			return nil, err
+		}
+		row, err := previewDownService(manifest, storages, state, config, occupied)
+		if err != nil {
+			return nil, fmt.Errorf("service %s (VMID %d): %w", state.Service, state.VMID, err)
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
+
+func retentionSlots(ctx context.Context, reader DownInventory, guests []*api.VM, carrier int) (map[string]bool, error) {
 	carrierFound := false
 	for _, guest := range guests {
 		if guest != nil && guest.ID == carrier && guest.Type == api.VMTypeLXC && !guest.Template && guest.Status == api.VMStatusStopped {
@@ -63,22 +91,7 @@ func PreviewDown(ctx context.Context, reader DownInventory, manifest Manifest, s
 	for slot := range carrierConfig.Mounts {
 		occupied[slot] = true
 	}
-	rows := make([]DownService, 0, len(manifest.Services))
-	for _, state := range Status(manifest, guests) {
-		if state.Action != api.VMStatusStopped && state.Action != api.VMStatusRunning {
-			return nil, fmt.Errorf("service %s cannot be previewed for teardown: %s %s", state.Service, state.Action, state.Reason)
-		}
-		config, err := reader.ReadVolumeConfig(ctx, state.VMID)
-		if err != nil {
-			return nil, err
-		}
-		row, err := previewDownService(manifest, storages, state, config, occupied)
-		if err != nil {
-			return nil, fmt.Errorf("service %s (VMID %d): %w", state.Service, state.VMID, err)
-		}
-		rows = append(rows, row)
-	}
-	return rows, nil
+	return occupied, nil
 }
 
 func previewDownService(manifest Manifest, storages []*api.Storage, state Action, config api.LXCVolumeConfig, occupied map[string]bool) (DownService, error) {
@@ -106,6 +119,10 @@ func previewDownService(manifest Manifest, storages []*api.Storage, state Action
 	slot, volume, err := matchingDataMount(config, state.VMID, mounts[0])
 	if err != nil || volume == root || !ownedThinVolume(volume, mounts[0].Storage, state.VMID, storages) {
 		return row, fmt.Errorf("data mount must match the manifest and be an owned volume on active LVM-thin storage")
+	}
+	if occupied == nil {
+		row.DataVolume = volume
+		return row, nil
 	}
 	for index := range 256 {
 		dest := "unused" + strconv.Itoa(index)

@@ -71,16 +71,16 @@ func newStacksCmd() *cobra.Command {
 	_ = promote.MarkFlagRequired("candidate-vmid")
 	down := &cobra.Command{
 		Use:   "down <file>",
-		Short: "Preview or remove a stopped stack while retaining managed data",
+		Short: "Preview or gracefully shut down and remove a stack",
 		Args:  cobra.ExactArgs(1),
 		RunE:  runStacks,
 	}
 	down.Flags().Int("retain-on", 0, "VMID of the stopped retention LXC")
 	down.Flags().Bool("retain", false, "Move data mounts to the carrier without deleting guests")
 	down.Flags().Bool("delete", false, "Delete stopped sources only after verifying a completed retention journal")
-	down.Flags().Bool("yes", false, "Retain managed data and delete verified stopped sources in one command")
-	down.Flags().String("journal", "", "New journal for --yes or --retain, or completed journal for --delete")
-	_ = down.MarkFlagRequired("retain-on")
+	down.Flags().Bool("yes", false, "Confirm graceful shutdown and stack removal")
+	down.Flags().Bool("delete-volumes", false, "Delete declared managed data volumes instead of retaining them")
+	down.Flags().String("journal", "", "New retention journal, or completed journal for --delete")
 	cmd.AddCommand(newStacksListCmd(), plan, up, status, stop, replace, rollback, promote, down, newStacksRestoreCmd())
 	return cmd
 }
@@ -197,8 +197,9 @@ func runStacks(cmd *cobra.Command, args []string) error {
 		retain, _ := cmd.Flags().GetBool("retain")
 		remove, _ := cmd.Flags().GetBool("delete")
 		apply, _ := cmd.Flags().GetBool("yes")
+		deleteVolumes, _ := cmd.Flags().GetBool("delete-volumes")
 		journal, _ := cmd.Flags().GetString("journal")
-		if err := validateDownMode(retain, remove, apply, journal); err != nil {
+		if err := validateDownMode(retain, remove, apply, deleteVolumes, carrier, journal); err != nil {
 			return printError(err)
 		}
 		if remove {
@@ -208,20 +209,32 @@ func runStacks(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return printError(err)
 		}
-		if apply {
-			for _, service := range services {
-				if err := backend.CheckNoSnapshots(cmd.Context(), service.VMID); err != nil {
-					return printError(fmt.Errorf("teardown preflight for VMID %d: %w", service.VMID, err))
-				}
-			}
-		}
-		if retain || apply {
-			if err := runStackRetention(cmd, backend, manifest, profile, storages, carrier, services, journal, !apply); err != nil || retain {
+		if retain || (apply && carrier != 0) {
+			if err := runStackRetention(cmd, backend, manifest, profile, storages, carrier, services, journal, guests, !apply); err != nil || retain {
 				return err
 			}
 			return runStackDeletion(cmd, backend, manifest, profile, storages, carrier, journal)
 		}
-		return printDownPreview(cmd, manifest, profile, carrier, services)
+		if apply {
+			stopped, err := stacks.StopForDown(cmd.Context(), backend, manifest, storages, guests, services, 0, deleteVolumes)
+			if err != nil {
+				return printError(err)
+			}
+			deleted, err := stacks.DeleteDownSources(cmd.Context(), backend, manifest, storages, stopped)
+			if err != nil {
+				return printError(fmt.Errorf("teardown halted (confirmed deleted VMIDs: %v): %w; inspect current state before any retry", deleted, err))
+			}
+			if getOutputFormat(cmd) == outputTable {
+				rows := make([][]string, 0, len(deleted))
+				for _, id := range deleted {
+					rows = append(rows, []string{strconv.Itoa(id)})
+				}
+				printTable([]string{"DELETED VMID"}, rows)
+				return nil
+			}
+			return printJSON(map[string]any{"deleted_vmids": deleted})
+		}
+		return printDownPreview(cmd, manifest, profile, carrier, deleteVolumes, services)
 	}
 	actions, err := stacks.BuildPlan(manifest, storages, guests)
 	if err != nil {
@@ -286,14 +299,17 @@ func matchesStackNetwork(requested, actual string) bool {
 	return true
 }
 
-func validateDownMode(retain, remove, apply bool, journal string) error {
-	if (retain && remove) || (apply && (retain || remove)) || (retain || remove || apply) != (journal != "") {
-		return fmt.Errorf("supply --journal with exactly one of --retain, --delete, or --yes")
+func validateDownMode(retain, remove, apply, deleteVolumes bool, carrier int, journal string) error {
+	if (retain && remove) || (apply && (retain || remove)) || (deleteVolumes && (carrier != 0 || retain || remove)) {
+		return fmt.Errorf("choose one teardown mode; --delete-volumes cannot be combined with retention")
+	}
+	if ((retain || remove) && carrier == 0) || (journal != "") != (carrier != 0 && (retain || remove || apply)) {
+		return fmt.Errorf("a retention apply requires both --retain-on and --journal")
 	}
 	return nil
 }
 
-func printDownPreview(cmd *cobra.Command, manifest stacks.Manifest, profile string, carrier int, services []stacks.DownService) error {
+func printDownPreview(cmd *cobra.Command, manifest stacks.Manifest, profile string, carrier int, deleteVolumes bool, services []stacks.DownService) error {
 	if getOutputFormat(cmd) == outputTable {
 		rows := make([][]string, 0, len(services))
 		for _, service := range services {
@@ -302,19 +318,29 @@ func printDownPreview(cmd *cobra.Command, manifest stacks.Manifest, profile stri
 				mount = service.Retain.Mount
 				destination = fmt.Sprintf("%d/%s", carrier, service.Retain.CarrierSlot)
 			}
+			if service.DataVolume != "" {
+				mount = service.DataVolume
+			}
 			rows = append(rows, []string{service.Service, strconv.Itoa(service.VMID), service.Status, service.RootFS, mount, destination})
 		}
-		printTable([]string{"SERVICE", "VMID", "STATE", "WOULD DELETE ROOTFS", "WOULD RETAIN MOUNT", "CARRIER SLOT"}, rows)
+		data := "DATA VOLUME (REQUIRES A DECISION)"
+		if carrier != 0 {
+			data = "WOULD RETAIN MOUNT"
+		} else if deleteVolumes {
+			data = "WOULD DELETE DATA VOLUME"
+		}
+		printTable([]string{"SERVICE", "VMID", "STATE", "WOULD DELETE ROOTFS", data, "CARRIER SLOT"}, rows)
 		return nil
 	}
 	return printJSON(struct {
-		Stack    string               `json:"stack"`
-		Profile  string               `json:"profile"`
-		Node     string               `json:"node"`
-		Carrier  int                  `json:"retention_vmid"`
-		Preview  bool                 `json:"preview"`
-		Services []stacks.DownService `json:"services"`
-	}{manifest.Name, profile, manifest.Node, carrier, true, services})
+		Stack         string               `json:"stack"`
+		Profile       string               `json:"profile"`
+		Node          string               `json:"node"`
+		Carrier       int                  `json:"retention_vmid,omitempty"`
+		DeleteVolumes bool                 `json:"delete_volumes,omitempty"`
+		Preview       bool                 `json:"preview"`
+		Services      []stacks.DownService `json:"services"`
+	}{manifest.Name, profile, manifest.Node, carrier, deleteVolumes, true, services})
 }
 
 func (b stackBackend) SetIdentity(ctx context.Context, id int, digest, hostname, tags string) error {
