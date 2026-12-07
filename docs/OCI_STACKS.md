@@ -218,8 +218,9 @@ pvetui --profile pve2 stacks down stack.yaml --output table
 configuration and reports each source root disk and any data mount. Add
 `--retain-on` to preview a free `unusedN` slot on the stopped retention LXC. Each declared
 service must be owned by the stack, have an explicit VMID, and have at most
-one matching managed data mount. Root and data volumes must be on active
-LVM-thin storage; unexpected mounts, unused volumes, and active replacement
+one matching managed data mount. Direct removal supports LVM-thin and raw
+LXC volumes on NFS. Retention still requires LVM-thin for both disks.
+Unexpected mounts, unused volumes, and active replacement
 trials are rejected.
 
 The preview does not enumerate orphaned volumes or authorize deletion.

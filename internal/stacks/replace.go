@@ -176,13 +176,19 @@ func replacementTag(stack, service string, source, candidate int) string {
 }
 
 func matchingDataMount(config api.LXCVolumeConfig, id int, mount api.LXCMount) (string, string, error) {
+	return findDataMount(config, id, mount, func(volume string) bool {
+		prefix := fmt.Sprintf("%s:vm-%d-disk-", mount.Storage, id)
+		name, ok := strings.CutPrefix(volume, prefix)
+		index, err := strconv.Atoi(name)
+		return ok && err == nil && index >= 0
+	})
+}
+
+func findDataMount(config api.LXCVolumeConfig, id int, mount api.LXCMount, owns func(string) bool) (string, string, error) {
 	for slot, raw := range config.Mounts {
 		parts := strings.Split(raw, ",")
 		volume := strings.TrimPrefix(parts[0], "volume=")
-		prefix := fmt.Sprintf("%s:vm-%d-disk-", mount.Storage, id)
-		index, err := strconv.Atoi(strings.TrimPrefix(volume, prefix))
-		if len(config.Mounts) == 1 && strings.HasPrefix(slot, "mp") && strings.HasPrefix(volume, prefix) &&
-			err == nil && index >= 0 && hasTag(parts[1:], "mp="+mount.Target) {
+		if len(config.Mounts) == 1 && strings.HasPrefix(slot, "mp") && owns(volume) && hasTag(parts[1:], "mp="+mount.Target) {
 			return slot, volume, nil
 		}
 	}

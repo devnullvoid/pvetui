@@ -105,8 +105,12 @@ func previewDownService(manifest Manifest, storages []*api.Storage, state Action
 	}
 	root := rootVolume(config.RootFS)
 	storage, _, _ := strings.Cut(root, ":")
-	if !ownedThinVolume(root, storage, state.VMID, storages) {
-		return row, fmt.Errorf("rootfs must be an owned volume on active LVM-thin storage")
+	ownedVolume := ownedDownVolume
+	if occupied != nil {
+		ownedVolume = ownedThinVolume
+	}
+	if !ownedVolume(root, storage, state.VMID, storages) {
+		return row, fmt.Errorf("rootfs must be an owned volume on storage supported by this teardown mode")
 	}
 	row.RootFS = root
 	mounts := manifest.Services[state.Service].Mounts
@@ -116,9 +120,11 @@ func previewDownService(manifest Manifest, storages []*api.Storage, state Action
 	if len(mounts) == 0 {
 		return row, nil
 	}
-	slot, volume, err := matchingDataMount(config, state.VMID, mounts[0])
-	if err != nil || volume == root || !ownedThinVolume(volume, mounts[0].Storage, state.VMID, storages) {
-		return row, fmt.Errorf("data mount must match the manifest and be an owned volume on active LVM-thin storage")
+	slot, volume, err := findDataMount(config, state.VMID, mounts[0], func(volume string) bool {
+		return ownedVolume(volume, mounts[0].Storage, state.VMID, storages)
+	})
+	if err != nil || volume == root {
+		return row, fmt.Errorf("data mount must match the manifest and be an owned volume on storage supported by this teardown mode")
 	}
 	if occupied == nil {
 		row.DataVolume = volume
@@ -138,6 +144,24 @@ func previewDownService(manifest Manifest, storages []*api.Storage, state Action
 func rootVolume(configValue string) string {
 	root, _, _ := strings.Cut(configValue, ",")
 	return strings.TrimPrefix(root, "volume=")
+}
+
+func ownedDownVolume(volume, storage string, id int, storages []*api.Storage) bool {
+	if ownedThinVolume(volume, storage, id, storages) {
+		return true
+	}
+	index, ok := strings.CutPrefix(volume, fmt.Sprintf("%s:%d/vm-%d-disk-", storage, id, id))
+	index, raw := strings.CutSuffix(index, ".raw")
+	n, err := strconv.Atoi(index)
+	if !ok || !raw || err != nil || n < 0 || index != strconv.Itoa(n) {
+		return false
+	}
+	for _, item := range storages {
+		if item != nil && item.Name == storage && item.Plugintype == "nfs" && hasTag(strings.Split(item.Content, ","), "rootdir") {
+			return true
+		}
+	}
+	return false
 }
 func ownedThinVolume(volume, storage string, id int, storages []*api.Storage) bool {
 	name, ok := strings.CutPrefix(volume, fmt.Sprintf("%s:vm-%d-disk-", storage, id))
