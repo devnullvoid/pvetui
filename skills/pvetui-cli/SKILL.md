@@ -56,6 +56,7 @@ with `pvetui --startup-page guests` to override its configured initial view.
 | Command | Purpose |
 |---------|---------|
 | `pvetui nodes list` | List all cluster nodes |
+| `pvetui nodes overview [--sort ram\|cpu\|guests]` | Compare CPU, free RAM, and running/total VM and LXC counts; offline nodes sort last |
 | `pvetui nodes show <node>` | Show details for one node |
 | `pvetui nodes shell <node>` | Open an interactive SSH shell on a node |
 | `pvetui guests list` | List all VMs and containers |
@@ -70,6 +71,19 @@ with `pvetui --startup-page guests` to override its configured initial view.
 | `pvetui guests shell <vmid>` | Open an interactive shell inside a guest |
 | `pvetui guests create vm` | Create a QEMU VM |
 | `pvetui guests create lxc` | Create an LXC container |
+| `pvetui --profile <profile> stacks plan <file>` | Preview an LXC stack without changing Proxmox |
+| `pvetui --profile <profile> stacks up <file> --yes` | Create or start LXC stack services without replacing them |
+| `pvetui --profile <profile> stacks status <file>` | Inspect observed state of declared stack services |
+| `pvetui --profile <profile> stacks stop <file> --yes` | Gracefully shut down owned stack LXCs without deleting guests or data |
+| `pvetui --profile <profile> stacks replace <file> <service> --candidate-vmid <id>` | Preview a same-node replacement trial; add `--yes` to move the data mount |
+| `pvetui --profile <profile> stacks rollback <file> <service> --candidate-vmid <id>` | Preview a trial rollback; add `--yes` to shut down the candidate and return the data mount |
+| `pvetui --profile <profile> stacks promote <file> <service> --candidate-vmid <id>` | Preview promotion; after verifying and stopping the candidate, add `--yes` to transfer stack ownership |
+| `pvetui --profile <profile> stacks ls [stack] [--node <node>]` | List observed stack counts or the containers in a named stack without a manifest |
+| `pvetui --profile <profile> stacks down <file> [--yes]` | Preview teardown; with `--yes`, gracefully stop and remove root-only guests. Add `--delete-volumes` only to destroy declared managed data too |
+| `pvetui --profile <profile> stacks down <file> --retain-on <vmid> --yes` | Gracefully stop, retain managed mounts, and delete verified sources; keep the carrier and printed journal path. Override with `--journal <new-path>` |
+| `pvetui --profile <profile> stacks down <file> --retain-on <vmid> --retain` | Move data from stopped guests without deleting them; prints the journal path |
+| `pvetui --profile <profile> stacks down <file> --retain-on <vmid> --delete --journal <path>` | Delete verified emptied sources using a completed version 2 journal; requires explicit deletion authorization |
+| `pvetui --profile <profile> stacks restore <file> <service> --journal <path> --destination-vmid <vmid>` | Preview retained-data restore; add `--yes` to create a stopped destination and reattach the mount |
 | `pvetui guests migrate <vmid> <node>` | Migrate a guest to another node |
 | `pvetui tasks list` | List recent cluster tasks |
 | `pvetui storage list` | List storages across the cluster |
@@ -88,7 +102,22 @@ with `pvetui --startup-page guests` to override its configured initial view.
 | `pvetui community-scripts install <slug-or-name> --guest <vmid>` | Install a tools/addon script inside an existing LXC |
 | `pvetui community-scripts deploy <slug-or-name> --node <node>` | Alias for `install`, useful for agent deployment wording |
 
+For node-side LXC creation, `community-scripts plan` and `deploy` resolve
+`profiles.<name>.community_script_defaults` (`vlan`, `ssh`, `ssh_public_key_file`,
+`template_storage`, `container_storage`, `bridge`, `ipv4`, `ipv6`, `dns_servers`,
+`search_domain`). Explicit `--set` values win. Review
+the plan first and provide both storage pools for `--yes`. Use
+`--ignore-profile-defaults` to bypass the profile, or `--host-defaults` with
+`--yes` to use the host's defaults instead. Stack manifests do not inherit
+these settings.
+
 ## Global Flags
+
+Stack services accept either an OCI `image` or a Proxmox `template` volume ID (`storage:vztmpl/archive.tar.zst`). If the template is missing, `stacks plan` checks the catalog and `stacks up --yes` downloads the exact match. Only OCI services accept `environment` and `entrypoint`.
+
+With `community-scripts` in `plugins.enabled`, a service may instead use `community_script: <slug>` with an explicit VMID and both storages. Use published unprivileged LXC installers that support unattended operation and answer installer-specific prompts with supported `script_vars`. An interrupted installer can leave a pending guest; inspect it before retrying. Do not manually assign ownership tags to an unverified guest.
+
+For stack networking, set per-service `bridge`, `vlan`, `ipv4` (`dhcp` or IPv4 CIDR), and optional static `gateway`. Omitted settings use untagged DHCP on `vmbr0`. Preview with `stacks plan`; `stacks up` does not reconfigure an existing guest's network.
 
 Guest commands targeting existing guests accept either `<vmid>` or an exact,
 case-sensitive name, for example `pvetui guests shell docker-test`. Numeric
@@ -176,7 +205,7 @@ pvetui community-scripts install dockge --guest 200
 
 `install`/`deploy` SSHes to the selected node and runs the same Community Scripts installer flow as the TUI. It resolves SSH settings from the node source profile, active profile, or global `ssh_user`; set `--ssh-user` when needed. Use `--node` for scripts that create resources from, or modify, a Proxmox node. Use `--guest <vmid>` for `tools/addon` scripts such as Dockge, Coolify, and Komodo that should run inside an existing LXC; pvetui resolves the guest's node and runs the script through `pct exec`. Upstream installer output is streamed to stderr so stdout can contain the final JSON/table result. `search`/`show` output includes a derived `target` value: `node-create`, `node`, `node-or-guest`, or `unknown`.
 
-For agent-driven deployments, prefer `plan` first, then `deploy --yes` with explicit `--set var_*=value` overrides. For unattended LXC deploys, include `var_container_storage` and `var_template_storage`; otherwise upstream scripts can open a storage picker and fail without a TTY. `var_container_storage` selects the LXC rootfs storage, `var_template_storage` selects where the OS template is downloaded, `var_disk` is the LXC rootfs size in GB, `var_brg` selects the bridge, `var_net=dhcp` requests DHCP, and `var_vlan` sets the Proxmox `net0` VLAN tag. When both storage overrides are present, pvetui temporarily seeds `/usr/local/community-scripts/default.vars` on the target node so upstream first-run defaults do not prompt; the file is restored if it existed and removed if pvetui created it. `--yes` disables TTY allocation, selects the upstream default preset, skips the Community Scripts host-update prompt, uses `sudo -n` for non-root SSH users, and feeds empty stdin so unexpected prompts fail instead of hanging. Supported overrides are the Community Scripts allowlisted variables, including `var_hostname`, `var_cpu`, `var_ram`, `var_disk`, `var_brg`, `var_net`, `var_gateway`, `var_vlan`, `var_container_storage`, `var_template_storage`, `var_ssh`, `var_tags`, `var_unprivileged`, `var_nesting`, `var_fuse`, `var_tun`, and related `var_*` settings.
+For agent-driven deploys, preview with `plan` then run `deploy --yes` with supported `--set var_*=value` overrides, including both storage variables. Unattended LXC installers default to upstream generated mode with no TTY. Add `--host-defaults` on both commands to read the node's existing `default.vars`; explicit overrides win. Stack services use `script_vars` and optional `script_host_defaults: true` instead. Stack installs never use interactive mode; standalone installs without `--yes` can open the installer wizard.
 
 If the profile uses a non-root `ssh_user`, unattended Community Scripts installs require passwordless sudo for the escalation command. pvetui runs `sudo -n su - root -c ...` when `--yes` is used. On each Proxmox node, add a sudoers drop-in like this, adjusting the username and `su` path from `command -v su`:
 
@@ -434,8 +463,30 @@ pvetui guests create vm --node pve01 --name myvm --disk-storage local-zfs --disk
 | `--bridge` | no | vmbr0 | |
 | `--unprivileged` | no | true | |
 | `--nesting` | no | true | Enable Docker/nested containers |
+| `--mount` | no | — | Repeat `STORAGE:SIZE_GIB:/PATH[:backup]` to allocate managed data volumes |
+| `--env` | no | — | Repeat `NAME=VALUE` to override non-secret runtime environment keys |
+| `--entrypoint` | no | — | Override the image startup command and arguments |
 | `--start` | no | false | Start after create |
 | `--no-wait` | no | false | Return UPID immediately |
+
+For OCI images, pull first and pass the full resulting volume ID to `--template`.
+When using `--env` or `--entrypoint`, omit `--no-wait`: pvetui waits for
+creation, merges imported environment defaults with overrides, configures the
+stopped LXC, and only then starts it if requested. A config failure leaves the
+created LXC stopped for inspection; use its returned VMID rather than retrying
+creation blindly. Mounts survive restarts but are not automatically carried over
+to a replacement LXC. Do not pass credentials through these flags.
+
+For a multi-service preview, run
+`pvetui --profile <single-profile> stacks plan stack.yaml`. See the
+[stack file example](../../docs/OCI_STACKS.md). Planning is read-only. Apply only
+when deployment is authorized, using `stacks up <file> --yes` with unique
+cluster-wide VMIDs in the manifest. Review `blocked` and `replace-required`
+findings before deploying. Check `stacks status <file>` after a partial failure;
+do not remove or replace guests just to get a clean run. For teardown, first
+preview `stacks down <file>` and confirm whether data should be retained or
+destroyed. Retention is not a backup; keep both the printed journal path and
+its carrier until restore is verified.
 
 **JSON shape — guests create:**
 ```json

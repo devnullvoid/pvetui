@@ -3,12 +3,50 @@ package cli
 import (
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 
 	"github.com/devnullvoid/pvetui/internal/config"
 	core "github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
+
+func TestCommunityScriptProfileSettings(t *testing.T) {
+	cfg := &config.Config{ActiveProfile: "active", Profiles: map[string]config.ProfileConfig{
+		"active": {CommunityScriptDefaults: config.CommunityScriptDefaults{VLAN: 10}},
+		"source": {CommunityScriptDefaults: config.CommunityScriptDefaults{VLAN: 20, TemplateStorage: "local"}},
+	}}
+	for _, tc := range []struct {
+		name, source, scriptType, flag, preset string
+		want                                   []core.EnvOverride
+	}{
+		{name: "interactive defaults", scriptType: "ct", preset: "default", want: []core.EnvOverride{{Name: "var_vlan", Value: "10"}}},
+		{name: "explicit overrides source profile", source: "source", scriptType: "ct", flag: "yes", preset: "generated", want: []core.EnvOverride{{Name: "var_template_storage", Value: "local"}}},
+		{name: "manual install", scriptType: "ct", flag: "ignore-profile-defaults"},
+		{name: "node defaults only", scriptType: "ct", flag: "host-defaults", preset: "mydefaults"},
+		{name: "VM unchanged", scriptType: "vm"},
+		{name: "tool unchanged", scriptType: "addon"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := &cobra.Command{}
+			addCommunityScriptDeployFlags(cmd)
+			var explicit []core.EnvOverride
+			if tc.flag != "" {
+				require.NoError(t, cmd.Flags().Set(tc.flag, "true"))
+			}
+			if tc.flag == "host-defaults" {
+				require.NoError(t, cmd.Flags().Set("yes", "true"))
+			}
+			if tc.source != "" {
+				explicit = []core.EnvOverride{{Name: "var_vlan", Value: "30"}}
+			}
+			env, preset, err := communityScriptInstallSettings(cmd, cfg, tc.source, core.Script{Type: tc.scriptType}, "", explicit)
+			require.NoError(t, err)
+			require.Equal(t, tc.preset, preset)
+			require.Equal(t, append(tc.want, explicit...), env)
+		})
+	}
+}
 
 func TestEnsureCommunityScriptsEnabled(t *testing.T) {
 	session := &cliSession{cfg: &config.Config{}}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -281,23 +282,26 @@ func getOutputFormat(cmd *cobra.Command) string {
 
 // printJSON marshals v as indented JSON and writes it to stdout.
 func printJSON(v any) error {
-	data, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return fmt.Errorf("json marshal: %w", err)
+	if err := writeJSON(os.Stdout, v, "  "); err != nil {
+		return fmt.Errorf("write JSON: %w", err)
 	}
-
-	fmt.Println(string(data))
-
 	return nil
 }
 
-// printError writes a JSON error object to stderr and returns err unchanged so
-// callers can `return printError(err)`.
-func printError(err error) error {
-	data, _ := json.Marshal(map[string]string{"error": err.Error()})
-	fmt.Fprintln(os.Stderr, string(data))
+func writeJSON(w io.Writer, v any, indent string) error {
+	encoder := json.NewEncoder(w)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", indent)
+	return encoder.Encode(v)
+}
 
-	return err
+type cliOutputError struct{ error }
+
+func (e cliOutputError) Unwrap() error { return e.error }
+
+// printError marks a command error for rendering in the selected output format.
+func printError(err error) error {
+	return cliOutputError{err}
 }
 
 // printTable writes aligned tabular output to stdout.

@@ -688,6 +688,9 @@ func (c *Config) MergeWithFile(path string) error {
 					existingProfile.SSHJumpHost = fileProfile.SSHJumpHost
 				}
 
+				if fileProfile.CommunityScriptDefaults != (CommunityScriptDefaults{}) {
+					existingProfile.CommunityScriptDefaults = fileProfile.CommunityScriptDefaults
+				}
 				c.Profiles[name] = existingProfile
 			}
 		}

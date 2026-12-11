@@ -14,7 +14,7 @@ import (
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
 
-const communityScriptsPluginID = "community-scripts"
+const communityScriptsPluginID = core.PluginID
 
 type communityScriptOutput struct {
 	Name          string   `json:"name"`
@@ -157,6 +157,8 @@ func addCommunityScriptDeployFlags(cmd *cobra.Command) {
 	cmd.Flags().StringArray("set", nil, "Community Scripts var_* override in KEY=VALUE form (repeatable)")
 	cmd.Flags().Bool("yes", false, "Run without allocating a TTY and fail instead of waiting for interactive prompts")
 	cmd.Flags().Bool("non-interactive", false, "Alias for --yes")
+	cmd.Flags().Bool("host-defaults", false, "Use the host's existing default.vars for an unattended LXC install")
+	cmd.Flags().Bool("ignore-profile-defaults", false, "Ignore Community Scripts defaults in the connection profile")
 }
 
 func runCommunityScriptsSearch(cmd *cobra.Command, args []string) error {
@@ -284,6 +286,10 @@ func runCommunityScriptsInstall(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return printError(err)
 	}
+	env, preset, err := communityScriptInstallSettings(cmd, session.cfg, node.SourceProfile, script, guestTarget, env)
+	if err != nil {
+		return printError(err)
+	}
 
 	var sshUser string
 	var sshKeyfile string
@@ -328,6 +334,7 @@ func runCommunityScriptsInstall(cmd *cobra.Command, args []string) error {
 		Script:         script,
 		Env:            env,
 		NonInteractive: nonInteractive,
+		Preset:         preset,
 		Stdin:          installStdin,
 		Stdout:         os.Stderr,
 		Stderr:         os.Stderr,
@@ -425,12 +432,12 @@ func buildCommunityScriptPlan(cmd *cobra.Command, nameOrSlug string) (*community
 		host = node.Name
 	}
 
-	redactedEnv := redactCommunityScriptEnv(env)
 	nonInteractive := communityScriptNonInteractive(cmd)
-	preset := ""
-	if nonInteractive {
-		preset = "default"
+	env, preset, err := communityScriptInstallSettings(cmd, session.cfg, node.SourceProfile, script, guestTarget, env)
+	if err != nil {
+		return nil, err
 	}
+	redactedEnv := redactCommunityScriptEnv(env)
 
 	var remoteCmd string
 	if guest != nil {
@@ -513,6 +520,31 @@ func communityScriptNonInteractive(cmd *cobra.Command) bool {
 	nonInteractive, _ := cmd.Flags().GetBool("non-interactive")
 
 	return yes || nonInteractive
+}
+
+func communityScriptInstallSettings(cmd *cobra.Command, cfg *config.Config, source string, script core.Script, guestTarget string, env []core.EnvOverride) ([]core.EnvOverride, string, error) {
+	preset, err := communityScriptPreset(cmd, script, guestTarget)
+	ignore, _ := cmd.Flags().GetBool("ignore-profile-defaults")
+	if err != nil || ignore || preset == "mydefaults" || guestTarget != "" || core.UnattendedPreset(script, false) != "generated" {
+		return env, preset, err
+	}
+	env, configured, err := core.ProfileInstallEnv(cfg.ResolveCommunityScriptDefaults(source), env)
+	if configured && preset == "" {
+		preset = "default"
+	}
+	return env, preset, err
+}
+
+func communityScriptPreset(cmd *cobra.Command, script core.Script, guestTarget string) (string, error) {
+	hostDefaults, _ := cmd.Flags().GetBool("host-defaults")
+	unattended := communityScriptNonInteractive(cmd)
+	if hostDefaults && (!unattended || guestTarget != "" || core.UnattendedPreset(script, true) != "mydefaults") {
+		return "", fmt.Errorf("--host-defaults requires an unattended LXC install on the node")
+	}
+	if unattended {
+		return core.UnattendedPreset(script, hostDefaults), nil
+	}
+	return "", nil
 }
 
 func resolveCommunityScriptTarget(ctx context.Context, session *cliSession, nodeName string, guestTarget string) (*api.Node, *api.VM, *guestOutput, error) {
@@ -647,10 +679,8 @@ func ensureCommunityScriptsEnabled(session *cliSession) error {
 	if session == nil || session.cfg == nil {
 		return fmt.Errorf("configuration unavailable")
 	}
-	for _, id := range session.cfg.Plugins.Enabled {
-		if id == communityScriptsPluginID {
-			return nil
-		}
+	if core.Enabled(session.cfg) {
+		return nil
 	}
 
 	return fmt.Errorf("community-scripts plugin is not enabled; add %q to plugins.enabled", communityScriptsPluginID)

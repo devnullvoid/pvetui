@@ -1,0 +1,10 @@
+version: 1
+name: script-check
+node: pve2
+image_storage: local
+rootfs_storage: local-lvm
+services:
+  alpine:
+    vmid: 2125
+    # Requires community-scripts in plugins.enabled and node SSH access.
+    community_script: alpine

@@ -1,6 +1,7 @@
 package communityscripts
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -8,7 +9,9 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 
+	core "github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 	"github.com/devnullvoid/pvetui/internal/ui/theme"
+	"github.com/devnullvoid/pvetui/internal/ui/utils"
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
 
@@ -90,7 +93,7 @@ func (s *ScriptSelector) formatScriptInfo(script Script) string {
 }
 
 // installScript installs the selected script.
-func (s *ScriptSelector) installScript(script Script) {
+func (s *ScriptSelector) installScript(script Script, profileEnv []core.EnvOverride) {
 	if script.IsDeleted || script.IsDisabled {
 		s.app.ShowMessageSafe("This script is not currently installable.")
 		return
@@ -117,6 +120,13 @@ func (s *ScriptSelector) installScript(script Script) {
 		var err error
 		if s.vm != nil && s.vm.Type == api.VMTypeLXC {
 			exitCode, err = InstallScriptInLXC(s.user, s.nodeIP, s.vm.ID, script, false)
+		} else if profileEnv != nil {
+			ssh := s.app.Config().ResolveSSHSettings(s.node.SourceProfile)
+			exitCode, err = core.InstallScriptWithOptions(context.Background(), core.InstallOptions{
+				User: s.user, Host: s.nodeIP, Keyfile: ssh.SSHKeyfile, JumpHost: ssh.SSHJumpHost,
+				Script: script, Env: profileEnv, Preset: "default",
+			})
+			utils.WaitForEnterToReturn(err, "Script installation completed successfully!", "Script installation failed")
 		} else {
 			exitCode, err = InstallScript(s.user, s.nodeIP, script, false)
 		}

@@ -57,6 +57,7 @@ func newNodesCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(newNodesListCmd())
+	cmd.AddCommand(newNodesOverviewCmd())
 	cmd.AddCommand(newNodesShowCmd())
 	cmd.AddCommand(newNodesShellCmd())
 

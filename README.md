@@ -527,6 +527,11 @@ pvetui guests create lxc --node pve01 --hostname myct --rootfs-storage local-zfs
 pvetui guests create lxc --node pve01 --hostname myct --rootfs-storage local-zfs \
   --template debian-12-standard --memory 1024 --swap 512 --start
 
+# Create an LXC from an already pulled OCI image with a managed data mount
+pvetui guests create lxc --node pve01 --hostname myapp --rootfs-storage local-lvm \
+  --template local:vztmpl/myapp.tar --mount local-lvm:2:/data:backup \
+  --env APP_MODE=production --start
+
 # Migrate a guest to another node (mode selected automatically)
 pvetui guests migrate 100 pve02
 pvetui guests migrate 100 pve02 --offline --target-storage shared-ssd
@@ -534,6 +539,12 @@ pvetui guests migrate 200 pve02 --target-storage shared-ssd
 pvetui guests migrate 100 pve02 --wait-timeout 2h
 pvetui guests migrate 100 pve02 --no-wait   # return UPID immediately
 ```
+
+Repeat `--mount STORAGE:SIZE_GIB:/PATH[:backup]` for multiple managed volumes.
+Mounts persist across restarts, not automatically across guest deletion or replacement.
+Repeat `--env NAME=VALUE` for non-secret overrides, or use `--entrypoint 'COMMAND ARGS'`
+to replace the image startup command. These options require node support for the
+native runtime settings and cannot be combined with `--no-wait`.
 
 `exec` automatically wraps commands in `/bin/sh -c` on Linux guests and `powershell.exe` on Windows guests. The guest must be running with the QEMU guest agent active.
 
@@ -544,6 +555,26 @@ Guest commands accept either a numeric ID or an exact, case-sensitive guest name
 Community Scripts tools also accept names with `--guest`, for example `pvetui community-scripts plan dockge --guest docker-test`.
 
 For emergency node drains, use `guests list --node <node> --status running` to avoid full cluster guest discovery, migrate critical guests first, then use direct targeting (`--node <node> --type qemu|lxc`) for show/exec/lifecycle/resize operations when the guest's node and type are already known. Pass `--cluster-scan` to `guests list --node` when you explicitly want the older cluster-wide enriched inventory path. `guests migrate --target-storage <storage>` asks Proxmox to place migrated disks or LXC rootfs volumes on a target storage when the migration mode supports it; shared storage can still remain shared by Proxmox design.
+
+### LXC Stacks
+
+Use `pvetui stacks` to plan and manage unprivileged LXCs on one Proxmox
+node. A YAML manifest can mix OCI images, native Proxmox templates, and
+unattended installers from the opt-in Community Scripts plugin.
+
+```bash
+pvetui --profile pve2 stacks plan stack.yaml --output table
+pvetui --profile pve2 stacks up stack.yaml --yes
+pvetui --profile pve2 stacks ls --node pve2 --output table
+pvetui --profile pve2 stacks down stack.yaml --output table
+```
+
+Choose a single profile and unused VMIDs before deploying. `down` previews
+by default. Use `stacks stop <file> --yes` to stop guests without removing
+anything. Confirmed teardown deletes root disks; managed data requires an
+explicit choice to destroy it or retain it on a separate LXC.
+See the [stack guide](docs/OCI_STACKS.md) and
+[example manifests](examples/stacks/) for networking, retention, and restore.
 
 ### Storage
 
@@ -612,7 +643,31 @@ pvetui community-scripts deploy grafana --node pve01 --yes \
 
 `install`/`deploy` resolves SSH settings from the node source profile, the active profile, or global `ssh_user` settings. Use `--node` for scripts that create resources from, or modify, a Proxmox node. Use `--guest <vmid>` for `tools/addon` scripts such as Dockge, Coolify, or Komodo that are intended to run inside an existing LXC; pvetui resolves the guest's node and runs the installer through `pct exec`. Upstream installer output is streamed to stderr so stdout can still contain the final JSON/table result. `search`/`show` output includes a derived `target` field: `node-create`, `node`, `node-or-guest`, or `unknown`.
 
-`--set` accepts validated Community Scripts `var_*` overrides; for unattended LXC deploys, include explicit `var_container_storage` and `var_template_storage` values so the upstream storage picker is not opened. `var_container_storage` is used for the LXC rootfs storage, `var_template_storage` is used for the downloaded template storage, and values such as `var_disk`, `var_brg`, `var_net`, and `var_vlan` map to the upstream `pct create` disk and network options. When both storage overrides are present, pvetui temporarily seeds the upstream Community Scripts defaults file on the target node and restores or removes it after the installer exits. `--yes` disables TTY allocation, selects the upstream default preset, skips the Community Scripts host-update prompt, uses `sudo -n` for non-root SSH users, and uses empty stdin so unexpected prompts fail instead of waiting indefinitely.
+`--set` accepts supported Community Scripts overrides such as `var_ssh`, `var_ssh_authorized_keys`, and `var_vlan`. For unattended LXC deploys, specify `var_container_storage` and `var_template_storage` to avoid the storage picker. `--yes` runs LXC installers in upstream generated mode without a TTY. Add `--host-defaults` to read an existing `default.vars` instead; explicit overrides take precedence. Omit `--yes` for an interactive install. See the [upstream unattended deployment guide](https://community-scripts.org/docs/guides/unattended_deployments) for script-specific prompts.
+
+The upstream [configuration reference](https://community-scripts.org/docs/guides/configuration_reference) lists variable values, and the [defaults and install modes guide](https://community-scripts.org/docs/guides/defaults_system_guide) explains host versus per-app defaults.
+
+To reuse settings for new Community Scripts LXCs, enable the plugin, highlight a profile in **Connection Profiles**, and press **c** to edit its script defaults. Disabling the plugin hides the editor without removing saved settings. You can also set these fields in YAML:
+
+```yaml
+profiles:
+  default:
+    community_script_defaults:
+      vlan: 10
+      bridge: vmbr0
+      ipv4: dhcp
+      ipv6: auto
+      # dns_servers: "192.0.2.53,2001:db8::53"
+      # search_domain: example.test
+      ssh: true
+      ssh_public_key_file: ~/.ssh/id_ed25519.pub
+      # template_storage: local
+      # container_storage: local-lvm
+```
+
+The TUI shows the settings in script details and offers **Install with profile defaults**. This uses upstream Default Install with a terminal so you can choose storage when it is not preset. The ordinary **Install** button still opens the upstream menu. The public key file is for guest root login, not for connecting to the Proxmox node.
+
+CLI `plan` and `install` use the selected node's profile defaults for new LXC installs; explicit `--set` values win. Without `--yes`, configured defaults select upstream Default Install and allow storage prompts. With `--yes`, specify both pools in the profile or via `--set` to avoid prompts. Use `--ignore-profile-defaults` for the old behavior, or `--host-defaults` with `--yes` to use the node's defaults instead. Stacks, VM scripts, and tools for hosts or existing guests are unchanged.
 
 If `ssh_user` is not `root`, Community Scripts installs need privilege escalation because upstream installers create guests and modify node files. pvetui runs the installer through `sudo su - root -c ...` (`sudo -n` when `--yes` is used). To allow unattended installs without a sudo password prompt, add a sudoers drop-in on each Proxmox node, adjusting `youruser` and the `su` path reported by `command -v su`:
 
@@ -622,6 +677,10 @@ youruser ALL=(root) NOPASSWD: PVETUI_COMMUNITY_SCRIPTS
 ```
 
 This grants the configured SSH user broad root command execution through `su - root -c`, which is effectively what Community Scripts installation requires. Use a dedicated automation account and SSH key, or connect as `root` if you do not want to manage sudoers rules.
+
+### Node Overview
+
+`pvetui --profile default nodes overview --output table` compares node CPU utilization, estimated free RAM (reported total minus used), and running/total VM and LXC counts. Use `--sort ram` (default), `--sort cpu`, or `--sort guests`. Offline nodes sort last, templates are excluded, and unavailable values appear as `-` in tables or `null` in JSON. Counts reflect the inventory visible to the API credentials. Check storage and network compatibility separately before deploying.
 
 ### Tasks
 

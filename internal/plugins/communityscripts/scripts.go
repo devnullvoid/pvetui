@@ -113,7 +113,8 @@ var allowedEnvOverrideNames = map[string]struct{}{
 	"var_pw": {}, "var_ram": {}, "var_sdn_vnet": {}, "var_searchdomain": {}, "var_ssh": {},
 	"var_ssh_authorized_key": {}, "var_tags": {}, "var_template_storage": {}, "var_timezone": {},
 	"var_tun": {}, "var_unprivileged": {}, "var_verbose": {}, "var_version": {}, "var_vlan": {},
-	"var_container_storage": {},
+	"var_container_storage": {}, "var_ctid": {}, "var_ssh_authorized_keys": {},
+	"var_docker_socket": {}, "var_docker_compose": {}, "var_docker_lxcfs": {}, "var_external_installer": {},
 }
 
 // GitHubContent represents a file or directory in the GitHub API.
@@ -659,7 +660,7 @@ func validateScriptPath(scriptPath string) error {
 func ParseEnvOverride(raw string) (EnvOverride, error) {
 	name, value, ok := strings.Cut(raw, "=")
 	if !ok {
-		return EnvOverride{}, fmt.Errorf("override %q must use KEY=VALUE format", raw)
+		return EnvOverride{}, fmt.Errorf("override must use KEY=VALUE format")
 	}
 
 	override := EnvOverride{
@@ -691,7 +692,7 @@ func ValidateEnvOverride(override EnvOverride) error {
 // IsSensitiveEnvOverride reports whether an override value should be redacted in output.
 func IsSensitiveEnvOverride(name string) bool {
 	switch name {
-	case "var_pw", "var_github_token":
+	case "var_pw", "var_github_token", "var_http_proxy", "var_https_proxy", "var_ssh_authorized_key", "var_ssh_authorized_keys":
 		return true
 	default:
 		return false
@@ -782,7 +783,11 @@ func BuildInstallScriptCommandWithEnvAndPreset(scriptURL string, env []EnvOverri
 		if err := ValidateEnvOverride(override); err != nil {
 			return "", err
 		}
-		prefix += override.Name + "=" + ShellQuote(override.Value) + " "
+		name := override.Name
+		if name == "var_ssh_authorized_keys" {
+			name = "var_ssh_authorized_key"
+		}
+		prefix += name + "=" + ShellQuote(override.Value) + " "
 	}
 
 	bashArgs := ""
@@ -796,7 +801,16 @@ func BuildInstallScriptCommandWithEnvAndPreset(scriptURL string, env []EnvOverri
 		bashArgs = " -s -- " + ShellQuote(preset)
 	}
 
-	prelude := buildStorageDefaultsPrelude(env)
+	prelude := ""
+	switch preset {
+	case "generated":
+		prefix += "var_unattended='yes' "
+	case "mydefaults":
+		prefix += "var_unattended='yes' "
+		prelude = "test -s /usr/local/community-scripts/default.vars || { echo 'Host default.vars is missing or empty' >&2; exit 1; }; "
+	default:
+		prelude = buildStorageDefaultsPrelude(env)
+	}
 	return fmt.Sprintf("set -o pipefail && %scurl -fsSL %s | %s/bin/bash%s", prelude, scriptURL, prefix, bashArgs), nil
 }
 
@@ -870,11 +884,23 @@ func BuildRemoteInstallCommandWithMode(user string, script Script, env []EnvOver
 // ValidateInstallPreset validates a Community Scripts menu preset argument.
 func ValidateInstallPreset(preset string) error {
 	switch strings.ToLower(strings.TrimSpace(preset)) {
-	case "", "1", "default", "2", "advanced", "3", "mydefaults", "userdefaults", "4", "appdefaults":
+	case "", "1", "default", "2", "advanced", "3", "mydefaults", "userdefaults", "4", "appdefaults", "generated":
 		return nil
 	default:
 		return fmt.Errorf("unsupported community script install preset %q", preset)
 	}
+}
+
+// UnattendedPreset selects the common preset for host installations. Older
+// installer types retain their existing unattended behavior.
+func UnattendedPreset(script Script, hostDefaults bool) string {
+	if script.Type == "ct" && !script.SupportsGuestInstall() {
+		if hostDefaults {
+			return "mydefaults"
+		}
+		return "generated"
+	}
+	return "default"
 }
 
 // ScriptURLExists checks whether the raw install script exists.
@@ -950,7 +976,7 @@ func InstallScriptWithOptions(ctx context.Context, opts InstallOptions) (int, er
 
 	preset := opts.Preset
 	if opts.NonInteractive && strings.TrimSpace(preset) == "" {
-		preset = "default"
+		preset = UnattendedPreset(opts.Script, false)
 	}
 
 	remoteCmd, err := BuildRemoteInstallCommandWithMode(opts.User, opts.Script, opts.Env, preset, opts.NonInteractive)

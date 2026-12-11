@@ -1,0 +1,9 @@
+version: 1
+name: catalog-check
+node: pve2
+rootfs_storage: local-lvm
+services:
+  alpine:
+    vmid: 2126
+    # Use the exact archive filename from the target node's catalog.
+    template: local:vztmpl/alpine-3.23-default_20261105_amd64.tar.xz

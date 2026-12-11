@@ -244,7 +244,7 @@ func (c *Client) Version(ctx context.Context) (float64, error) {
 func (c *Client) GetVmList(ctx context.Context) ([]map[string]interface{}, error) {
 	var result map[string]interface{}
 
-	err := c.httpClient.Get(ctx, "/cluster/resources", &result)
+	err := c.httpClient.Get(ctx, "/cluster/resources?type=vm", &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get VM list: %w", err)
 	}

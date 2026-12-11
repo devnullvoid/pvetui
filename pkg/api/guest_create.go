@@ -35,6 +35,9 @@ type LXCCreateOptions struct {
 	Unprivileged  bool
 	Nesting       bool
 	Start         bool
+	Mounts        []LXCMount
+	Tags          []string
+	Network       LXCNetworkOptions
 }
 
 // GetNextID returns the next free VMID, optionally validating a requested one.
@@ -162,10 +165,10 @@ func (c *Client) CreateLXC(nodeName string, options LXCCreateOptions) (string, e
 	if options.SwapMB < 0 {
 		options.SwapMB = 0
 	}
-	if strings.TrimSpace(options.Bridge) == "" {
-		options.Bridge = "vmbr0"
+	net0, err := options.Network.Net0(options.Bridge)
+	if err != nil {
+		return "", err
 	}
-
 	unprivileged := 0
 	if options.Unprivileged {
 		unprivileged = 1
@@ -179,8 +182,14 @@ func (c *Client) CreateLXC(nodeName string, options LXCCreateOptions) (string, e
 		"cores":        options.Cores,
 		"ostemplate":   strings.TrimSpace(options.OSTemplate),
 		"rootfs":       fmt.Sprintf("%s:%d", strings.TrimSpace(options.RootFSStorage), options.RootFSSizeGB),
-		"net0":         fmt.Sprintf("name=eth0,bridge=%s,ip=dhcp", strings.TrimSpace(options.Bridge)),
+		"net0":         net0,
 		"unprivileged": unprivileged,
+	}
+	if err := addLXCMounts(data, options.Mounts); err != nil {
+		return "", err
+	}
+	if len(options.Tags) > 0 {
+		data["tags"] = strings.Join(options.Tags, ";")
 	}
 	if options.Nesting {
 		data["features"] = "nesting=1"
