@@ -101,6 +101,15 @@ with `pvetui --startup-page guests` to override its configured initial view.
 | `pvetui community-scripts install <slug-or-name> --guest <vmid>` | Install a tools/addon script inside an existing LXC |
 | `pvetui community-scripts deploy <slug-or-name> --node <node>` | Alias for `install`, useful for agent deployment wording |
 
+For node-side LXC creation, `community-scripts plan` and `deploy` resolve
+`profiles.<name>.community_script_defaults` (`vlan`, `ssh`, `ssh_public_key_file`,
+`template_storage`, `container_storage`, `bridge`, `ipv4`, `ipv6`, `dns_servers`,
+`search_domain`). Explicit `--set` values win. Review
+the plan first and provide both storage pools for `--yes`. Use
+`--ignore-profile-defaults` to bypass the profile, or `--host-defaults` with
+`--yes` to use the host's defaults instead. Stack manifests do not inherit
+these settings.
+
 ## Global Flags
 
 Stack services accept either an OCI `image` or a Proxmox `template` volume ID (`storage:vztmpl/archive.tar.zst`). If the template is missing, `stacks plan` checks the catalog and `stacks up --yes` downloads the exact match. Only OCI services accept `environment` and `entrypoint`.

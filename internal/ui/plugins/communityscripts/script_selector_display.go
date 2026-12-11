@@ -6,6 +6,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 
+	core "github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 	"github.com/devnullvoid/pvetui/internal/ui/theme"
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
@@ -27,7 +28,7 @@ func (s *ScriptSelector) showScriptInfo(script Script) {
 	installButton := tview.NewButton("Install").
 		SetSelectedFunc(func() {
 			s.app.Pages().RemovePage("scriptInfo")
-			s.installScript(script)
+			s.installScript(script, nil)
 		})
 
 	cancelButton := tview.NewButton("Cancel").
@@ -45,10 +46,31 @@ func (s *ScriptSelector) showScriptInfo(script Script) {
 	buttonContainer := tview.NewFlex().
 		SetDirection(tview.FlexColumn).
 		AddItem(leftSpacer, 0, 1, false).
-		AddItem(installButton, 12, 0, true).
-		AddItem(middleSpacer, 2, 0, false).
+		AddItem(installButton, 12, 0, true)
+
+	focusOrder := []tview.Primitive{textView, installButton}
+	if cfg := s.app.Config(); cfg != nil && s.vm == nil && core.UnattendedPreset(script, false) == "generated" {
+		env, configured, err := core.ProfileInstallEnv(cfg.ResolveCommunityScriptDefaults(s.node.SourceProfile), nil)
+		if err != nil {
+			fmt.Fprintf(textView, "\n\nProfile defaults unavailable: %s", tview.Escape(err.Error()))
+		} else if configured {
+			fmt.Fprint(textView, "\n\nProfile defaults:")
+			for _, setting := range core.RedactEnvOverrides(env) {
+				fmt.Fprintf(textView, "\n  %s=%s", setting.Name, tview.Escape(setting.Value))
+			}
+			fmt.Fprint(textView, "\nUnset storage may be selected during installation.")
+			defaultsButton := tview.NewButton("Install with profile defaults").SetSelectedFunc(func() {
+				s.app.Pages().RemovePage("scriptInfo")
+				s.installScript(script, env)
+			})
+			buttonContainer.AddItem(tview.NewBox(), 2, 0, false).AddItem(defaultsButton, 31, 0, false)
+			focusOrder = append(focusOrder, defaultsButton)
+		}
+	}
+	buttonContainer.AddItem(middleSpacer, 2, 0, false).
 		AddItem(cancelButton, 12, 0, false).
 		AddItem(rightSpacer, 0, 1, false)
+	focusOrder = append(focusOrder, cancelButton)
 
 	// Create vertical spacers for button padding
 	topSpacer := tview.NewBox().SetBackgroundColor(theme.Colors.Background)
@@ -77,12 +99,11 @@ func (s *ScriptSelector) showScriptInfo(script Script) {
 		} else if event.Key() == tcell.KeyTab {
 			// Tab between textview and buttons in the script info dialog
 			currentFocus := s.app.GetFocus()
-			if currentFocus == textView {
-				s.app.SetFocus(installButton)
-			} else if currentFocus == installButton {
-				s.app.SetFocus(cancelButton)
-			} else if currentFocus == cancelButton {
-				s.app.SetFocus(textView)
+			for i, item := range focusOrder {
+				if currentFocus == item {
+					s.app.SetFocus(focusOrder[(i+1)%len(focusOrder)])
+					break
+				}
 			}
 
 			return nil

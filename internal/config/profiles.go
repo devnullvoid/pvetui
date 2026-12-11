@@ -46,7 +46,30 @@ type ProfileConfig struct {
 	// Groups is a list of group identifiers.
 	// This allows a profile to belong to multiple groups.
 	// Profiles in the same group will be combined into a single "group cluster" view.
-	Groups []string `yaml:"groups,omitempty"`
+	Groups                  []string                `yaml:"groups,omitempty"`
+	CommunityScriptDefaults CommunityScriptDefaults `yaml:"community_script_defaults,omitempty"`
+}
+
+// CommunityScriptDefaults configures new LXC installs for one connection profile.
+type CommunityScriptDefaults struct {
+	VLAN             int    `yaml:"vlan,omitempty"`
+	Bridge           string `yaml:"bridge,omitempty"`
+	IPv4             string `yaml:"ipv4,omitempty"`
+	IPv6             string `yaml:"ipv6,omitempty"`
+	DNSServers       string `yaml:"dns_servers,omitempty"`
+	SearchDomain     string `yaml:"search_domain,omitempty"`
+	SSH              *bool  `yaml:"ssh,omitempty"`
+	SSHPublicKeyFile string `yaml:"ssh_public_key_file,omitempty"`
+	TemplateStorage  string `yaml:"template_storage,omitempty"`
+	ContainerStorage string `yaml:"container_storage,omitempty"`
+}
+
+// ResolveCommunityScriptDefaults selects the node's source profile, or the active profile for a single connection.
+func (c *Config) ResolveCommunityScriptDefaults(source string) CommunityScriptDefaults {
+	if source == "" {
+		source = c.ActiveProfile
+	}
+	return c.Profiles[source].CommunityScriptDefaults
 }
 
 // GroupMode constants define the operational mode for a group.

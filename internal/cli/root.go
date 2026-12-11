@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -19,17 +21,30 @@ var RootCmd = &cobra.Command{
 
 It provides an interactive interface for managing virtual machines, containers,
 nodes, and other Proxmox resources directly from the terminal.`,
-	Version:      version.GetVersionString(),
-	RunE:         runMainApplication,
-	SilenceUsage: true,
+	Version:       version.GetVersionString(),
+	RunE:          runMainApplication,
+	SilenceUsage:  true,
+	SilenceErrors: true,
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.
 func Execute() {
-	if err := RootCmd.Execute(); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+	if cmd, err := RootCmd.ExecuteC(); err != nil {
+		if cmd == nil {
+			cmd = RootCmd
+		}
+		writeCommandError(os.Stderr, getOutputFormat(cmd), err)
 		os.Exit(1)
 	}
+}
+
+func writeCommandError(w io.Writer, format string, err error) {
+	var outputErr cliOutputError
+	if format == outputJSON && errors.As(err, &outputErr) {
+		_ = writeJSON(w, map[string]string{"error": err.Error()}, "")
+		return
+	}
+	_, _ = fmt.Fprintf(w, "Error: %v\n", err)
 }
 
 // init initializes the root command and sets up flags

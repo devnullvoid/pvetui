@@ -647,6 +647,28 @@ pvetui community-scripts deploy grafana --node pve01 --yes \
 
 The upstream [configuration reference](https://community-scripts.org/docs/guides/configuration_reference) lists variable values, and the [defaults and install modes guide](https://community-scripts.org/docs/guides/defaults_system_guide) explains host versus per-app defaults.
 
+To reuse settings for new Community Scripts LXCs, enable the plugin, highlight a profile in **Connection Profiles**, and press **c** to edit its script defaults. Disabling the plugin hides the editor without removing saved settings. You can also set these fields in YAML:
+
+```yaml
+profiles:
+  default:
+    community_script_defaults:
+      vlan: 10
+      bridge: vmbr0
+      ipv4: dhcp
+      ipv6: auto
+      # dns_servers: "192.0.2.53,2001:db8::53"
+      # search_domain: example.test
+      ssh: true
+      ssh_public_key_file: ~/.ssh/id_ed25519.pub
+      # template_storage: local
+      # container_storage: local-lvm
+```
+
+The TUI shows the settings in script details and offers **Install with profile defaults**. This uses upstream Default Install with a terminal so you can choose storage when it is not preset. The ordinary **Install** button still opens the upstream menu. The public key file is for guest root login, not for connecting to the Proxmox node.
+
+CLI `plan` and `install` use the selected node's profile defaults for new LXC installs; explicit `--set` values win. Without `--yes`, configured defaults select upstream Default Install and allow storage prompts. With `--yes`, specify both pools in the profile or via `--set` to avoid prompts. Use `--ignore-profile-defaults` for the old behavior, or `--host-defaults` with `--yes` to use the node's defaults instead. Stacks, VM scripts, and tools for hosts or existing guests are unchanged.
+
 If `ssh_user` is not `root`, Community Scripts installs need privilege escalation because upstream installers create guests and modify node files. pvetui runs the installer through `sudo su - root -c ...` (`sudo -n` when `--yes` is used). To allow unattended installs without a sudo password prompt, add a sudoers drop-in on each Proxmox node, adjusting `youruser` and the `su` path reported by `command -v su`:
 
 ```sudoers

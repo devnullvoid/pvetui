@@ -75,7 +75,7 @@ func TestPrintJSON(t *testing.T) {
 	}
 
 	got := captureStdout(t, func() {
-		if err := printJSON(payload{Name: "test", Value: 42}); err != nil {
+		if err := printJSON(payload{Name: "<test>&", Value: 42}); err != nil {
 			t.Fatalf("printJSON returned error: %v", err)
 		}
 	})
@@ -85,25 +85,29 @@ func TestPrintJSON(t *testing.T) {
 		t.Fatalf("output is not valid JSON: %v\noutput: %s", err, got)
 	}
 
-	if decoded.Name != "test" || decoded.Value != 42 {
+	if decoded.Name != "<test>&" || decoded.Value != 42 || !strings.Contains(got, "<test>&") {
 		t.Errorf("unexpected decoded value: %+v", decoded)
 	}
 }
 
 func TestPrintError(t *testing.T) {
-	sentinel := errors.New("something went wrong")
-
-	got := captureStderr(t, func() {
-		_ = printError(sentinel)
-	})
-
-	var obj map[string]string
-	if err := json.Unmarshal([]byte(strings.TrimSpace(got)), &obj); err != nil {
-		t.Fatalf("stderr is not valid JSON: %v\noutput: %s", err, got)
+	sentinel := errors.New("pass --node <node>")
+	err := printError(sentinel)
+	if !errors.Is(err, sentinel) {
+		t.Fatal("marked error did not preserve its cause")
 	}
 
-	if obj["error"] != sentinel.Error() {
-		t.Errorf("expected error %q, got %q", sentinel.Error(), obj["error"])
+	got := captureStderr(t, func() {
+		writeCommandError(os.Stderr, outputJSON, err)
+	})
+	if got != "{\"error\":\"pass --node <node>\"}\n" {
+		t.Errorf("unexpected JSON stderr: %q", got)
+	}
+	got = captureStderr(t, func() {
+		writeCommandError(os.Stderr, outputTable, err)
+	})
+	if got != "Error: pass --node <node>\n" {
+		t.Errorf("unexpected table stderr: %q", got)
 	}
 }
 

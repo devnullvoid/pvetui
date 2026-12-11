@@ -327,6 +327,12 @@ func (a *App) showConnectionProfilesDialog() {
 
 			switch event.Rune() {
 
+			case 'c', 'C':
+				if selectionType == selectionTypeProfile && a.communityScriptDefaultsEnabled() {
+					a.showCommunityScriptDefaultsDialog(selectionValue)
+					return nil
+				}
+
 			case 'e', 'E':
 
 				// Edit - works for profiles AND groups
@@ -439,7 +445,11 @@ func (a *App) showConnectionProfilesDialog() {
 
 	helpText := tview.NewTextView()
 
-	helpText.SetText("e:edit  d:delete  s:toggle default")
+	help := "e:edit  d:delete  s:toggle default"
+	if a.communityScriptDefaultsEnabled() {
+		help += "  c:script defaults"
+	}
+	helpText.SetText(help)
 
 	helpText.SetTextAlign(tview.AlignCenter)
 

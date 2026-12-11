@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **CLI output**: Report command errors once and preserve literal angle brackets and ampersands in JSON output.
+
+- **Community Scripts profile defaults**: Edit per-profile network, guest SSH, and storage settings from Connection Profiles when the plugin is enabled, then reuse them for new LXC installs in the CLI and TUI. Interactive installs using profile defaults can still prompt for storage.
+
 - **Community Script stack services**: Use an unattended, unprivileged LXC installer such as Alpine or Docker when the Community Scripts plugin is enabled. Set supported installer options with `script_vars` and opt into existing node defaults with `script_host_defaults`. The guest joins the stack only after the installer succeeds and pvetui verifies its identity.
 - **Unattended Community Scripts CLI**: LXC installs use upstream generated mode with `--yes`; add `--host-defaults` to read an existing node defaults file. Interactive installs remain available without `--yes`.
 
