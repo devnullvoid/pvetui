@@ -678,6 +678,10 @@ youruser ALL=(root) NOPASSWD: PVETUI_COMMUNITY_SCRIPTS
 
 This grants the configured SSH user broad root command execution through `su - root -c`, which is effectively what Community Scripts installation requires. Use a dedicated automation account and SSH key, or connect as `root` if you do not want to manage sudoers rules.
 
+### Node Overview
+
+`pvetui --profile default nodes overview --output table` compares node CPU utilization, estimated free RAM (reported total minus used), and running/total VM and LXC counts. Use `--sort ram` (default), `--sort cpu`, or `--sort guests`. Offline nodes sort last, templates are excluded, and unavailable values appear as `-` in tables or `null` in JSON. Counts reflect the inventory visible to the API credentials. Check storage and network compatibility separately before deploying.
+
 ### Tasks
 
 ```bash

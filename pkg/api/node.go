@@ -19,6 +19,49 @@ type CPUInfo struct {
 	Sockets int    `json:"sockets"`
 }
 
+// NodeVitals is a lightweight cluster resource snapshot. Missing metrics are nil.
+type NodeVitals struct {
+	Name            string
+	Online          bool
+	CPUUsage        *float64
+	MemoryFreeBytes *int64
+}
+
+// ListClusterNodeVitals reads node metrics without probing individual guests or nodes.
+func (c *Client) ListClusterNodeVitals(ctx context.Context) ([]NodeVitals, error) {
+	ctx, cancel := context.WithTimeout(ctx, DefaultAPITimeout)
+	defer cancel()
+	var response map[string]interface{}
+	if err := c.httpClient.Get(ctx, "/cluster/resources?type=node", &response); err != nil {
+		return nil, err
+	}
+	rows, ok := response["data"].([]interface{})
+	if !ok {
+		return nil, fmt.Errorf("invalid cluster node resources response")
+	}
+	nodes := make([]NodeVitals, 0, len(rows))
+	for _, item := range rows {
+		row, ok := item.(map[string]interface{})
+		if !ok || getString(row, "type") != "node" || getString(row, "node") == "" {
+			continue
+		}
+		node := NodeVitals{Name: getString(row, "node"), Online: getString(row, "status") == "online"}
+		if node.Online {
+			if cpu, ok := row["cpu"].(float64); ok && cpu >= 0 && isFiniteFloat(cpu) {
+				node.CPUUsage = &cpu
+			}
+			used, usedOK := row["mem"].(float64)
+			total, totalOK := row["maxmem"].(float64)
+			if usedOK && totalOK && used >= 0 && total > 0 && isFiniteFloat(used) && isFiniteFloat(total) && total < 1<<63 {
+				free := int64(max(0, total-used))
+				node.MemoryFreeBytes = &free
+			}
+		}
+		nodes = append(nodes, node)
+	}
+	return nodes, nil
+}
+
 // Node represents a Proxmox cluster node.
 type Node struct {
 	ID            string       `json:"id"`

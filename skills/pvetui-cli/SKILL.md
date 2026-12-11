@@ -56,6 +56,7 @@ with `pvetui --startup-page guests` to override its configured initial view.
 | Command | Purpose |
 |---------|---------|
 | `pvetui nodes list` | List all cluster nodes |
+| `pvetui nodes overview [--sort ram\|cpu\|guests]` | Compare CPU, free RAM, and running/total VM and LXC counts; offline nodes sort last |
 | `pvetui nodes show <node>` | Show details for one node |
 | `pvetui nodes shell <node>` | Open an interactive SSH shell on a node |
 | `pvetui guests list` | List all VMs and containers |

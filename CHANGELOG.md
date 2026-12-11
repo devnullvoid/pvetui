@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Node overview**: Compare CPU utilization, free RAM, and VM/LXC counts with `pvetui nodes overview`, sortable by RAM, CPU, or guest count.
+
 - **CLI output**: Report command errors once and preserve literal angle brackets and ampersands in JSON output.
 
 - **Community Scripts profile defaults**: Edit per-profile network, guest SSH, and storage settings from Connection Profiles when the plugin is enabled, then reuse them for new LXC installs in the CLI and TUI. Interactive installs using profile defaults can still prompt for storage.
