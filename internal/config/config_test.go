@@ -719,7 +719,7 @@ func TestConfig_MergeWithEncryptedFile(t *testing.T) {
 
 	tempDir := t.TempDir()
 
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: Exercise compatibility with a legacy SOPS key.
 	require.NoError(t, err)
 
 	keyPath := filepath.Join(tempDir, "key.txt")

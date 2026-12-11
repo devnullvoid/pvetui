@@ -70,7 +70,7 @@ func getOrCreateAgeIdentity() (age.Identity, age.Recipient, error) {
 		// Try to load recipient from file, or derive from identity
 		var recipient age.Recipient
 		if recipientData, err := os.ReadFile(recipientPath); err == nil {
-			recipients, err := age.ParseRecipients(strings.NewReader(string(recipientData)))
+			recipients, err := age.ParseRecipients(strings.NewReader(string(recipientData))) //nolint:staticcheck // SA1019: Existing configs may use X25519 recipients.
 			if err == nil && len(recipients) > 0 {
 				recipient = recipients[0]
 			}
@@ -88,7 +88,7 @@ func getOrCreateAgeIdentity() (age.Identity, age.Recipient, error) {
 	}
 
 	// Create new identity
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: Keep new configs readable by older pvetui releases.
 	if err != nil {
 		return nil, nil, fmt.Errorf("generate identity: %w", err)
 	}
