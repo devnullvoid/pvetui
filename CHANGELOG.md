@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.6] - 2026-12-13
+
 - **Node overview**: Compare CPU utilization, free RAM, and VM/LXC counts with `pvetui nodes overview`, sortable by RAM, CPU, or guest count.
 
 - **CLI output**: Report command errors once and preserve literal angle brackets and ampersands in JSON output.

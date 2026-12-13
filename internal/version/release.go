@@ -5,7 +5,7 @@ package version
 // They serve as a fallback for builds that lack ldflags injection and VCS info,
 // most notably `go install github.com/devnullvoid/pvetui/cmd/pvetui@latest`.
 const (
-	releaseVersion = "1.4.5"
-	releaseCommit  = "9e3de59"
-	releaseDate    = "2026-11-13T00:00:00Z"
+	releaseVersion = "1.4.6"
+	releaseCommit  = "65f9eb2"
+	releaseDate    = "2026-12-13T00:00:00Z"
 )
