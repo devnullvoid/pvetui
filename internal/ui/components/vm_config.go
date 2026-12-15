@@ -230,36 +230,15 @@ func NewVMConfigPage(app *App, vm *api.VM, config *api.VMConfig, saveFn func(*ap
 				} else {
 					app.header.ShowSuccess("Configuration updated successfully.")
 
-					// Update the VM name in the current VM object for title update
-					if vm.Type == api.VMTypeQemu && page.config.Name != "" {
-						vm.Name = page.config.Name
-					} else if vm.Type == api.VMTypeLXC && page.config.Hostname != "" {
-						vm.Name = page.config.Hostname
-					}
-
 					// Remove the config page first
 					app.removePageIfPresent("vmConfig")
 
 					// Show loading indicator while waiting for API changes to propagate
 					app.header.ShowLoading("Waiting for configuration changes to propagate...")
 
-					// Poll Proxmox API to verify the name change has propagated
-					// This is more professional than arbitrary delays
-					go func() {
-						// Store the expected new name
-						expectedName := ""
-						if vm.Type == api.VMTypeQemu && page.config.Name != "" {
-							expectedName = page.config.Name
-						} else if vm.Type == api.VMTypeLXC && page.config.Hostname != "" {
-							expectedName = page.config.Hostname
-						}
-
-						nameChanged := expectedName != "" && expectedName != vm.Name
-						tagsChanged := page.config.TagsExplicit && page.config.Tags != vm.Tags
-
-						// Use the dedicated polling function
-						app.pollForConfigChange(vm, expectedName, nameChanged, page.config.Tags, tagsChanged)
-					}()
+					expectedName, nameChanged := guestConfigRename(vm, page.config)
+					tagsChanged := page.config.TagsExplicit && page.config.Tags != vm.Tags
+					go app.pollForConfigChange(vm, expectedName, nameChanged, page.config.Tags, tagsChanged)
 				}
 			})
 		}()
@@ -1137,6 +1116,17 @@ func showResizeStorageModal(app *App, vm *api.VM) {
 	app.SetFocus(modal)
 }
 
+func guestConfigRename(vm *api.VM, cfg *api.VMConfig) (string, bool) {
+	var name string
+	switch vm.Type {
+	case api.VMTypeQemu:
+		name = cfg.Name
+	case api.VMTypeLXC:
+		name = cfg.Hostname
+	}
+	return name, name != "" && name != vm.Name
+}
+
 // pollForConfigChange polls the Proxmox API to verify that a configuration change has propagated
 // to both the config endpoint and the cluster resources endpoint before refreshing the UI.
 // This prevents race conditions where config is updated but cluster resources still show old names.
@@ -1185,9 +1175,7 @@ func (app *App) pollForConfigChange(vm *api.VM, expectedName string, nameChanged
 							if vmID, exists := vmData["vmid"].(float64); exists && int(vmID) == vm.ID {
 								if name, exists := vmData["name"].(string); exists && name == expectedName {
 									// Both config and cluster resources show the new name, we can proceed
-									app.QueueUpdateDraw(func() {
-										app.manualRefresh()
-									})
+									app.manualRefresh()
 									return
 								}
 								break
@@ -1197,9 +1185,7 @@ func (app *App) pollForConfigChange(vm *api.VM, expectedName string, nameChanged
 				}
 			}
 		} else if configUpdated {
-			app.QueueUpdateDraw(func() {
-				app.manualRefresh()
-			})
+			app.manualRefresh()
 			return
 		}
 	}
@@ -1207,6 +1193,6 @@ func (app *App) pollForConfigChange(vm *api.VM, expectedName string, nameChanged
 	// If we timeout, refresh anyway and show a warning
 	app.QueueUpdateDraw(func() {
 		app.header.ShowWarning("Configuration change propagation timeout, refreshing anyway...")
-		app.manualRefresh()
 	})
+	app.manualRefresh()
 }
