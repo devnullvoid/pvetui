@@ -310,6 +310,15 @@ secret environment variables from the active profile when possible, so saved
 community inventory files can be reused outside pvetui without writing Proxmox
 secrets into them.
 
+Generated YAML and INI inventories define each host's variables once and use
+aliases for group membership. Guest tags produce groups such as `tag_prod`; use
+`--limit tag_prod` in Ansible or enter `tag_prod` as the direct bootstrap limit.
+Tag names preserve case. Hyphens become underscores (`web-api` becomes
+`tag_web_api`). Tags starting with punctuation or containing characters other
+than ASCII letters, digits, and hyphens use a separate `tag__` prefix followed
+by the tag's hex bytes, so distinct tags never share a group.
+Literal IP address tags remain in `pvetui_tags` but don't create groups.
+
 **📖 For plugin development and advanced details, see [docs/PLUGINS.md](docs/PLUGINS.md)**
 
 ### Profile Management

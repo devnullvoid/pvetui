@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Ansible inventory**: Define host variables once in generated YAML and INI inventories. Use tag-based groups such as `tag_prod` to target guests.
+
 - **Guest settings**: Refresh guest data after saving changes such as a VM name or container hostname.
 
 ## [1.4.6] - 2026-12-13

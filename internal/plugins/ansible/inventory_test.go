@@ -1,13 +1,78 @@
 package ansible
 
 import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
+
+func TestInventoryDefinesHostVarsOnce(t *testing.T) {
+	guests := []*api.VM{
+		{ID: 100, Name: "web", IP: "192.0.2.20", Node: "pve-a", Type: api.VMTypeQemu, Status: api.VMStatusRunning, Tags: "prod; web-api;prod;192.0.2.20;2001:db8::20;"},
+		{ID: 101, Name: "db", IP: "192.0.2.21", Node: "pve-a", Type: api.VMTypeLXC, Tags: "web_api"},
+	}
+	const web = "guest_100_web"
+	const db = "guest_101_db"
+	defaults := InventoryDefaults{VMSSHUser: "ansible"}
+	ini := BuildInventoryWithFormat(nil, guests, defaults, InventoryFormatINI)
+	require.Equal(t, 1, strings.Count(ini.Text, "ansible_host=192.0.2.20"))
+	require.Contains(t, ini.Text, "[all]\n"+web+" ansible_host=")
+	require.Contains(t, ini.Text, "[tag_prod]\n"+web+"\n\n")
+	require.Contains(t, ini.Text, "[tag_web_api]\n"+web+"\n\n")
+	require.Contains(t, ini.Text, "[tag__7765625f617069]\n"+db+"\n\n")
+	require.Equal(t, "tag_proxmox_helper_scripts", tagGroupName("proxmox-helper-scripts"))
+	require.Contains(t, ini.Hosts[0].GroupNames, "tag_prod")
+	for _, ip := range []string{"192.0.2.20", "2001:db8::20"} {
+		require.NotContains(t, ini.Hosts[0].GroupNames, tagGroupName(ip))
+		require.Contains(t, ini.Hosts[0].Vars["pvetui_tags"], ip)
+	}
+
+	generated := BuildInventoryWithFormat(nil, guests, defaults, InventoryFormatYAML)
+	type hosts map[string]map[string]string
+	var doc struct {
+		All struct {
+			Hosts    hosts
+			Children map[string]struct{ Hosts hosts }
+		}
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(generated.Text), &doc))
+	require.Equal(t, "192.0.2.20", doc.All.Hosts[web]["ansible_host"])
+	for _, group := range []string{"qemu", "running", "tag_prod", "tag_web_api"} {
+		require.Equal(t, hosts{web: {}}, doc.All.Children[group].Hosts)
+	}
+	require.Equal(t, hosts{db: {}}, doc.All.Children["tag__7765625f617069"].Hosts)
+
+	t.Run("Ansible parser", func(t *testing.T) {
+		binary, err := exec.LookPath("ansible-inventory")
+		if err != nil {
+			t.Skip("ansible-inventory is not installed")
+		}
+		for name, text := range map[string]string{"inventory.ini": ini.Text, "inventory.yml": generated.Text} {
+			path := filepath.Join(t.TempDir(), name)
+			require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+			// #nosec G204 -- fixed arguments and a test-owned inventory file.
+			cmd := exec.CommandContext(t.Context(), binary, "-i", path, "--list", "--limit", "tag_prod")
+			out, err := cmd.Output()
+			require.NoError(t, err, "%s: %s", name, out)
+			var parsed struct {
+				Meta struct {
+					HostVars map[string]map[string]any `json:"hostvars"`
+				} `json:"_meta"`
+			}
+			require.NoError(t, json.Unmarshal(out, &parsed), "%s: %s", name, out)
+			require.Len(t, parsed.Meta.HostVars, 1, name)
+			require.Equal(t, "192.0.2.20", parsed.Meta.HostVars[web]["ansible_host"], name)
+		}
+	})
+}
 
 func TestBuildInventory_GeneratesNodeAndGuestGroups(t *testing.T) {
 	nodes := []*api.Node{

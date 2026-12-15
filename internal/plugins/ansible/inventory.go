@@ -2,6 +2,8 @@ package ansible
 
 import (
 	"fmt"
+	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 
@@ -175,6 +177,19 @@ func BuildInventoryWithFormat(nodes []*api.Node, guests []*api.VM, defaults Inve
 		mergeInventoryVars(vars, defaults.InventoryVars)
 
 		groupNames := []string{"proxmox_guests", "by_node_" + sanitizeIdentifier(guest.Node)}
+		for tag := range strings.SplitSeq(guest.Tags, ";") {
+			tag = strings.TrimSpace(tag)
+			if tag == "" {
+				continue
+			}
+			if _, err := netip.ParseAddr(tag); err == nil {
+				continue
+			}
+			group := tagGroupName(tag)
+			if !slices.Contains(groupNames, group) {
+				groupNames = append(groupNames, group)
+			}
+		}
 		switch guest.Type {
 		case api.VMTypeQemu:
 			groupNames = append(groupNames, "qemu")
@@ -366,6 +381,19 @@ func renderINIInventory(groups map[string][]InventoryHost, allHosts []InventoryH
 	}
 	builder.WriteString("\n")
 
+	if len(allHosts) != 0 {
+		builder.WriteString("[all]\n")
+		for _, host := range allHosts {
+			builder.WriteString(host.Alias)
+			if vars := renderHostVars(host.Vars, sharedVars); vars != "" {
+				builder.WriteString(" ")
+				builder.WriteString(vars)
+			}
+			builder.WriteString("\n")
+		}
+		builder.WriteString("\n")
+	}
+
 	for _, group := range orderedGroups {
 		builder.WriteString("[")
 		builder.WriteString(group)
@@ -378,8 +406,6 @@ func renderINIInventory(groups map[string][]InventoryHost, allHosts []InventoryH
 
 		for _, host := range groupHosts {
 			builder.WriteString(host.Alias)
-			builder.WriteString(" ")
-			builder.WriteString(renderHostVars(host.Vars, sharedVars))
 			builder.WriteString("\n")
 		}
 
@@ -394,8 +420,9 @@ func renderYAMLInventory(groups map[string][]InventoryHost, allHosts []Inventory
 		Hosts map[string]map[string]string `yaml:"hosts,omitempty"`
 	}
 	type yamlAll struct {
-		Vars     map[string]any       `yaml:"vars,omitempty"`
-		Children map[string]yamlGroup `yaml:"children,omitempty"`
+		Vars     map[string]any               `yaml:"vars,omitempty"`
+		Hosts    map[string]map[string]string `yaml:"hosts,omitempty"`
+		Children map[string]yamlGroup         `yaml:"children,omitempty"`
 	}
 	type yamlInventory struct {
 		All yamlAll `yaml:"all"`
@@ -421,8 +448,7 @@ func renderYAMLInventory(groups map[string][]InventoryHost, allHosts []Inventory
 
 		hosts := make(map[string]map[string]string, len(groupHosts))
 		for _, host := range groupHosts {
-			vars := filterHostVars(host.Vars, sharedVars)
-			hosts[host.Alias] = vars
+			hosts[host.Alias] = nil
 		}
 
 		children[group] = yamlGroup{Hosts: hosts}
@@ -434,10 +460,15 @@ func renderYAMLInventory(groups map[string][]InventoryHost, allHosts []Inventory
 	for _, key := range sortedMapKeys(sharedVars) {
 		allVars[key] = sharedVars[key]
 	}
+	hostVars := make(map[string]map[string]string, len(allHosts))
+	for _, host := range allHosts {
+		hostVars[host.Alias] = filterHostVars(host.Vars, sharedVars)
+	}
 
 	doc := yamlInventory{
 		All: yamlAll{
 			Vars:     allVars,
+			Hosts:    hostVars,
 			Children: children,
 		},
 	}
@@ -559,6 +590,19 @@ func chooseHostTarget(candidates ...string) string {
 	}
 
 	return ""
+}
+
+// Reserve tag__ for encoded names so a readable group can never collide with one.
+func tagGroupName(tag string) string {
+	for i := 0; i < len(tag); i++ {
+		ch := tag[i]
+		switch {
+		case ch >= 'a' && ch <= 'z', ch >= 'A' && ch <= 'Z', ch >= '0' && ch <= '9', ch == '-' && i > 0:
+		default:
+			return fmt.Sprintf("tag__%x", tag)
+		}
+	}
+	return "tag_" + strings.ReplaceAll(tag, "-", "_")
 }
 
 func sanitizeIdentifier(raw string) string {
