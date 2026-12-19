@@ -26,29 +26,24 @@ import (
 
 // GitHubRepo is the URL to the Proxmox Community Scripts repository.
 const (
-	GitHubRepo             = "https://github.com/community-scripts/ProxmoxVE"
-	GitHubAPIRepo          = "https://api.github.com/repos/community-scripts/ProxmoxVE"
-	RawGitHubRepo          = "https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main"
-	RawGitHubDevRepo       = "https://raw.githubusercontent.com/community-scripts/DevScripts/main"
-	MetadataPocketBaseBase = "https://db.community-scripts.org"
-	MetadataPocketBaseAPI  = MetadataPocketBaseBase + "/api/collections"
+	GitHubRepo       = "https://github.com/community-scripts/ProxmoxVE"
+	GitHubAPIRepo    = "https://api.github.com/repos/community-scripts/ProxmoxVE"
+	RawGitHubRepo    = "https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main"
+	RawGitHubDevRepo = "https://raw.githubusercontent.com/community-scripts/DevScripts/main"
 )
 
 // Cache TTLs.
 const (
-	ScriptMetadataTTL = 24 * time.Hour // Cache script metadata for 24 hours
-	ScriptListTTL     = 12 * time.Hour // Cache script list for 12 hours
+	ScriptListTTL = 12 * time.Hour // Cache script list for 12 hours
 )
 
 // Cache keys.
 const (
-	ScriptMetadataListCacheKey = "communityscripts_script_metadata_list_v3"
-	ScriptListCacheKey         = "communityscripts_script_list_v3"
-	ScriptCacheKeyPrefix       = "communityscripts_script_"
+	ScriptListCacheKey = "communityscripts_public_index_v1"
 )
 
 var allowedMetadataHosts = map[string]struct{}{
-	"db.community-scripts.org":  {},
+	"community-scripts.org":     {},
 	"api.github.com":            {},
 	"raw.githubusercontent.com": {},
 }
@@ -116,53 +111,6 @@ var allowedEnvOverrideNames = map[string]struct{}{
 	"var_tun": {}, "var_unprivileged": {}, "var_verbose": {}, "var_version": {}, "var_vlan": {},
 	"var_container_storage": {}, "var_ctid": {}, "var_ssh_authorized_keys": {},
 	"var_docker_socket": {}, "var_docker_compose": {}, "var_docker_lxcfs": {}, "var_external_installer": {},
-}
-
-// GitHubContent represents a file or directory in the GitHub API.
-type GitHubContent struct {
-	Name        string `json:"name"`
-	Path        string `json:"path"`
-	Type        string `json:"type"` // "file" or "dir"
-	DownloadURL string `json:"download_url"`
-}
-
-type pocketBaseRelation struct {
-	Type string `json:"type"`
-}
-
-type pocketBaseScriptRecord struct {
-	ID                string                 `json:"id"`
-	Name              string                 `json:"name"`
-	Slug              string                 `json:"slug"`
-	Description       string                 `json:"description"`
-	Categories        []string               `json:"categories"`
-	Type              string                 `json:"type"`
-	Updateable        bool                   `json:"updateable"`
-	Privileged        bool                   `json:"privileged"`
-	Port              int                    `json:"port"`
-	Documentation     string                 `json:"documentation"`
-	Website           string                 `json:"website"`
-	ConfigPath        string                 `json:"config_path"`
-	Logo              string                 `json:"logo"`
-	Created           string                 `json:"created"`
-	IsDev             bool                   `json:"is_dev"`
-	IsDisabled        bool                   `json:"is_disabled"`
-	IsDeleted         bool                   `json:"is_deleted"`
-	InstallMethodsRaw json.RawMessage        `json:"install_methods_json"`
-	NotesRaw          json.RawMessage        `json:"notes_json"`
-	Expand            pocketBaseScriptExpand `json:"expand"`
-}
-
-type pocketBaseScriptExpand struct {
-	Type pocketBaseRelation `json:"type"`
-}
-
-type pocketBaseResponse struct {
-	Page       int                      `json:"page"`
-	PerPage    int                      `json:"perPage"`
-	TotalPages int                      `json:"totalPages"`
-	TotalItems int                      `json:"totalItems"`
-	Items      []pocketBaseScriptRecord `json:"items"`
 }
 
 // Scripts logger instance.
@@ -325,35 +273,6 @@ func (s Script) SupportsNodeInstall() bool {
 	return s.ScriptPath != ""
 }
 
-func mapPocketBaseRecord(record pocketBaseScriptRecord) Script {
-	sourceType := record.Expand.Type.Type
-	if sourceType == "" {
-		sourceType = record.Type
-	}
-
-	return NormalizeScript(Script{
-		Name:          record.Name,
-		Slug:          record.Slug,
-		Description:   record.Description,
-		Categories:    record.Categories,
-		Type:          normalizeScriptType(sourceType),
-		SourceType:    sourceType,
-		Target:        inferInstallTarget(sourceType),
-		Updateable:    record.Updateable,
-		Privileged:    record.Privileged,
-		InterfacePort: record.Port,
-		Documentation: record.Documentation,
-		Website:       record.Website,
-		ConfigPath:    record.ConfigPath,
-		Logo:          record.Logo,
-		ScriptPath:    buildScriptPath(sourceType, record.Slug),
-		DateCreated:   record.Created,
-		IsDev:         record.IsDev,
-		IsDisabled:    record.IsDisabled,
-		IsDeleted:     record.IsDeleted,
-	})
-}
-
 func fetchMetadata(url string, target any) error {
 	url, err := validateMetadataURL(url)
 	if err != nil {
@@ -421,101 +340,6 @@ func GetScriptCategories() []ScriptCategory {
 	}
 }
 
-// GetScriptMetadataFiles fetches the list of script metadata JSON files from the repository.
-func GetScriptMetadataFiles() ([]GitHubContent, error) {
-	// Check cache first
-	c := getPluginCache()
-
-	var cachedFiles []GitHubContent
-
-	found, err := c.Get(ScriptMetadataListCacheKey, &cachedFiles)
-	if err != nil {
-		getScriptsLogger().Debug("Cache error for script list: %v", err)
-	} else if found && len(cachedFiles) > 0 {
-		getScriptsLogger().Debug("Using cached script list (%d items)", len(cachedFiles))
-
-		return cachedFiles, nil
-	}
-
-	const perPage = 200
-	page := 1
-	records := []GitHubContent{}
-
-	for {
-		endpoint := fmt.Sprintf("%s/script_scripts/records?perPage=%d&page=%d&sort=slug", MetadataPocketBaseAPI, perPage, page)
-
-		var response pocketBaseResponse
-		if err := fetchMetadata(endpoint, &response); err != nil {
-			return nil, fmt.Errorf("failed to fetch script metadata list: %w", err)
-		}
-
-		for _, item := range response.Items {
-			records = append(records, GitHubContent{
-				Name:        item.Slug,
-				Path:        "script_scripts/" + item.ID,
-				Type:        "record",
-				DownloadURL: MetadataPocketBaseAPI + "/script_scripts/records/" + item.ID + "?expand=type",
-			})
-		}
-
-		if page >= response.TotalPages || len(response.Items) == 0 {
-			break
-		}
-
-		page++
-	}
-
-	// Cache the results
-	if len(records) > 0 {
-		if err := c.Set(ScriptMetadataListCacheKey, records, ScriptListTTL); err != nil {
-			getScriptsLogger().Debug("Failed to cache script list: %v", err)
-		} else {
-			getScriptsLogger().Debug("Cached script list with %d items", len(records))
-		}
-	}
-
-	return records, nil
-}
-
-// GetScriptMetadata fetches and parses the metadata for a specific script.
-func GetScriptMetadata(metadataURL string) (*Script, error) {
-	// Generate a cache key based on the URL
-	cacheKey := ScriptCacheKeyPrefix + strings.ReplaceAll(metadataURL, "/", "_")
-
-	// Check cache first
-	c := getPluginCache()
-
-	var cachedScript Script
-
-	found, err := c.Get(cacheKey, &cachedScript)
-	if err != nil {
-		getScriptsLogger().Debug("Cache error for script %s: %v", metadataURL, err)
-	} else if found && cachedScript.Name != "" {
-		getScriptsLogger().Debug("Using cached script metadata for %s", cachedScript.Name)
-		cachedScript = NormalizeScript(cachedScript)
-
-		return &cachedScript, nil
-	}
-
-	var record pocketBaseScriptRecord
-	if err := fetchMetadata(metadataURL, &record); err != nil {
-		return nil, fmt.Errorf("failed to fetch script metadata: %w", err)
-	}
-
-	script := mapPocketBaseRecord(record)
-
-	// Cache the script metadata
-	if script.Name != "" && script.ScriptPath != "" {
-		if err := c.Set(cacheKey, script, ScriptMetadataTTL); err != nil {
-			getScriptsLogger().Debug("Failed to cache script metadata for %s: %v", script.Name, err)
-		} else {
-			getScriptsLogger().Debug("Cached script metadata for %s", script.Name)
-		}
-	}
-
-	return &script, nil
-}
-
 // FetchScripts fetches all available scripts from the repository.
 func FetchScripts() ([]Script, error) {
 	return fetchScripts(getPluginCache(), fetchMetadata)
@@ -540,12 +364,12 @@ func fetchScripts(c cache.Cache, fetch func(string, any) error) ([]Script, error
 		return fallback, nil
 	}
 
-	scripts, err := fetchPocketBaseScripts(fetch)
+	scripts, err := fetchPublicIndex(fetch)
 	if err != nil {
-		getScriptsLogger().Debug("PocketBase catalog unavailable: %v", err)
+		getScriptsLogger().Debug("Public script index unavailable: %v", err)
 		fallback, fallbackErr := fetchRepositoryCatalog(fetch)
 		if fallbackErr != nil {
-			return nil, fmt.Errorf("PocketBase catalog unavailable: %v; GitHub fallback failed: %w", err, fallbackErr)
+			return nil, fmt.Errorf("public script index unavailable: %v; GitHub fallback failed: %w", err, fallbackErr)
 		}
 		if err := c.Set(repositoryCatalogCacheKey, fallback, 15*time.Minute); err != nil {
 			getScriptsLogger().Debug("Failed to cache GitHub fallback: %v", err)
@@ -555,45 +379,6 @@ func fetchScripts(c cache.Cache, fetch func(string, any) error) ([]Script, error
 	if err := c.Set(ScriptListCacheKey, scripts, ScriptListTTL); err != nil {
 		getScriptsLogger().Debug("Failed to cache fetched scripts: %v", err)
 	}
-	return scripts, nil
-}
-
-func fetchPocketBaseScripts(fetch func(string, any) error) ([]Script, error) {
-	const perPage = 200
-	var (
-		page    = 1
-		scripts []Script
-	)
-
-	for {
-		endpoint := fmt.Sprintf("%s/script_scripts/records?perPage=%d&page=%d&sort=slug&expand=type", MetadataPocketBaseAPI, perPage, page)
-
-		var response pocketBaseResponse
-		if err := fetch(endpoint, &response); err != nil {
-			return nil, fmt.Errorf("failed to fetch script metadata from PocketBase: %w", err)
-		}
-
-		for _, item := range response.Items {
-			script := mapPocketBaseRecord(item)
-			if script.ScriptPath == "" {
-				getScriptsLogger().Debug("Skipping script %s with unsupported type %q", script.Name, item.Expand.Type.Type)
-				continue
-			}
-
-			scripts = append(scripts, script)
-		}
-
-		if page >= response.TotalPages || len(response.Items) == 0 {
-			break
-		}
-
-		page++
-	}
-
-	if len(scripts) == 0 {
-		return nil, fmt.Errorf("no valid scripts found in PocketBase metadata")
-	}
-
 	return scripts, nil
 }
 

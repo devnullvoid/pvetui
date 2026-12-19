@@ -9,8 +9,39 @@ import (
 )
 
 const repositoryCatalogCacheKey = "communityscripts_github_catalog_v1"
+const publicIndexURL = "https://community-scripts.org/api/scripts-index"
 
 var repositoryScriptPath = regexp.MustCompile(`^(ct|vm|tools/addon|tools/pve)/[a-zA-Z0-9][a-zA-Z0-9._-]*\.sh$`)
+
+func fetchPublicIndex(fetch func(string, any) error) ([]Script, error) {
+	var response struct {
+		Scripts []struct {
+			Slug   string `json:"slug"`
+			Name   string `json:"name"`
+			Type   string `json:"type"`
+			Status string `json:"status"`
+		} `json:"scripts"`
+	}
+	if err := fetch(publicIndexURL, &response); err != nil {
+		return nil, err
+	}
+	var scripts []Script
+	for _, item := range response.Scripts {
+		p := buildScriptPath(item.Type, item.Slug)
+		if item.Name == "" || (!repositoryScriptPath.MatchString(p) && !(item.Type == "turnkey" && item.Slug == "turnkey")) {
+			continue
+		}
+		scripts = append(scripts, NormalizeScript(Script{
+			Name: item.Name, Slug: item.Slug, SourceType: item.Type, ScriptPath: p,
+			IsDisabled: item.Status != "active" && item.Status != "deleted",
+			IsDeleted:  item.Status == "deleted",
+		}))
+	}
+	if len(scripts) == 0 {
+		return nil, fmt.Errorf("no usable scripts in the public index")
+	}
+	return scripts, nil
+}
 
 // ParseRepositoryScript accepts only explicit entrypoint paths in the upstream repositories.
 func ParseRepositoryScript(ref string) (Script, error) {

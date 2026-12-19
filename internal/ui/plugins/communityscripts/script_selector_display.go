@@ -2,6 +2,7 @@ package communityscripts
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -31,7 +32,7 @@ func (s *ScriptSelector) showScriptInfo(script Script) {
 	textView.SetTitle(fmt.Sprintf(" %s - Script Details ", script.Name))
 	textView.SetTitleColor(theme.Colors.Title)
 	textView.SetBorderColor(theme.Colors.Border)
-	textView.SetText(s.formatScriptInfo(script))
+	var defaults strings.Builder
 
 	// Create buttons
 	installButton := tview.NewButton("Install").
@@ -57,13 +58,13 @@ func (s *ScriptSelector) showScriptInfo(script Script) {
 	if cfg := s.app.Config(); cfg != nil && s.vm == nil && core.UnattendedPreset(script, false) == "generated" {
 		env, configured, err := core.ProfileInstallEnv(cfg.ResolveCommunityScriptDefaults(s.node.SourceProfile), nil)
 		if err != nil {
-			fmt.Fprintf(textView, "\n\nProfile defaults unavailable: %s", tview.Escape(err.Error()))
+			fmt.Fprintf(&defaults, "\n\nProfile defaults unavailable: %s", tview.Escape(err.Error()))
 		} else if configured {
-			fmt.Fprintf(textView, "\n\n[%s]Profile defaults:[-]", theme.ColorToTag(theme.Colors.Warning))
+			fmt.Fprintf(&defaults, "\n\n[%s]Profile defaults:[-]", theme.ColorToTag(theme.Colors.Warning))
 			for _, setting := range core.RedactEnvOverrides(env) {
-				fmt.Fprintf(textView, "\n  %s=%s", setting.Name, tview.Escape(setting.Value))
+				fmt.Fprintf(&defaults, "\n  %s=%s", setting.Name, tview.Escape(setting.Value))
 			}
-			fmt.Fprint(textView, "\nUnset storage may be selected during installation.")
+			fmt.Fprint(&defaults, "\nUnset storage may be selected during installation.")
 			defaultsButton := tview.NewButton("Install with profile defaults").SetSelectedFunc(func() {
 				s.app.Pages().RemovePage("scriptInfo")
 				s.installScript(script, env)
@@ -123,8 +124,17 @@ func (s *ScriptSelector) showScriptInfo(script Script) {
 	})
 
 	// Show the page
+	textView.SetText(s.formatScriptInfo(script) + defaults.String())
 	s.app.Pages().AddPage("scriptInfo", layout, true, true)
 	s.app.SetFocus(textView)
+	go func() {
+		details := core.EnrichScriptDetails(script)
+		s.app.QueueUpdateDraw(func() {
+			if _, page := s.app.Pages().GetFrontPage(); page == layout {
+				textView.SetText(s.formatScriptInfo(details) + defaults.String())
+			}
+		})
+	}()
 }
 
 func (s *ScriptSelector) showScriptPath() {

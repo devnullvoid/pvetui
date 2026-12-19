@@ -184,6 +184,10 @@ func runCommunityScriptsSearch(cmd *cobra.Command, args []string) error {
 	out := communityScriptsToOutput(matches)
 
 	if getOutputFormat(cmd) == outputTable {
+		if len(out) == 0 {
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "No results found for %q. Development scripts may not be indexed; try community-scripts show dev:<slug>.\n", args[0])
+			return err
+		}
 		rows := make([][]string, 0, len(out))
 		for _, script := range out {
 			state := "prod"
@@ -215,7 +219,18 @@ func runCommunityScriptsShow(cmd *cobra.Command, args []string) error {
 		return printError(err)
 	}
 
-	script, err := findCommunityScript(args[0])
+	ref := strings.TrimSpace(args[0])
+	var script core.Script
+	if strings.HasPrefix(strings.ToLower(ref), "dev:") && !strings.Contains(ref, "/") {
+		script, err = core.LookupScriptDetails(ref)
+	} else {
+		script, err = findCommunityScript(ref)
+		if err == nil {
+			script = core.EnrichScriptDetails(script)
+		} else if details, detailErr := core.LookupScriptDetails(ref); detailErr == nil {
+			script, err = details, nil
+		}
+	}
 	if err != nil {
 		return printError(err)
 	}

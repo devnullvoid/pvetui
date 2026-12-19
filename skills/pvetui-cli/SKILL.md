@@ -169,7 +169,9 @@ A non-`"OK"` `exit_status` causes a non-zero process exit.
 
 ## Community Scripts
 
-When the upstream catalog is unavailable, search/show may return GitHub file-index entries marked `discovery_only: true`. To plan or install without the catalog, pass an explicit repository path, e.g. `pvetui community-scripts install ct/ubuntu.sh --node pve01`. The `.sh` suffix is optional; `dev:` selects DevScripts. Use `--yes` only when the installer supports unattended mode. For stacks, use an LXC path such as `community_script: ct/alpine.sh`, or use `dev:ct/` to opt into a DevScripts installer. Path installs check file existence, not the catalog's disabled or deleted flags; do not pass `--skip-url-check`.
+`show` can look up an exact slug even when it is not in the index. Prefix it with `dev:` to require a DevScripts match, for example `pvetui community-scripts show dev:opentelemetry-collector`.
+
+pvetui uses the Community Scripts public index for name-based installs. When the index is unavailable, search/show may return GitHub file-index entries marked `discovery_only: true`. To plan or install without the catalog, pass an explicit repository path, e.g. `pvetui community-scripts install ct/ubuntu.sh --node pve01`. The `.sh` suffix is optional; `dev:` selects DevScripts. Use `--yes` only when the installer supports unattended mode. For stacks, use an LXC path such as `community_script: ct/alpine.sh`, or use `dev:ct/` to opt into a DevScripts installer. Path installs check file existence, not the catalog's disabled or deleted flags; do not pass `--skip-url-check`.
 
 The `community-scripts` command group is available only when the opt-in plugin is enabled:
 

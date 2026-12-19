@@ -15,7 +15,7 @@ import (
 )
 
 func prepareStackScript(session *cliSession, node *api.Node, ref string) (*core.InstallOptions, error) {
-	script, err := resolveCommunityScriptInstall(ref, !isCommunityScriptPath(ref))
+	script, err := resolveCommunityScriptInstall(ref, false)
 	if err != nil {
 		return nil, err
 	}

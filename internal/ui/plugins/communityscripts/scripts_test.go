@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/devnullvoid/pvetui/internal/cache"
 	"github.com/devnullvoid/pvetui/internal/ui/components"
 	"github.com/devnullvoid/pvetui/pkg/api"
 	"github.com/devnullvoid/pvetui/pkg/api/testutils"
@@ -26,28 +25,7 @@ func isTerminal(fd uintptr) bool {
 	return term.IsTerminal(int(fd))
 }
 
-// Test data for mock GitHub API responses.
-var mockMetadataFiles = []GitHubContent{
-	{
-		Name:        "nextcloud",
-		Path:        "script_scripts/nextcloud-record",
-		Type:        "record",
-		DownloadURL: "https://db.community-scripts.org/api/collections/script_scripts/records/nextcloud-record?expand=type",
-	},
-	{
-		Name:        "homeassistant",
-		Path:        "script_scripts/homeassistant-record",
-		Type:        "record",
-		DownloadURL: "https://db.community-scripts.org/api/collections/script_scripts/records/homeassistant-record?expand=type",
-	},
-	{
-		Name:        "metadata-preview",
-		Path:        "script_scripts/metadata-preview",
-		Type:        "record",
-		DownloadURL: "https://db.community-scripts.org/api/collections/script_scripts/records/metadata-preview?expand=type",
-	},
-}
-
+// Test data for script cache benchmarks.
 var mockScript = Script{
 	Name:          "Nextcloud",
 	Slug:          "nextcloud",
@@ -382,38 +360,6 @@ func BenchmarkScriptValidation(b *testing.B) {
 	})
 }
 
-func BenchmarkGetScriptMetadataFiles_WithMemoryCache(b *testing.B) {
-	// Create a new memory cache instance for this benchmark
-	memCache := cache.NewMemoryCache()
-
-	// Pre-populate cache with mock data
-	_ = memCache.Set(ScriptMetadataListCacheKey, mockMetadataFiles, ScriptListTTL)
-
-	b.ResetTimer()
-
-	for i := 0; i < b.N; i++ {
-		// Note: This benchmark only tests cache hits since we can't make real GitHub API calls
-		// For real network benchmarks, use integration tests
-		_, _ = GetScriptMetadataFiles()
-	}
-}
-
-func BenchmarkGetScriptMetadata_WithMemoryCache(b *testing.B) {
-	// Create a new memory cache instance for this benchmark
-	memCache := cache.NewMemoryCache()
-
-	// Pre-populate cache with mock data
-	cacheKey := ScriptCacheKeyPrefix + "test_url"
-	_ = memCache.Set(cacheKey, mockScript, ScriptMetadataTTL)
-
-	b.ResetTimer()
-
-	for i := 0; i < b.N; i++ {
-		// Note: This benchmark only tests cache hits since we can't make real GitHub API calls
-		_, _ = GetScriptMetadata("test_url")
-	}
-}
-
 // Test helper functions.
 func TestScriptsLogger(t *testing.T) {
 	logger1 := getScriptsLogger()
@@ -426,11 +372,8 @@ func TestScriptsLogger(t *testing.T) {
 
 // Test cache TTL constants.
 func TestCacheTTLConstants(t *testing.T) {
-	assert.Equal(t, 24*time.Hour, ScriptMetadataTTL)
 	assert.Equal(t, 12*time.Hour, ScriptListTTL)
-	assert.Equal(t, "communityscripts_script_metadata_list_v3", ScriptMetadataListCacheKey)
-	assert.Equal(t, "communityscripts_script_list_v3", ScriptListCacheKey)
-	assert.Equal(t, "communityscripts_script_", ScriptCacheKeyPrefix)
+	assert.Equal(t, "communityscripts_public_index_v1", ScriptListCacheKey)
 }
 
 // Test metadata source constants.
@@ -439,81 +382,6 @@ func TestMetadataConstants(t *testing.T) {
 	assert.Contains(t, GitHubAPIRepo, "api.github.com/repos/community-scripts/ProxmoxVE")
 	assert.Contains(t, RawGitHubRepo, "raw.githubusercontent.com/community-scripts/ProxmoxVE/main")
 	assert.Contains(t, RawGitHubDevRepo, "raw.githubusercontent.com/community-scripts/DevScripts/main")
-	assert.Equal(t, "https://db.community-scripts.org", MetadataPocketBaseBase)
-	assert.Equal(t, "https://db.community-scripts.org/api/collections", MetadataPocketBaseAPI)
-}
-
-// Test GitHubContent struct.
-func TestGitHubContent(t *testing.T) {
-	content := GitHubContent{
-		Name:        "test",
-		Path:        "script_scripts/test-record",
-		Type:        "record",
-		DownloadURL: "https://example.com/test.json",
-	}
-
-	assert.Equal(t, "test", content.Name)
-	assert.Equal(t, "script_scripts/test-record", content.Path)
-	assert.Equal(t, "record", content.Type)
-	assert.Equal(t, "https://example.com/test.json", content.DownloadURL)
-}
-
-func TestBuildScriptPath(t *testing.T) {
-	tests := []struct {
-		scriptType string
-		slug       string
-		expected   string
-	}{
-		{scriptType: "lxc", slug: "homeassistant", expected: "ct/homeassistant.sh"},
-		{scriptType: "vm", slug: "ubuntu2204-vm", expected: "vm/ubuntu2204-vm.sh"},
-		{scriptType: "addon", slug: "clean-lxcs", expected: "tools/addon/clean-lxcs.sh"},
-		{scriptType: "pve", slug: "post-pve-install", expected: "tools/pve/post-pve-install.sh"},
-		{scriptType: "turnkey", slug: "turnkey", expected: "turnkey/turnkey.sh"},
-		{scriptType: "unknown", slug: "mystery", expected: ""},
-	}
-
-	for _, tt := range tests {
-		assert.Equal(t, tt.expected, buildScriptPath(tt.scriptType, tt.slug))
-	}
-}
-
-func TestNormalizeScriptType(t *testing.T) {
-	assert.Equal(t, "ct", normalizeScriptType("lxc"))
-	assert.Equal(t, "vm", normalizeScriptType("vm"))
-	assert.Equal(t, "tools", normalizeScriptType("addon"))
-	assert.Equal(t, "tools", normalizeScriptType("pve"))
-	assert.Equal(t, "turnkey", normalizeScriptType("turnkey"))
-}
-
-func TestMapPocketBaseRecord(t *testing.T) {
-	record := pocketBaseScriptRecord{
-		Name:        "AFFiNE",
-		Slug:        "affine",
-		Description: "<p>Docs &amp; notes</p>",
-		Categories:  []string{"scriptcat00012"},
-		Updateable:  true,
-		Privileged:  false,
-		Port:        3010,
-		Website:     "https://affine.pro/",
-		ConfigPath:  "/opt/affine/.env",
-		Created:     "2026-03-02 14:43:54.170Z",
-		IsDev:       true,
-		IsDisabled:  false,
-		IsDeleted:   false,
-		Expand: pocketBaseScriptExpand{
-			Type: pocketBaseRelation{Type: "lxc"},
-		},
-	}
-
-	script := mapPocketBaseRecord(record)
-	assert.Equal(t, "ct", script.Type)
-	assert.Equal(t, "lxc", script.SourceType)
-	assert.Equal(t, "node-create", script.Target)
-	assert.Equal(t, "Docs & notes", script.Description)
-	assert.Equal(t, "ct/affine.sh", script.ScriptPath)
-	assert.True(t, script.IsDev)
-	assert.False(t, script.IsDisabled)
-	assert.False(t, script.IsDeleted)
 }
 
 // Test script filtering logic (without external dependencies).
@@ -611,16 +479,6 @@ func TestCacheIntegrationWithTestUtils(t *testing.T) {
 
 // Integration tests that require network access should be in separate file
 // or marked with build tags for optional execution.
-func TestGetScriptMetadataFiles_Integration(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Skipping integration test in short mode")
-	}
-
-	// This would test actual GitHub API calls
-	// For now, we skip to avoid network dependencies in unit tests
-	t.Skip("Integration test - requires network access to GitHub API")
-}
-
 func TestFetchScripts_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping integration test in short mode")

@@ -11,13 +11,14 @@ import (
 func TestFetchScriptsFallbackAndRecovery(t *testing.T) {
 	c := cache.NewMemoryCache()
 	t.Cleanup(func() { require.NoError(t, c.Close()) })
-	primary := `{"items":[]}`
+	primary := `{"scripts":[]}`
 	var calls int
 	fetch := func(endpoint string, dest any) error {
 		calls++
 		if endpoint == GitHubAPIRepo+"/git/trees/main?recursive=1" {
 			return json.Unmarshal([]byte(`{"tree":[{"type":"blob","mode":"100644","path":"ct/docker.sh"}]}`), dest)
 		}
+		require.Equal(t, publicIndexURL, endpoint)
 		return json.Unmarshal([]byte(primary), dest)
 	}
 
@@ -31,13 +32,31 @@ func TestFetchScriptsFallbackAndRecovery(t *testing.T) {
 
 	// Simulate fallback expiry; the primary catalog should become authoritative again.
 	require.NoError(t, c.Delete(repositoryCatalogCacheKey))
-	primary = `{"items":[{"name":"Docker","slug":"docker","type":"lxc","is_disabled":true}]}`
+	primary = `{"scripts":[{"name":"Docker","slug":"docker","type":"lxc","status":"disabled"}]}`
 	scripts, err := fetchScripts(c, fetch)
 	require.NoError(t, err)
 	require.Len(t, scripts, 1)
 	require.False(t, scripts[0].DiscoveryOnly)
 	require.True(t, scripts[0].IsDisabled)
 	require.Equal(t, 3, calls)
+}
+
+func TestPublicIndexMapping(t *testing.T) {
+	scripts, err := fetchPublicIndex(func(_ string, dest any) error {
+		return json.Unmarshal([]byte(`{"scripts":[
+			{"name":"Dockge","slug":"dockge","type":"addon","status":"active"},
+			{"name":"Old VM","slug":"old","type":"vm","status":"deleted"},
+			{"name":"Unknown","slug":"unknown","type":"lxc","status":"unknown"},
+			{"name":"Invalid","slug":"../invalid","type":"lxc","status":"active"}
+		]}`), dest)
+	})
+	require.NoError(t, err)
+	require.Len(t, scripts, 3)
+	require.Equal(t, "tools/addon/dockge.sh", scripts[0].ScriptPath)
+	require.True(t, scripts[0].SupportsGuestInstall())
+	require.False(t, scripts[0].IsDisabled)
+	require.True(t, scripts[1].IsDeleted)
+	require.True(t, scripts[2].IsDisabled)
 }
 
 func TestRepositoryCatalog(t *testing.T) {

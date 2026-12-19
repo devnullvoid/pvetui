@@ -241,7 +241,7 @@ Comprehensive code review resulted in these fixes (Oct 2025):
 - Recently added pluggable architecture for UI extensions
 - Plugins disabled by default, opt-in via `plugins.enabled` config
 - Community Scripts extracted to plugin
-- Community Scripts uses PocketBase metadata when available and the public ProxmoxVE GitHub tree for fallback discovery. Explicit paths bypass catalog lookup; in the TUI, selecting a fallback entry also uses its exact path. Require a URL existence check before execution. URL existence is not an upstream status check. Keep DevScripts opt-in via `dev:` and stacks limited to LXC installers.
+- Community Scripts uses the upstream public script index and the public ProxmoxVE GitHub tree for fallback discovery. Do not query PocketBase. Explicit paths bypass catalog lookup; in the TUI, selecting a fallback entry also uses its exact path. Require a URL existence check before execution. URL existence is not an upstream status check. Keep DevScripts opt-in via `dev:` and stacks limited to LXC installers.
 - Ansible Toolkit plugin (`ansible`) provides inventory generation + playbook execution flows from node/guest context menus
 - Namespaced cache support for plugin isolation
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 
 	core "github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 	"github.com/devnullvoid/pvetui/internal/ui/theme"
@@ -25,7 +26,7 @@ func (s *ScriptSelector) formatScriptInfo(script Script) string {
 	if strings.TrimSpace(description) == "" {
 		description = "No description available."
 	}
-	fmt.Fprintf(&sb, "[%s]Description:[-] %s\n\n", labelColor, description)
+	fmt.Fprintf(&sb, "[%s]Description:[-] %s\n\n", labelColor, tview.Escape(description))
 
 	if script.Type == scriptTypeCT {
 		fmt.Fprintf(&sb, "[%s]Type:[-] Container Template\n", labelColor)
@@ -61,8 +62,7 @@ func (s *ScriptSelector) formatScriptInfo(script Script) string {
 	}
 
 	if script.DiscoveryOnly {
-		fmt.Fprintf(&sb, "\n[%s]Catalog:[-] GitHub fallback. The script file is checked before installation, but upstream install status is unavailable.", labelColor)
-		return sb.String()
+		fmt.Fprintf(&sb, "[%s]Catalog:[-] GitHub fallback. The script file is checked before installation, but upstream install status is unavailable.\n", labelColor)
 	}
 
 	if script.Slug != "" {
@@ -76,15 +76,24 @@ func (s *ScriptSelector) formatScriptInfo(script Script) string {
 	}
 
 	if script.Website != "" {
-		fmt.Fprintf(&sb, "[%s]Website:[-] %s\n", labelColor, script.Website)
+		fmt.Fprintf(&sb, "[%s]Website:[-] %s\n", labelColor, tview.Escape(script.Website))
 	}
 
 	if script.Documentation != "" {
-		fmt.Fprintf(&sb, "[%s]Documentation:[-] %s\n", labelColor, script.Documentation)
+		fmt.Fprintf(&sb, "[%s]Documentation:[-] %s\n", labelColor, tview.Escape(script.Documentation))
+	}
+	if len(script.Categories) > 0 {
+		fmt.Fprintf(&sb, "[%s]Categories:[-] %s\n", labelColor, tview.Escape(strings.Join(script.Categories, ", ")))
+	}
+	if script.InterfacePort > 0 {
+		fmt.Fprintf(&sb, "[%s]Interface Port:[-] %d\n", labelColor, script.InterfacePort)
+	}
+	if script.ConfigPath != "" {
+		fmt.Fprintf(&sb, "[%s]Config Path:[-] %s\n", labelColor, tview.Escape(script.ConfigPath))
 	}
 
 	if script.DateCreated != "" {
-		fmt.Fprintf(&sb, "[%s]Date Created:[-] %s\n", labelColor, script.DateCreated)
+		fmt.Fprintf(&sb, "[%s]Date Created:[-] %s\n", labelColor, tview.Escape(script.DateCreated))
 	}
 
 	fmt.Fprintf(&sb, "\n[%s]Target Node:[-] %s\n", labelColor, s.node.Name)
