@@ -20,7 +20,7 @@
 
           src = self;
 
-          vendorHash = "sha256-60Ii6o7Wrsh8CaBkoePRwEf0SrWM98KwS5FBpUTqC+s=";
+          vendorHash = "sha256-1daXce9u51Twebe/O396GmrnmH6w1XoGxswq2B64Y64=";
 
           subPackages = [ "cmd/pvetui" ];
 
