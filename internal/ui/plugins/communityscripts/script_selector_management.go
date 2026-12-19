@@ -21,7 +21,11 @@ func (s *ScriptSelector) formatScriptInfo(script Script) string {
 
 	labelColor := theme.ColorToTag(theme.Colors.Warning)
 	fmt.Fprintf(&sb, "[%s]Name:[-] %s\n\n", labelColor, script.Name)
-	fmt.Fprintf(&sb, "[%s]Description:[-] %s\n\n", labelColor, script.Description)
+	description := script.Description
+	if strings.TrimSpace(description) == "" {
+		description = "No description available."
+	}
+	fmt.Fprintf(&sb, "[%s]Description:[-] %s\n\n", labelColor, description)
 
 	if script.Type == scriptTypeCT {
 		fmt.Fprintf(&sb, "[%s]Type:[-] Container Template\n", labelColor)
@@ -30,13 +34,24 @@ func (s *ScriptSelector) formatScriptInfo(script Script) string {
 	} else {
 		fmt.Fprintf(&sb, "[%s]Type:[-] %s\n", labelColor, script.Type)
 	}
-	if script.Target != "" {
-		fmt.Fprintf(&sb, "[%s]Target:[-] %s\n", labelColor, script.Target)
+	target := script.Target
+	switch target {
+	case "node-create":
+		target = "Proxmox node (creates a guest)"
+	case "node":
+		target = "Proxmox node"
+	case "node-or-guest":
+		target = "Proxmox node or existing LXC"
+	case "unknown":
+		target = "Unknown"
+	}
+	if target != "" {
+		fmt.Fprintf(&sb, "[%s]Target:[-] %s\n", labelColor, target)
 	}
 
 	if script.IsDev {
 		fmt.Fprintf(&sb, "[%s]Status:[-] In Development\n", labelColor)
-		fmt.Fprintf(&sb, "[%s]Source Repo:[-] community-scripts/ProxmoxVED\n", labelColor)
+		fmt.Fprintf(&sb, "[%s]Source Repo:[-] community-scripts/DevScripts\n", labelColor)
 	} else {
 		fmt.Fprintf(&sb, "[%s]Source Repo:[-] community-scripts/ProxmoxVE\n", labelColor)
 	}
@@ -46,7 +61,7 @@ func (s *ScriptSelector) formatScriptInfo(script Script) string {
 	}
 
 	if script.DiscoveryOnly {
-		fmt.Fprintf(&sb, "\n[%s]Catalog:[-] GitHub fallback (discovery only). Install metadata and status are unavailable.", labelColor)
+		fmt.Fprintf(&sb, "\n[%s]Catalog:[-] GitHub fallback. The script file is checked before installation, but upstream install status is unavailable.", labelColor)
 		return sb.String()
 	}
 
@@ -99,19 +114,22 @@ func (s *ScriptSelector) formatScriptInfo(script Script) string {
 
 // installScript installs the selected script.
 func (s *ScriptSelector) installScript(script Script, profileEnv []core.EnvOverride) {
-	if script.DiscoveryOnly || script.IsDeleted || script.IsDisabled {
+	if script.IsDeleted || script.IsDisabled {
 		s.app.ShowMessageSafe("This script is not currently installable.")
 		return
 	}
 
-	ok, err := scriptURLExists(script)
-	if err != nil {
-		s.app.ShowMessageSafe(fmt.Sprintf("Failed to verify script availability: %v", err))
-		return
+	if script.DiscoveryOnly {
+		resolved, err := core.ParseRepositoryScript(script.ScriptPath)
+		if err != nil {
+			s.app.ShowMessageSafe(err.Error())
+			return
+		}
+		script = resolved
 	}
 
-	if !ok {
-		s.app.ShowMessageSafe("This script is listed in metadata but is not published in the upstream repository yet.")
+	if err := core.VerifyScriptURL(script); err != nil {
+		s.app.ShowMessageSafe(err.Error())
 		return
 	}
 
@@ -193,7 +211,7 @@ func (s *ScriptSelector) onSearchChanged(text string) {
 		secondaryText := script.Description
 
 		if script.DiscoveryOnly {
-			secondaryText = "Discovery only: " + script.ScriptPath
+			secondaryText = script.ScriptPath
 		} else if script.IsDev {
 			secondaryText = "DEV: " + secondaryText
 		}

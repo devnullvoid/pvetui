@@ -12,6 +12,31 @@ const repositoryCatalogCacheKey = "communityscripts_github_catalog_v1"
 
 var repositoryScriptPath = regexp.MustCompile(`^(ct|vm|tools/addon|tools/pve)/[a-zA-Z0-9][a-zA-Z0-9._-]*\.sh$`)
 
+// ParseRepositoryScript accepts only explicit entrypoint paths in the upstream repositories.
+func ParseRepositoryScript(ref string) (Script, error) {
+	p, dev := strings.CutPrefix(strings.TrimSpace(ref), "dev:")
+	if !strings.HasSuffix(p, ".sh") {
+		p += ".sh"
+	}
+	if !repositoryScriptPath.MatchString(p) {
+		return Script{}, fmt.Errorf("invalid script path %q: use ct/, vm/, tools/addon/, or tools/pve/, with dev: for development scripts", ref)
+	}
+	slug := strings.TrimSuffix(path.Base(p), ".sh")
+	return NormalizeScript(Script{Name: slug, Slug: slug, ScriptPath: p, IsDev: dev}), nil
+}
+
+// VerifyScriptURL checks file availability, not upstream install status.
+func VerifyScriptURL(script Script) error {
+	ok, err := ScriptURLExists(script)
+	if err != nil {
+		return fmt.Errorf("failed to verify script URL: %w", err)
+	}
+	if !ok {
+		return fmt.Errorf("script URL not found: %s", RawScriptURL(script))
+	}
+	return nil
+}
+
 func fetchRepositoryCatalog(fetch func(string, any) error) ([]Script, error) {
 	var response struct {
 		Truncated bool `json:"truncated"`

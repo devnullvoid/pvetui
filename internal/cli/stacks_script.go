@@ -14,16 +14,16 @@ import (
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
 
-func prepareStackScript(session *cliSession, node *api.Node, slug string) (*core.InstallOptions, error) {
-	script, err := findCommunityScript(slug)
+func prepareStackScript(session *cliSession, node *api.Node, ref string) (*core.InstallOptions, error) {
+	script, err := resolveCommunityScriptInstall(ref, !isCommunityScriptPath(ref))
 	if err != nil {
 		return nil, err
 	}
-	if err := validateCommunityScriptInstall(script); err != nil {
-		return nil, err
+	if script.IsDev && !strings.HasPrefix(ref, "dev:") {
+		return nil, fmt.Errorf("development script %q requires an explicit dev:ct/ path", ref)
 	}
-	if script.Slug != slug || script.Type != "ct" || script.IsDev || script.Privileged || script.SupportsGuestInstall() {
-		return nil, fmt.Errorf("script %q is not a supported unprivileged LXC installer", slug)
+	if (!isCommunityScriptPath(ref) && script.Slug != ref) || script.Type != "ct" || script.Privileged || script.SupportsGuestInstall() {
+		return nil, fmt.Errorf("script %q is not a supported unprivileged LXC installer", ref)
 	}
 	user, jump := session.resolveNodeSSHCreds(node)
 	if user == "" {
@@ -39,7 +39,7 @@ func prepareStackScript(session *cliSession, node *api.Node, slug string) (*core
 
 func (b stackBackend) InstallStackScript(ctx context.Context, m stacks.Manifest, a stacks.Action, owner, sourceTag string) error {
 	install := b.scriptInstalls[a.Script]
-	if install == nil || install.Script.Slug != a.Script {
+	if install == nil {
 		return fmt.Errorf("community script was not preflighted")
 	}
 	if err := b.CheckID(a.VMID); err != nil {

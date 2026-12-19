@@ -438,7 +438,7 @@ func TestMetadataConstants(t *testing.T) {
 	assert.Contains(t, GitHubRepo, "github.com/community-scripts/ProxmoxVE")
 	assert.Contains(t, GitHubAPIRepo, "api.github.com/repos/community-scripts/ProxmoxVE")
 	assert.Contains(t, RawGitHubRepo, "raw.githubusercontent.com/community-scripts/ProxmoxVE/main")
-	assert.Contains(t, RawGitHubDevRepo, "raw.githubusercontent.com/community-scripts/ProxmoxVED/main")
+	assert.Contains(t, RawGitHubDevRepo, "raw.githubusercontent.com/community-scripts/DevScripts/main")
 	assert.Equal(t, "https://db.community-scripts.org", MetadataPocketBaseBase)
 	assert.Equal(t, "https://db.community-scripts.org/api/collections", MetadataPocketBaseAPI)
 }

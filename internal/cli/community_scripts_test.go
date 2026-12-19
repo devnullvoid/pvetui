@@ -11,40 +11,9 @@ import (
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
 
-func TestPrepareFallbackCommunityScriptInstall(t *testing.T) {
-	const ref = "ct/netalertx.sh"
-	script := core.Script{Slug: "netalertx", ScriptPath: ref, DiscoveryOnly: true}
-	for _, tc := range []struct {
-		name, arg, wantErr                  string
-		unattended, skipCheck, found, check bool
-	}{
-		{name: "explicit path", arg: ref, found: true, check: true},
-		{name: "slug", arg: "netalertx", wantErr: "exact path"},
-		{name: "case mismatch", arg: "CT/netalertx.sh", wantErr: "exact path"},
-		{name: "unattended", arg: ref, unattended: true, wantErr: "interactive install"},
-		{name: "skip verification", arg: ref, skipCheck: true, wantErr: "URL verification"},
-		{name: "missing file", arg: ref, check: true, wantErr: "script URL not found"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			checked := false
-			installer, err := prepareCommunityScriptInstall(script, tc.arg, tc.unattended, tc.skipCheck, func(candidate core.Script) (bool, error) {
-				checked = true
-				require.Equal(t, core.RawGitHubRepo+"/"+ref, core.RawScriptURL(candidate))
-				return tc.found, nil
-			})
-			require.Equal(t, tc.check, checked)
-			if tc.wantErr != "" {
-				require.ErrorContains(t, err, tc.wantErr)
-				return
-			}
-			require.NoError(t, err)
-			require.False(t, installer.DiscoveryOnly)
-			require.ErrorContains(t, validateCommunityScriptInstall(script), "discovery-only")
-			command, err := core.BuildRemoteInstallCommand("root", installer, nil, "")
-			require.NoError(t, err)
-			require.Contains(t, command, core.RawGitHubRepo+"/"+ref)
-		})
-	}
+func TestExplicitCommunityScriptCannotSkipVerification(t *testing.T) {
+	_, err := resolveCommunityScriptInstall("ct/netalertx", true)
+	require.ErrorContains(t, err, "require URL verification")
 }
 
 func TestCommunityScriptProfileSettings(t *testing.T) {
@@ -110,7 +79,7 @@ func TestCommunityScriptToOutput(t *testing.T) {
 
 	require.Equal(t, "AFFiNE", out.Name)
 	require.Equal(t, "affine", out.Slug)
-	require.Equal(t, "community-scripts/ProxmoxVED", out.SourceRepo)
+	require.Equal(t, "community-scripts/DevScripts", out.SourceRepo)
 	require.Equal(t, core.RawGitHubDevRepo+"/ct/affine.sh", out.ScriptURL)
 	require.Equal(t, []string{"productivity"}, out.Categories)
 	require.True(t, out.Updateable)

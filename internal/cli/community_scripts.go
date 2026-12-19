@@ -119,7 +119,7 @@ Use --yes with --set var_name=value overrides for unattended deployments.`,
 		Example: `  pvetui community-scripts install nextcloud --node pve01
   pvetui --profile prod community-scripts deploy grafana --node pve02 --yes --set var_hostname=grafana --set var_cpu=2 --set var_ram=2048
   pvetui community-scripts install dockge --guest 200
-  pvetui community-scripts install ct/netalertx.sh --node jupiter`,
+  pvetui community-scripts install ct/ubuntu.sh --node pve01`,
 		Args:              cobra.ExactArgs(1),
 		RunE:              runCommunityScriptsInstall,
 		ValidArgsFunction: completeCommunityScriptSlugs,
@@ -132,7 +132,7 @@ Use --yes with --set var_name=value overrides for unattended deployments.`,
 
 func newCommunityScriptsPlanCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "plan <slug-or-name> (--node <node>|--guest <vmid>)",
+		Use:   "plan <slug-or-name-or-path> (--node <node>|--guest <vmid>)",
 		Short: "Show the planned community script install command",
 		Long: `Show the resolved node, script metadata, environment overrides, and
 redacted remote command that would be used for a Community Scripts install.`,
@@ -267,19 +267,15 @@ func runCommunityScriptsInstall(cmd *cobra.Command, args []string) error {
 	}
 	nonInteractive := communityScriptNonInteractive(cmd)
 
-	script, err := findCommunityScript(args[0])
+	script, err := resolveCommunityScriptInstall(args[0], skipURLCheck)
 	if err != nil {
 		return printError(err)
 	}
 	if guestTarget != "" && !script.SupportsGuestInstall() {
 		return printError(fmt.Errorf("script %q is not a tools/addon script and cannot be installed into an existing LXC", script.Slug))
 	}
-	installer, err := prepareCommunityScriptInstall(script, args[0], nonInteractive, skipURLCheck, core.ScriptURLExists)
-	if err != nil {
-		return printError(err)
-	}
-	if script.DiscoveryOnly {
-		fmt.Fprintln(os.Stderr, "GitHub fallback: script URL exists, but upstream install status is unavailable.")
+	if isCommunityScriptPath(args[0]) {
+		fmt.Fprintln(os.Stderr, "Explicit script path: file exists, but upstream install status was not checked.")
 	}
 
 	ctx := context.Background()
@@ -332,7 +328,7 @@ func runCommunityScriptsInstall(cmd *cobra.Command, args []string) error {
 		Host:           host,
 		Keyfile:        sshKeyfile,
 		JumpHost:       jumpHost,
-		Script:         installer,
+		Script:         script,
 		Env:            env,
 		NonInteractive: nonInteractive,
 		Preset:         preset,
@@ -401,7 +397,7 @@ func buildCommunityScriptPlan(cmd *cobra.Command, nameOrSlug string) (*community
 		return nil, err
 	}
 
-	script, err := findCommunityScript(nameOrSlug)
+	script, err := resolveCommunityScriptInstall(nameOrSlug, !isCommunityScriptPath(nameOrSlug))
 	if err != nil {
 		return nil, err
 	}
@@ -711,28 +707,33 @@ func validateCommunityScriptInstall(script core.Script) error {
 	}
 }
 
-func prepareCommunityScriptInstall(script core.Script, ref string, nonInteractive, skipURLCheck bool, exists func(core.Script) (bool, error)) (core.Script, error) {
-	installer := script
-	if script.DiscoveryOnly {
-		if ref != script.ScriptPath || nonInteractive || skipURLCheck {
-			return core.Script{}, fmt.Errorf("GitHub fallback requires the exact path %q and an interactive install with URL verification", script.ScriptPath)
+func isCommunityScriptPath(ref string) bool {
+	return strings.Contains(ref, "/") || strings.HasPrefix(ref, "dev:")
+}
+
+func resolveCommunityScriptInstall(ref string, skipURLCheck bool) (core.Script, error) {
+	var script core.Script
+	var err error
+	if isCommunityScriptPath(ref) {
+		if skipURLCheck {
+			return core.Script{}, fmt.Errorf("explicit script paths require URL verification")
 		}
-		// Authorize only this explicit CLI invocation, not the cached catalog entry.
-		installer.DiscoveryOnly = false
+		script, err = core.ParseRepositoryScript(ref)
+	} else {
+		script, err = findCommunityScript(ref)
 	}
-	if err := validateCommunityScriptInstall(installer); err != nil {
+	if err != nil {
+		return core.Script{}, err
+	}
+	if err := validateCommunityScriptInstall(script); err != nil {
 		return core.Script{}, err
 	}
 	if !skipURLCheck {
-		ok, err := exists(script)
-		if err != nil {
-			return core.Script{}, fmt.Errorf("failed to verify script URL: %w", err)
-		}
-		if !ok {
-			return core.Script{}, fmt.Errorf("script URL not found: %s", core.RawScriptURL(script))
+		if err := core.VerifyScriptURL(script); err != nil {
+			return core.Script{}, err
 		}
 	}
-	return installer, nil
+	return script, nil
 }
 
 func communityScriptsToOutput(scripts []core.Script) []communityScriptOutput {
@@ -747,7 +748,7 @@ func communityScriptsToOutput(scripts []core.Script) []communityScriptOutput {
 func communityScriptToOutput(script core.Script) communityScriptOutput {
 	sourceRepo := "community-scripts/ProxmoxVE"
 	if script.IsDev {
-		sourceRepo = "community-scripts/ProxmoxVED"
+		sourceRepo = "community-scripts/DevScripts"
 	}
 
 	return communityScriptOutput{

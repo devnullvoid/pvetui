@@ -78,3 +78,22 @@ func TestRepositoryCatalogRejectsTruncation(t *testing.T) {
 	require.ErrorContains(t, err, "truncated")
 	require.Nil(t, scripts)
 }
+
+func TestParseRepositoryScript(t *testing.T) {
+	for _, tc := range []struct{ ref, url, kind string }{
+		{"ct/netalertx", RawGitHubRepo + "/ct/netalertx.sh", "ct"},
+		{"dev:tools/addon/example.sh", RawGitHubDevRepo + "/tools/addon/example.sh", "tools"},
+	} {
+		script, err := ParseRepositoryScript(tc.ref)
+		require.NoError(t, err)
+		require.Equal(t, tc.url, RawScriptURL(script))
+		require.Equal(t, tc.kind, script.Type)
+		command, err := BuildRemoteInstallCommandWithMode("root", script, nil, "", true)
+		require.NoError(t, err)
+		require.Contains(t, command, tc.url)
+	}
+	for _, ref := range []string{"", "netalertx", "../ct/netalertx.sh", "ct/../foo", "https://example.test/ct/foo.sh", "ct/foo?x=1", "install/foo.sh"} {
+		_, err := ParseRepositoryScript(ref)
+		require.Error(t, err, ref)
+	}
+}

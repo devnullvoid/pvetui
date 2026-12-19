@@ -29,6 +29,7 @@ func (s *ScriptSelector) createLayout() {
 			nil, // Remove selection function - we handle Enter manually
 		)
 	}
+	s.categoryList.AddItem("Install by path", "Use a relative upstream path, such as ct/ubuntu.sh", 0, nil)
 
 	// Add a test item if no categories were loaded
 	if len(s.categories) == 0 {

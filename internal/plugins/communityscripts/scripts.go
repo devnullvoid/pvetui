@@ -29,7 +29,7 @@ const (
 	GitHubRepo             = "https://github.com/community-scripts/ProxmoxVE"
 	GitHubAPIRepo          = "https://api.github.com/repos/community-scripts/ProxmoxVE"
 	RawGitHubRepo          = "https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main"
-	RawGitHubDevRepo       = "https://raw.githubusercontent.com/community-scripts/ProxmoxVED/main"
+	RawGitHubDevRepo       = "https://raw.githubusercontent.com/community-scripts/DevScripts/main"
 	MetadataPocketBaseBase = "https://db.community-scripts.org"
 	MetadataPocketBaseAPI  = MetadataPocketBaseBase + "/api/collections"
 )

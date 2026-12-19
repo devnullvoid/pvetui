@@ -68,6 +68,7 @@ func (p *Plugin) ModalPageNames() []string {
 	return []string{
 		"scriptInfo",
 		"scriptSelector",
+		"scriptPath",
 	}
 }
 

@@ -7,12 +7,21 @@ import (
 	"github.com/rivo/tview"
 
 	core "github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
+	"github.com/devnullvoid/pvetui/internal/ui/components"
 	"github.com/devnullvoid/pvetui/internal/ui/theme"
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
 
 // showScriptInfo displays the script information in a page (not modal).
 func (s *ScriptSelector) showScriptInfo(script Script) {
+	back := func() {
+		s.app.Pages().RemovePage("scriptInfo")
+		if page, _ := s.pages.GetFrontPage(); page == "categories" {
+			s.app.SetFocus(s.categoryList)
+		} else {
+			s.app.SetFocus(s.scriptList)
+		}
+	}
 	// Create a text view for the script information
 	textView := tview.NewTextView()
 	textView.SetDynamicColors(true)
@@ -31,11 +40,7 @@ func (s *ScriptSelector) showScriptInfo(script Script) {
 			s.installScript(script, nil)
 		})
 
-	cancelButton := tview.NewButton("Cancel").
-		SetSelectedFunc(func() {
-			s.app.Pages().RemovePage("scriptInfo")
-			s.app.SetFocus(s.scriptList)
-		})
+	cancelButton := tview.NewButton("Cancel").SetSelectedFunc(back)
 
 	// Create spacers with proper background for centering
 	leftSpacer := tview.NewBox().SetBackgroundColor(theme.Colors.Background)
@@ -45,21 +50,16 @@ func (s *ScriptSelector) showScriptInfo(script Script) {
 	// Create button container with centered buttons
 	buttonContainer := tview.NewFlex().
 		SetDirection(tview.FlexColumn).
-		AddItem(leftSpacer, 0, 1, false)
+		AddItem(leftSpacer, 0, 1, false).
+		AddItem(installButton, 12, 0, true)
 
-	focusOrder := []tview.Primitive{textView}
-	if !script.DiscoveryOnly {
-		buttonContainer.AddItem(installButton, 12, 0, true)
-		focusOrder = append(focusOrder, installButton)
-	} else {
-		cancelButton.SetLabel("Back")
-	}
-	if cfg := s.app.Config(); !script.DiscoveryOnly && cfg != nil && s.vm == nil && core.UnattendedPreset(script, false) == "generated" {
+	focusOrder := []tview.Primitive{textView, installButton}
+	if cfg := s.app.Config(); cfg != nil && s.vm == nil && core.UnattendedPreset(script, false) == "generated" {
 		env, configured, err := core.ProfileInstallEnv(cfg.ResolveCommunityScriptDefaults(s.node.SourceProfile), nil)
 		if err != nil {
 			fmt.Fprintf(textView, "\n\nProfile defaults unavailable: %s", tview.Escape(err.Error()))
 		} else if configured {
-			fmt.Fprint(textView, "\n\nProfile defaults:")
+			fmt.Fprintf(textView, "\n\n[%s]Profile defaults:[-]", theme.ColorToTag(theme.Colors.Warning))
 			for _, setting := range core.RedactEnvOverrides(env) {
 				fmt.Fprintf(textView, "\n  %s=%s", setting.Name, tview.Escape(setting.Value))
 			}
@@ -97,8 +97,7 @@ func (s *ScriptSelector) showScriptInfo(script Script) {
 	// Set up input capture for navigation
 	layout.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		if event.Key() == tcell.KeyEscape || event.Key() == tcell.KeyBackspace || event.Key() == tcell.KeyBackspace2 {
-			s.app.Pages().RemovePage("scriptInfo")
-			s.app.SetFocus(s.scriptList)
+			back()
 
 			return nil
 		} else if event.Key() == tcell.KeyTab {
@@ -126,6 +125,34 @@ func (s *ScriptSelector) showScriptInfo(script Script) {
 	// Show the page
 	s.app.Pages().AddPage("scriptInfo", layout, true, true)
 	s.app.SetFocus(textView)
+}
+
+func (s *ScriptSelector) showScriptPath() {
+	form := components.NewStandardForm()
+	form.AddInputField("Script path", "", 40, nil, nil)
+	closeForm := func() {
+		s.app.Pages().RemovePage("scriptPath")
+		s.app.SetFocus(s.categoryList)
+	}
+	form.AddButton("Continue", func() {
+		ref := form.GetFormItem(0).(*tview.InputField).GetText()
+		script, err := core.ParseRepositoryScript(ref)
+		if err == nil && s.vm != nil && !script.SupportsGuestInstall() {
+			err = fmt.Errorf("only tools/addon scripts can run inside an existing LXC")
+		}
+		if err != nil {
+			s.app.ShowMessageSafe(err.Error())
+			return
+		}
+		closeForm()
+		s.showScriptInfo(script)
+	})
+	form.AddButton("Cancel", closeForm).SetCancelFunc(closeForm)
+	form.SetBorder(true).SetTitle(" Community script path ")
+	row := tview.NewFlex().AddItem(nil, 0, 1, false).AddItem(form, 62, 0, true).AddItem(nil, 0, 1, false)
+	modal := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(nil, 0, 1, false).AddItem(row, 8, 0, true).AddItem(nil, 0, 1, false)
+	s.app.Pages().AddPage("scriptPath", modal, true, true)
+	s.app.SetFocus(form)
 }
 
 // Hide hides the script selector.
@@ -184,6 +211,8 @@ func (s *ScriptSelector) Show() {
 			if idx >= 0 && idx < len(s.categories) {
 				category := s.categories[idx]
 				s.fetchScriptsForCategory(category)
+			} else if idx == len(s.categories) {
+				s.showScriptPath()
 			}
 
 			return nil
@@ -208,6 +237,8 @@ func (s *ScriptSelector) Show() {
 				if idx >= 0 && idx < len(s.categories) {
 					category := s.categories[idx]
 					s.fetchScriptsForCategory(category)
+				} else if idx == len(s.categories) {
+					s.showScriptPath()
 				}
 
 				return nil

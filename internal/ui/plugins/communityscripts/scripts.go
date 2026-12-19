@@ -94,10 +94,6 @@ func buildInstallScriptCommand(scriptURL string) string {
 	return core.BuildInstallScriptCommand(scriptURL)
 }
 
-func scriptURLExists(script Script) (bool, error) {
-	return core.ScriptURLExists(script)
-}
-
 func getScriptsLogger() interfaces.Logger {
 	return logger.GetPackageLogger("scripts")
 }
