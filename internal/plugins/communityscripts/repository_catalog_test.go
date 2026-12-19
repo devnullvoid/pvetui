@@ -116,3 +116,13 @@ func TestParseRepositoryScript(t *testing.T) {
 		require.Error(t, err, ref)
 	}
 }
+
+func TestFindScriptWithOptionalExtension(t *testing.T) {
+	script, err := ParseRepositoryScript("ct/alpine")
+	require.NoError(t, err)
+	for _, ref := range []string{"ct/alpine.sh", "ct/alpine", "alpine"} {
+		got, err := FindScript([]Script{script}, ref)
+		require.NoError(t, err)
+		require.Equal(t, script, got)
+	}
+}

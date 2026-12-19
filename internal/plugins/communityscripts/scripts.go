@@ -408,9 +408,13 @@ func FindScript(scripts []Script, nameOrSlug string) (Script, error) {
 		return Script{}, fmt.Errorf("script name or slug is required")
 	}
 
+	pathRef, pathErr := ParseRepositoryScript(nameOrSlug)
 	var exact []Script
 	for _, script := range scripts {
-		if script.ScriptPath == nameOrSlug {
+		if pathErr == nil && script.ScriptPath == pathRef.ScriptPath && script.IsDev == pathRef.IsDev {
+			return script, nil
+		}
+		if pathErr != nil && script.ScriptPath == nameOrSlug {
 			return script, nil
 		}
 	}
