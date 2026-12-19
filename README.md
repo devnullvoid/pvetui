@@ -621,6 +621,8 @@ pvetui storage restore pve01 local local:backup/vzdump-qemu-100-2024.tar.zst 100
 
 The `community-scripts` plugin also exposes CLI commands when it is enabled in `plugins.enabled`.
 
+If the upstream catalog is unavailable, pvetui uses the public GitHub file index for CLI search/show and TUI browsing. No repository checkout or token is needed. Results have paths and inferred types, but no verified install status or descriptions. Use the exact repository path for an interactive CLI install, for example `pvetui community-scripts install ct/netalertx.sh --node jupiter`. pvetui checks that the upstream file exists before connecting; that does not verify its install status. Fallback installs do not support `--yes`, `--skip-url-check`, the TUI, or stacks.
+
 ```bash
 # Search available Proxmox Community Scripts
 pvetui community-scripts search nextcloud

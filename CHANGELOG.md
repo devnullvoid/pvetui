@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Community Scripts**: Use the public GitHub file index for CLI search/show and TUI browsing when upstream catalog metadata is unavailable. Interactive CLI installs can use an exact repository path with a mandatory URL check.
+
 - **Ansible inventory**: Define host variables once in generated YAML and INI inventories. Use tag-based groups such as `tag_prod` to target guests.
 
 - **Guest settings**: Refresh guest data after saving changes such as a VM name or container hostname.

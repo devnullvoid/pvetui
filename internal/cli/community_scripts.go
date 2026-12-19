@@ -36,6 +36,7 @@ type communityScriptOutput struct {
 	IsDev         bool     `json:"is_dev"`
 	IsDisabled    bool     `json:"is_disabled"`
 	IsDeleted     bool     `json:"is_deleted"`
+	DiscoveryOnly bool     `json:"discovery_only,omitempty"`
 	DateCreated   string   `json:"date_created,omitempty"`
 }
 
@@ -107,7 +108,7 @@ func newCommunityScriptsShowCmd() *cobra.Command {
 
 func newCommunityScriptsInstallCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "install <slug-or-name> (--node <node>|--guest <vmid>)",
+		Use:     "install <slug-or-name-or-path> (--node <node>|--guest <vmid>)",
 		Aliases: []string{"deploy"},
 		Short:   "Install a community script on a Proxmox node",
 		Long: `Install a Proxmox Community Script on the selected node.
@@ -117,7 +118,8 @@ result. Many upstream installers are interactive and may prompt in the terminal.
 Use --yes with --set var_name=value overrides for unattended deployments.`,
 		Example: `  pvetui community-scripts install nextcloud --node pve01
   pvetui --profile prod community-scripts deploy grafana --node pve02 --yes --set var_hostname=grafana --set var_cpu=2 --set var_ram=2048
-  pvetui community-scripts install dockge --guest 200`,
+  pvetui community-scripts install dockge --guest 200
+  pvetui community-scripts install ct/netalertx.sh --node jupiter`,
 		Args:              cobra.ExactArgs(1),
 		RunE:              runCommunityScriptsInstall,
 		ValidArgsFunction: completeCommunityScriptSlugs,
@@ -188,9 +190,13 @@ func runCommunityScriptsSearch(cmd *cobra.Command, args []string) error {
 			if script.IsDev {
 				state = "dev"
 			}
-			rows = append(rows, []string{script.Name, script.Slug, script.Type, script.Target, state, script.Description})
+			ref := script.Slug
+			if script.DiscoveryOnly {
+				state, ref = "GitHub (discovery only)", script.ScriptPath
+			}
+			rows = append(rows, []string{script.Name, ref, script.Type, script.Target, state, script.Description})
 		}
-		printTable([]string{"NAME", "SLUG", "TYPE", "TARGET", "SOURCE", "DESCRIPTION"}, rows)
+		printTable([]string{"NAME", "REFERENCE", "TYPE", "TARGET", "SOURCE", "DESCRIPTION"}, rows)
 		return nil
 	}
 
@@ -265,20 +271,15 @@ func runCommunityScriptsInstall(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return printError(err)
 	}
-	if err := validateCommunityScriptInstall(script); err != nil {
-		return printError(err)
-	}
 	if guestTarget != "" && !script.SupportsGuestInstall() {
 		return printError(fmt.Errorf("script %q is not a tools/addon script and cannot be installed into an existing LXC", script.Slug))
 	}
-	if !skipURLCheck {
-		ok, err := core.ScriptURLExists(script)
-		if err != nil {
-			return printError(fmt.Errorf("failed to verify script URL: %w", err))
-		}
-		if !ok {
-			return printError(fmt.Errorf("script URL not found: %s", core.RawScriptURL(script)))
-		}
+	installer, err := prepareCommunityScriptInstall(script, args[0], nonInteractive, skipURLCheck, core.ScriptURLExists)
+	if err != nil {
+		return printError(err)
+	}
+	if script.DiscoveryOnly {
+		fmt.Fprintln(os.Stderr, "GitHub fallback: script URL exists, but upstream install status is unavailable.")
 	}
 
 	ctx := context.Background()
@@ -331,7 +332,7 @@ func runCommunityScriptsInstall(cmd *cobra.Command, args []string) error {
 		Host:           host,
 		Keyfile:        sshKeyfile,
 		JumpHost:       jumpHost,
-		Script:         script,
+		Script:         installer,
 		Env:            env,
 		NonInteractive: nonInteractive,
 		Preset:         preset,
@@ -697,6 +698,8 @@ func findCommunityScript(nameOrSlug string) (core.Script, error) {
 
 func validateCommunityScriptInstall(script core.Script) error {
 	switch {
+	case script.DiscoveryOnly:
+		return fmt.Errorf("cannot install %q: GitHub fallback entries are discovery-only", script.ScriptPath)
 	case script.ScriptPath == "":
 		return fmt.Errorf("script %q does not have a supported install script path", script.Slug)
 	case script.IsDisabled:
@@ -706,6 +709,30 @@ func validateCommunityScriptInstall(script core.Script) error {
 	default:
 		return nil
 	}
+}
+
+func prepareCommunityScriptInstall(script core.Script, ref string, nonInteractive, skipURLCheck bool, exists func(core.Script) (bool, error)) (core.Script, error) {
+	installer := script
+	if script.DiscoveryOnly {
+		if ref != script.ScriptPath || nonInteractive || skipURLCheck {
+			return core.Script{}, fmt.Errorf("GitHub fallback requires the exact path %q and an interactive install with URL verification", script.ScriptPath)
+		}
+		// Authorize only this explicit CLI invocation, not the cached catalog entry.
+		installer.DiscoveryOnly = false
+	}
+	if err := validateCommunityScriptInstall(installer); err != nil {
+		return core.Script{}, err
+	}
+	if !skipURLCheck {
+		ok, err := exists(script)
+		if err != nil {
+			return core.Script{}, fmt.Errorf("failed to verify script URL: %w", err)
+		}
+		if !ok {
+			return core.Script{}, fmt.Errorf("script URL not found: %s", core.RawScriptURL(script))
+		}
+	}
+	return installer, nil
 }
 
 func communityScriptsToOutput(scripts []core.Script) []communityScriptOutput {
@@ -743,12 +770,13 @@ func communityScriptToOutput(script core.Script) communityScriptOutput {
 		IsDev:         script.IsDev,
 		IsDisabled:    script.IsDisabled,
 		IsDeleted:     script.IsDeleted,
+		DiscoveryOnly: script.DiscoveryOnly,
 		DateCreated:   script.DateCreated,
 	}
 }
 
 func printCommunityScriptDetailsTable(script communityScriptOutput) {
-	printTable([]string{"FIELD", "VALUE"}, [][]string{
+	rows := [][]string{
 		{"Name", script.Name},
 		{"Slug", script.Slug},
 		{"Type", script.Type},
@@ -768,7 +796,11 @@ func printCommunityScriptDetailsTable(script communityScriptOutput) {
 		{"Development", fmt.Sprintf("%t", script.IsDev)},
 		{"Disabled", fmt.Sprintf("%t", script.IsDisabled)},
 		{"Deleted", fmt.Sprintf("%t", script.IsDeleted)},
-	})
+	}
+	if script.DiscoveryOnly {
+		rows = append(rows, []string{"Catalog", "GitHub fallback (discovery only)"})
+	}
+	printTable([]string{"FIELD", "VALUE"}, rows)
 }
 
 func completeCommunityScriptSlugs(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
@@ -790,6 +822,9 @@ func completeCommunityScriptSlugs(cmd *cobra.Command, args []string, toComplete 
 	completions := make([]string, 0, len(scripts))
 	for _, script := range scripts {
 		if prefix == "" || strings.HasPrefix(strings.ToLower(script.Slug), prefix) {
+			if script.DiscoveryOnly {
+				continue
+			}
 			completions = append(completions, fmt.Sprintf("%s\t%s", script.Slug, script.Name))
 		}
 	}

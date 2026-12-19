@@ -45,6 +45,11 @@ func (s *ScriptSelector) formatScriptInfo(script Script) string {
 		fmt.Fprintf(&sb, "[%s]Script Path:[-] %s\n", labelColor, script.ScriptPath)
 	}
 
+	if script.DiscoveryOnly {
+		fmt.Fprintf(&sb, "\n[%s]Catalog:[-] GitHub fallback (discovery only). Install metadata and status are unavailable.", labelColor)
+		return sb.String()
+	}
+
 	if script.Slug != "" {
 		pageURL := fmt.Sprintf("https://community-scripts.org/scripts/%s", script.Slug)
 		fmt.Fprintf(&sb, "[%s]Script Page:[-] %s\n", labelColor, pageURL)
@@ -94,7 +99,7 @@ func (s *ScriptSelector) formatScriptInfo(script Script) string {
 
 // installScript installs the selected script.
 func (s *ScriptSelector) installScript(script Script, profileEnv []core.EnvOverride) {
-	if script.IsDeleted || script.IsDisabled {
+	if script.DiscoveryOnly || script.IsDeleted || script.IsDisabled {
 		s.app.ShowMessageSafe("This script is not currently installable.")
 		return
 	}
@@ -187,7 +192,9 @@ func (s *ScriptSelector) onSearchChanged(text string) {
 	for _, script := range s.filteredScripts {
 		secondaryText := script.Description
 
-		if script.IsDev {
+		if script.DiscoveryOnly {
+			secondaryText = "Discovery only: " + script.ScriptPath
+		} else if script.IsDev {
 			secondaryText = "DEV: " + secondaryText
 		}
 
@@ -251,29 +258,8 @@ func (s *ScriptSelector) fetchScriptsForCategory(category ScriptCategory) {
 				return fetchedScripts[i].Name < fetchedScripts[j].Name
 			})
 
-			// Store scripts and initialize filtered scripts
 			s.scripts = fetchedScripts
-			s.filteredScripts = fetchedScripts // Initially show all scripts
-
-			// Clear the existing script list
-			s.scriptList.Clear()
-
-			// Add scripts to the existing list
-			for _, script := range s.filteredScripts {
-				secondaryText := script.Description
-
-				if script.IsDev {
-					secondaryText = "DEV: " + secondaryText
-				}
-
-				// Truncate description if too long
-				if len(secondaryText) > 100 {
-					secondaryText = secondaryText[:99] + "..."
-				}
-
-				// Add item without selection function - we handle Enter manually
-				s.scriptList.AddItem(script.Name, secondaryText, 0, nil) // Remove shortcut label
-			}
+			s.onSearchChanged("")
 
 			// Set up input capture on the script list (only once, not every time)
 			if s.scriptList.GetInputCapture() == nil {

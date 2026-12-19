@@ -81,6 +81,7 @@ type Script struct {
 	IsDev         bool     `json:"is_dev"`
 	IsDisabled    bool     `json:"is_disabled"`
 	IsDeleted     bool     `json:"is_deleted"`
+	DiscoveryOnly bool     `json:"discovery_only,omitempty"`
 }
 
 // InstallOptions describes a community script installation over SSH.
@@ -353,7 +354,7 @@ func mapPocketBaseRecord(record pocketBaseScriptRecord) Script {
 	})
 }
 
-func fetchPocketBase(url string, target any) error {
+func fetchMetadata(url string, target any) error {
 	url, err := validateMetadataURL(url)
 	if err != nil {
 		return err
@@ -366,7 +367,7 @@ func fetchPocketBase(url string, target any) error {
 
 	req.Header.Add("User-Agent", "pvetui")
 
-	client := &http.Client{}
+	client := &http.Client{Timeout: 15 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("failed to fetch metadata: %w", err)
@@ -382,7 +383,7 @@ func fetchPocketBase(url string, target any) error {
 		return fmt.Errorf("metadata API error: %s - %s", resp.Status, string(body))
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(target); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(target); err != nil {
 		return fmt.Errorf("failed to parse metadata response: %w", err)
 	}
 
@@ -444,7 +445,7 @@ func GetScriptMetadataFiles() ([]GitHubContent, error) {
 		endpoint := fmt.Sprintf("%s/script_scripts/records?perPage=%d&page=%d&sort=slug", MetadataPocketBaseAPI, perPage, page)
 
 		var response pocketBaseResponse
-		if err := fetchPocketBase(endpoint, &response); err != nil {
+		if err := fetchMetadata(endpoint, &response); err != nil {
 			return nil, fmt.Errorf("failed to fetch script metadata list: %w", err)
 		}
 
@@ -497,7 +498,7 @@ func GetScriptMetadata(metadataURL string) (*Script, error) {
 	}
 
 	var record pocketBaseScriptRecord
-	if err := fetchPocketBase(metadataURL, &record); err != nil {
+	if err := fetchMetadata(metadataURL, &record); err != nil {
 		return nil, fmt.Errorf("failed to fetch script metadata: %w", err)
 	}
 
@@ -517,8 +518,10 @@ func GetScriptMetadata(metadataURL string) (*Script, error) {
 
 // FetchScripts fetches all available scripts from the repository.
 func FetchScripts() ([]Script, error) {
-	c := getPluginCache()
+	return fetchScripts(getPluginCache(), fetchMetadata)
+}
 
+func fetchScripts(c cache.Cache, fetch func(string, any) error) ([]Script, error) {
 	var cachedScripts []Script
 	found, err := c.Get(ScriptListCacheKey, &cachedScripts)
 	if err != nil {
@@ -532,6 +535,30 @@ func FetchScripts() ([]Script, error) {
 		return cachedScripts, nil
 	}
 
+	var fallback []Script
+	if found, err := c.Get(repositoryCatalogCacheKey, &fallback); err == nil && found && len(fallback) > 0 {
+		return fallback, nil
+	}
+
+	scripts, err := fetchPocketBaseScripts(fetch)
+	if err != nil {
+		getScriptsLogger().Debug("PocketBase catalog unavailable: %v", err)
+		fallback, fallbackErr := fetchRepositoryCatalog(fetch)
+		if fallbackErr != nil {
+			return nil, fmt.Errorf("PocketBase catalog unavailable: %v; GitHub fallback failed: %w", err, fallbackErr)
+		}
+		if err := c.Set(repositoryCatalogCacheKey, fallback, 15*time.Minute); err != nil {
+			getScriptsLogger().Debug("Failed to cache GitHub fallback: %v", err)
+		}
+		return fallback, nil
+	}
+	if err := c.Set(ScriptListCacheKey, scripts, ScriptListTTL); err != nil {
+		getScriptsLogger().Debug("Failed to cache fetched scripts: %v", err)
+	}
+	return scripts, nil
+}
+
+func fetchPocketBaseScripts(fetch func(string, any) error) ([]Script, error) {
 	const perPage = 200
 	var (
 		page    = 1
@@ -542,7 +569,7 @@ func FetchScripts() ([]Script, error) {
 		endpoint := fmt.Sprintf("%s/script_scripts/records?perPage=%d&page=%d&sort=slug&expand=type", MetadataPocketBaseAPI, perPage, page)
 
 		var response pocketBaseResponse
-		if err := fetchPocketBase(endpoint, &response); err != nil {
+		if err := fetch(endpoint, &response); err != nil {
 			return nil, fmt.Errorf("failed to fetch script metadata from PocketBase: %w", err)
 		}
 
@@ -565,10 +592,6 @@ func FetchScripts() ([]Script, error) {
 
 	if len(scripts) == 0 {
 		return nil, fmt.Errorf("no valid scripts found in PocketBase metadata")
-	}
-
-	if err := c.Set(ScriptListCacheKey, scripts, ScriptListTTL); err != nil {
-		getScriptsLogger().Debug("Failed to cache fetched scripts: %v", err)
 	}
 
 	return scripts, nil
@@ -600,20 +623,36 @@ func FindScript(scripts []Script, nameOrSlug string) (Script, error) {
 		return Script{}, fmt.Errorf("script name or slug is required")
 	}
 
+	var exact []Script
 	for _, script := range scripts {
-		if strings.ToLower(script.Slug) == target || strings.ToLower(script.Name) == target {
+		if script.ScriptPath == nameOrSlug {
 			return script, nil
 		}
 	}
+	for _, script := range scripts {
+		if strings.ToLower(script.Slug) == target || strings.ToLower(script.Name) == target {
+			if !script.DiscoveryOnly {
+				return script, nil
+			}
+			exact = append(exact, script)
+		}
+	}
 
-	matches := SearchScripts(scripts, target)
+	matches := exact
+	if len(matches) == 0 {
+		matches = SearchScripts(scripts, target)
+	}
 	if len(matches) == 1 {
 		return matches[0], nil
 	}
 	if len(matches) > 1 {
 		labels := make([]string, 0, len(matches))
 		for _, match := range matches {
-			labels = append(labels, match.Slug)
+			label := match.Slug
+			if match.DiscoveryOnly {
+				label = match.ScriptPath
+			}
+			labels = append(labels, label)
 		}
 
 		return Script{}, fmt.Errorf("script %q is ambiguous; matches: %s", nameOrSlug, strings.Join(labels, ", "))
@@ -859,6 +898,9 @@ func BuildRemoteInstallCommand(user string, script Script, env []EnvOverride, pr
 // target node. In non-interactive mode, sudo uses -n so password prompts fail
 // immediately instead of blocking automation.
 func BuildRemoteInstallCommandWithMode(user string, script Script, env []EnvOverride, preset string, nonInteractive bool) (string, error) {
+	if script.DiscoveryOnly {
+		return "", fmt.Errorf("cannot install %q: GitHub fallback entries are discovery-only", script.ScriptPath)
+	}
 	if err := validateScriptPath(script.ScriptPath); err != nil {
 		return "", err
 	}
@@ -1059,6 +1101,9 @@ func BuildRemoteInstallInLXCCommand(user string, vmid int, script Script, nonInt
 // Proxmox node to run a Community Scripts addon inside an existing LXC with
 // optional environment overrides.
 func BuildRemoteInstallInLXCCommandWithEnv(user string, vmid int, script Script, env []EnvOverride, preset string, nonInteractive bool) (string, error) {
+	if script.DiscoveryOnly {
+		return "", fmt.Errorf("cannot install %q: GitHub fallback entries are discovery-only", script.ScriptPath)
+	}
 	if err := validateScriptPath(script.ScriptPath); err != nil {
 		return "", err
 	}

@@ -11,6 +11,42 @@ import (
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
 
+func TestPrepareFallbackCommunityScriptInstall(t *testing.T) {
+	const ref = "ct/netalertx.sh"
+	script := core.Script{Slug: "netalertx", ScriptPath: ref, DiscoveryOnly: true}
+	for _, tc := range []struct {
+		name, arg, wantErr                  string
+		unattended, skipCheck, found, check bool
+	}{
+		{name: "explicit path", arg: ref, found: true, check: true},
+		{name: "slug", arg: "netalertx", wantErr: "exact path"},
+		{name: "case mismatch", arg: "CT/netalertx.sh", wantErr: "exact path"},
+		{name: "unattended", arg: ref, unattended: true, wantErr: "interactive install"},
+		{name: "skip verification", arg: ref, skipCheck: true, wantErr: "URL verification"},
+		{name: "missing file", arg: ref, check: true, wantErr: "script URL not found"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checked := false
+			installer, err := prepareCommunityScriptInstall(script, tc.arg, tc.unattended, tc.skipCheck, func(candidate core.Script) (bool, error) {
+				checked = true
+				require.Equal(t, core.RawGitHubRepo+"/"+ref, core.RawScriptURL(candidate))
+				return tc.found, nil
+			})
+			require.Equal(t, tc.check, checked)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.False(t, installer.DiscoveryOnly)
+			require.ErrorContains(t, validateCommunityScriptInstall(script), "discovery-only")
+			command, err := core.BuildRemoteInstallCommand("root", installer, nil, "")
+			require.NoError(t, err)
+			require.Contains(t, command, core.RawGitHubRepo+"/"+ref)
+		})
+	}
+}
+
 func TestCommunityScriptProfileSettings(t *testing.T) {
 	cfg := &config.Config{ActiveProfile: "active", Profiles: map[string]config.ProfileConfig{
 		"active": {CommunityScriptDefaults: config.CommunityScriptDefaults{VLAN: 10}},

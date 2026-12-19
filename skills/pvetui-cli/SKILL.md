@@ -169,6 +169,8 @@ A non-`"OK"` `exit_status` causes a non-zero process exit.
 
 ## Community Scripts
 
+When the upstream catalog is unavailable, search/show may return GitHub file-index entries marked `discovery_only: true` (or "GitHub fallback" in tables). The index cannot verify upstream install status. To install interactively when the user requests it, pass the exact repository path, e.g. `pvetui community-scripts install ct/netalertx.sh --node jupiter`. Do not use `--yes`, `--non-interactive`, `--skip-url-check`, or stacks for fallback entries.
+
 The `community-scripts` command group is available only when the opt-in plugin is enabled:
 
 ```yaml

@@ -45,11 +45,16 @@ func (s *ScriptSelector) showScriptInfo(script Script) {
 	// Create button container with centered buttons
 	buttonContainer := tview.NewFlex().
 		SetDirection(tview.FlexColumn).
-		AddItem(leftSpacer, 0, 1, false).
-		AddItem(installButton, 12, 0, true)
+		AddItem(leftSpacer, 0, 1, false)
 
-	focusOrder := []tview.Primitive{textView, installButton}
-	if cfg := s.app.Config(); cfg != nil && s.vm == nil && core.UnattendedPreset(script, false) == "generated" {
+	focusOrder := []tview.Primitive{textView}
+	if !script.DiscoveryOnly {
+		buttonContainer.AddItem(installButton, 12, 0, true)
+		focusOrder = append(focusOrder, installButton)
+	} else {
+		cancelButton.SetLabel("Back")
+	}
+	if cfg := s.app.Config(); !script.DiscoveryOnly && cfg != nil && s.vm == nil && core.UnattendedPreset(script, false) == "generated" {
 		env, configured, err := core.ProfileInstallEnv(cfg.ResolveCommunityScriptDefaults(s.node.SourceProfile), nil)
 		if err != nil {
 			fmt.Fprintf(textView, "\n\nProfile defaults unavailable: %s", tview.Escape(err.Error()))
@@ -108,9 +113,8 @@ func (s *ScriptSelector) showScriptInfo(script Script) {
 
 			return nil
 		} else if event.Key() == tcell.KeyEnter {
-			// Enter on textview focuses install button
 			if s.app.GetFocus() == textView {
-				s.app.SetFocus(installButton)
+				s.app.SetFocus(focusOrder[1])
 
 				return nil
 			}
