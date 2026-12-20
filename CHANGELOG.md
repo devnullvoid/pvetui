@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.7] - 2026-12-20
+
 - **Community Scripts**: Replace PocketBase with the Community Scripts public index, with the GitHub file index as a fallback for CLI search/show and TUI browsing. Install by verified repository path in the CLI (including unattended mode), TUI, and LXC stacks without a catalog lookup.
 
 - **Ansible inventory**: Define host variables once in generated YAML and INI inventories. Use tag-based groups such as `tag_prod` to target guests.
