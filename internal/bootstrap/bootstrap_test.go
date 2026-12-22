@@ -151,7 +151,7 @@ func TestPromptProfileSelectionRequiresInteractiveTerminal(t *testing.T) {
 		},
 	}
 
-	_, err := promptProfileSelection(cfg)
+	_, err := promptProfileSelection(cfg, "")
 	if !errors.Is(err, errSelectionCanceled) {
 		t.Fatalf("expected errSelectionCanceled, got %v", err)
 	}

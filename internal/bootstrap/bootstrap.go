@@ -6,13 +6,11 @@
 package bootstrap
 
 import (
-	"bufio"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/devnullvoid/pvetui/internal/app"
@@ -24,6 +22,7 @@ import (
 	"github.com/devnullvoid/pvetui/internal/ui/components"
 	"github.com/devnullvoid/pvetui/internal/ui/theme"
 	"github.com/devnullvoid/pvetui/internal/version"
+	"golang.org/x/term"
 )
 
 // BootstrapOptions contains all the options for bootstrapping the application.
@@ -266,12 +265,14 @@ func Bootstrap(opts BootstrapOptions) (*BootstrapResult, error) {
 	// If a profile/group name was resolved but no longer exists (e.g. stale
 	// default_profile after a rename or delete), warn and fall back to interactive
 	// selection rather than hard-erroring.
+	var notice string
 	if selectedProfile != "" && len(cfg.Profiles) > 0 {
 		_, isProfile := cfg.Profiles[selectedProfile]
 		isGroup := cfg.IsGroup(selectedProfile)
 		if !isProfile && !isGroup {
+			notice = display.IconText("⚠️", fmt.Sprintf("Profile/group '%s' not found - falling back to selection.", selectedProfile), showIcons)
 			if !opts.Quiet {
-				fmt.Println(display.IconText("⚠️", fmt.Sprintf("Profile/group '%s' not found - falling back to selection.", selectedProfile), showIcons))
+				fmt.Println(notice)
 			}
 			selectedProfile = ""
 		}
@@ -291,7 +292,7 @@ func Bootstrap(opts BootstrapOptions) (*BootstrapResult, error) {
 			// an explicit --profile flag or a default_profile in config.
 			return nil, fmt.Errorf("multiple profiles configured; use --profile to select one")
 		} else {
-			chosen, err := promptProfileSelection(cfg)
+			chosen, err := promptProfileSelection(cfg, notice)
 			if err != nil {
 				return nil, fmt.Errorf("interactive profile selection failed: %w", err)
 			}
@@ -676,92 +677,23 @@ func valueOrDash(value string) string {
 }
 
 // promptProfileSelection interactively asks the user which profile or group to
-// connect to when no default is configured.
+// connect to when no default is configured. The notice is shown in the picker.
 //
 // It returns the selected profile or group name, or an error if the user
-// cancels or no valid input is provided.
-func promptProfileSelection(cfg *config.Config) (string, error) {
-	stat, err := os.Stdin.Stat()
-	if err != nil || stat.Mode()&os.ModeCharDevice == 0 {
+// cancels or there is no interactive terminal.
+func promptProfileSelection(cfg *config.Config, notice string) (string, error) {
+	// #nosec G115 -- file descriptors fit in an int.
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		return "", fmt.Errorf("%w: no interactive terminal available", errSelectionCanceled)
 	}
 
-	// Collect groups (sorted)
-	groups := cfg.GetGroups()
-	groupNames := make([]string, 0, len(groups))
-	for name := range groups {
-		groupNames = append(groupNames, name)
+	name, err := components.PickConnection(cfg, notice)
+	if err != nil {
+		return "", err
 	}
-	sort.Strings(groupNames)
-
-	// Collect individual profile names (sorted)
-	profileNames := make([]string, 0, len(cfg.Profiles))
-	for name := range cfg.Profiles {
-		profileNames = append(profileNames, name)
-	}
-	sort.Strings(profileNames)
-
-	total := len(groupNames) + len(profileNames)
-
-	// Build an ordered list: groups first, then profiles
-	type entry struct {
-		name    string
-		isGroup bool
-	}
-	entries := make([]entry, 0, total)
-	for _, g := range groupNames {
-		entries = append(entries, entry{name: g, isGroup: true})
-	}
-	for _, p := range profileNames {
-		entries = append(entries, entry{name: p, isGroup: false})
+	if name == "" {
+		return "", errSelectionCanceled
 	}
 
-	fmt.Println()
-	fmt.Println("No default profile configured.")
-	fmt.Println()
-	fmt.Println("Available connections:")
-	fmt.Println()
-
-	idx := 1
-	if len(groupNames) > 0 {
-		fmt.Println("  Groups:")
-		for _, g := range groupNames {
-			modeTag := ""
-			if cfg.IsClusterGroup(g) {
-				modeTag = " [cluster]"
-			}
-			fmt.Printf("    %d. %s (%d profiles)%s\n", idx, g, len(groups[g]), modeTag)
-			idx++
-		}
-		fmt.Println()
-	}
-
-	if len(profileNames) > 0 {
-		fmt.Println("  Profiles:")
-		for _, p := range profileNames {
-			addr := cfg.Profiles[p].Addr
-			user := cfg.Profiles[p].User
-			fmt.Printf("    %d. %s - %s (%s)\n", idx, p, addr, user)
-			idx++
-		}
-		fmt.Println()
-	}
-
-	scanner := bufio.NewScanner(os.Stdin)
-	for {
-		fmt.Printf("Select connection [1-%d]: ", total)
-		if !scanner.Scan() {
-			// EOF or Ctrl+C
-			fmt.Println()
-			return "", errSelectionCanceled
-		}
-		line := strings.TrimSpace(scanner.Text())
-		n, err := strconv.Atoi(line)
-		if err != nil || n < 1 || n > total {
-			fmt.Printf("Invalid selection. Please enter a number between 1 and %d.\n", total)
-			continue
-		}
-		selected := entries[n-1]
-		return selected.name, nil
-	}
+	return name, nil
 }
