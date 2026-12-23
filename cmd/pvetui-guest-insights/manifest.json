@@ -8,6 +8,7 @@
     "scope": "node",
     "shortcut": "I",
     "host_operations": ["node.guests"],
+    "guest_agent_status": true,
     "fields": [{"id": "search", "label": "Search guests", "cli_only": true}]
   }]
 }

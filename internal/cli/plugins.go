@@ -173,7 +173,9 @@ func pluginInput(ctx context.Context, cmd *cobra.Command, session *cliSession, a
 				return extensions.Input{}, fmt.Errorf("list guests for %q: %w", name, err)
 			}
 		}
-		return extensions.TargetInput(profile, node, nil, action), nil
+		input := extensions.TargetInput(profile, node, nil, action)
+		input.ReadGuestAgentStatuses(ctx, client, action)
+		return input, nil
 	default:
 		return extensions.Input{}, fmt.Errorf("unsupported action scope %q", action.Scope)
 	}

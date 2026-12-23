@@ -128,6 +128,7 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 
 	go func() {
 		defer cancel()
+		input.ReadGuestAgentStatuses(runCtx, client, action)
 		result, err := extensions.RunTable(runCtx, p.dir, action, input, func(message string) {
 			if runCtx.Err() == nil {
 				app.QueueUpdateDraw(func() { progress.SetText(extensions.PlainText(message) + "\nEsc to cancel.") })
@@ -161,6 +162,7 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 					node.VMs = guests
 					next := extensions.TargetInput(prior.SourceProfile, node, nil, action)
 					next.Values = prior.Values
+					next.ReadGuestAgentStatuses(ctx, client, action)
 					// The lightweight API omits addresses from guest-agent enrichment.
 					ips := make(map[extensions.GuestRef]string, len(prior.Guests))
 					for _, guest := range prior.Guests {

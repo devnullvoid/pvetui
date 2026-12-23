@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **WinGet package**: Publish `devnullvoid.pvetui` 1.4.7 as a Windows x64 portable package in the WinGet community repository.
 - **Privacy policy**: Document pvetui's local-only data handling and network reachability in [docs/PRIVACY.md](docs/PRIVACY.md), linked from the WinGet package metadata with a Proxmox non-affiliation note.
 - **External plugins**: Inspect installed manifests with `pvetui plugin list`. Run manifest-declared actions from the TUI or `pvetui plugin run`. The separately installable Guest Insights example uses the shared inputs, progress, scoped inventory, and interactive report table.
+- **External plugins**: Inspect installed manifests with `pvetui plugin list`. Run manifest-declared actions from the TUI or `pvetui plugin run`. The separately installable Guest Insights example uses the shared inputs, progress, scoped inventory, and interactive report table with guest-agent status.
 
 ## [1.4.7] - 2026-12-20
 

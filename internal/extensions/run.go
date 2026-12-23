@@ -51,7 +51,7 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 	if err != nil {
 		return err
 	}
-	if declared.Scope != action.Scope || declared.NodeGuests != action.NodeGuests || !slices.Equal(declared.Fields, action.Fields) || !slices.Equal(declared.HostOperations, action.HostOperations) {
+	if declared.Scope != action.Scope || declared.NodeGuests != action.NodeGuests || declared.GuestAgentStatus != action.GuestAgentStatus || !slices.Equal(declared.Fields, action.Fields) || !slices.Equal(declared.HostOperations, action.HostOperations) {
 		return fmt.Errorf("action %q changed since plugin discovery", action.ID)
 	}
 

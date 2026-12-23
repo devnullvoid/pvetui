@@ -26,13 +26,14 @@ type Manifest struct {
 
 // Action declares a named operation and the target required to run it.
 type Action struct {
-	ID             string   `json:"id"`
-	Label          string   `json:"label"`
-	Scope          string   `json:"scope"`
-	Shortcut       string   `json:"shortcut,omitempty"`
-	NodeGuests     bool     `json:"node_guests,omitempty"`
-	Fields         []Field  `json:"fields,omitempty"`
-	HostOperations []string `json:"host_operations,omitempty"`
+	ID               string   `json:"id"`
+	Label            string   `json:"label"`
+	Scope            string   `json:"scope"`
+	Shortcut         string   `json:"shortcut,omitempty"`
+	NodeGuests       bool     `json:"node_guests,omitempty"`
+	GuestAgentStatus bool     `json:"guest_agent_status,omitempty"`
+	Fields           []Field  `json:"fields,omitempty"`
+	HostOperations   []string `json:"host_operations,omitempty"`
 }
 
 // Field declares a text value accepted by an action.
@@ -136,6 +137,9 @@ func ReadManifest(dir string) (Manifest, error) {
 		}
 		if action.NeedsNodeGuests() && action.Scope != "node" {
 			return Manifest{}, fmt.Errorf("node_guests requires node scope for action %q", action.ID)
+		}
+		if action.GuestAgentStatus && !action.NeedsNodeGuests() {
+			return Manifest{}, fmt.Errorf("guest_agent_status requires node guest inventory")
 		}
 		for _, operation := range action.HostOperations {
 			if operation != "node.guests" {

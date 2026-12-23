@@ -25,7 +25,7 @@ func TestReportExcludesTemplates(t *testing.T) {
 		if err := decoder.Decode(&frame); err != nil || frame.Type != want {
 			t.Fatalf("wanted %s frame, got %+v, %v", want, frame, err)
 		}
-		if want == "result" && (len(frame.Result.Rows) != 1 || frame.Result.Rows[0][0] != "101" ||
+		if want == "result" && (len(frame.Result.Rows) != 1 || frame.Result.Rows[0][0] != "101" || frame.Result.Rows[0][9] != "N/A" ||
 			len(frame.Result.RowGuests) != 1 || frame.Result.RowGuests[0].ID != 101) {
 			t.Fatalf("unexpected report: %+v", frame.Result)
 		}

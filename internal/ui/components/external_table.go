@@ -205,6 +205,15 @@ func styleExternalCell(cell *tview.TableCell, style, value string) {
 		default:
 			cell.SetTextColor(theme.Colors.Warning)
 		}
+	case "agent":
+		switch strings.ToLower(value) {
+		case "running":
+			cell.SetTextColor(theme.Colors.Success)
+		case "enabled":
+			cell.SetTextColor(theme.Colors.Warning)
+		default:
+			cell.SetTextColor(theme.Colors.Secondary)
+		}
 	case "usage":
 		if usage, err := strconv.ParseFloat(value, 64); err == nil {
 			cell.SetTextColor(theme.GetUsageColor(usage)).SetAlign(tview.AlignRight)

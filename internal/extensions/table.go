@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/devnullvoid/pvetui/internal/display"
@@ -23,17 +24,18 @@ type Input struct {
 
 // Guest is the read-only inventory projection exposed to plugins.
 type Guest struct {
-	ID       int     `json:"id"`
-	Name     string  `json:"name"`
-	Type     string  `json:"type"`
-	Status   string  `json:"status"`
-	Template bool    `json:"template,omitempty"`
-	CPU      float64 `json:"cpu,omitempty"`
-	Mem      int64   `json:"mem,omitempty"`
-	MaxMem   int64   `json:"max_mem,omitempty"`
-	Uptime   int64   `json:"uptime,omitempty"`
-	IP       string  `json:"ip,omitempty"`
-	Tags     string  `json:"tags,omitempty"`
+	ID          int     `json:"id"`
+	Name        string  `json:"name"`
+	Type        string  `json:"type"`
+	Status      string  `json:"status"`
+	Template    bool    `json:"template,omitempty"`
+	CPU         float64 `json:"cpu,omitempty"`
+	Mem         int64   `json:"mem,omitempty"`
+	MaxMem      int64   `json:"max_mem,omitempty"`
+	Uptime      int64   `json:"uptime,omitempty"`
+	IP          string  `json:"ip,omitempty"`
+	Tags        string  `json:"tags,omitempty"`
+	AgentStatus string  `json:"agent_status,omitempty"`
 }
 
 // Table is a plugin-defined title, column headers and rows of plain text.
@@ -109,6 +111,24 @@ func projectGuest(vm *api.VM) Guest {
 	return Guest{ID: vm.ID, Name: vm.Name, Type: vm.Type, Status: vm.Status, Template: vm.Template, CPU: vm.CPU, Mem: vm.Mem, MaxMem: vm.MaxMem, Uptime: vm.Uptime, IP: vm.IP, Tags: vm.Tags}
 }
 
+// ReadGuestAgentStatuses augments a node snapshot through its resolved host client.
+func (input *Input) ReadGuestAgentStatuses(ctx context.Context, client *api.Client, action Action) {
+	if !action.GuestAgentStatus || client == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	for i := range input.Guests {
+		guest := &input.Guests[i]
+		if guest.Type != api.VMTypeQemu || guest.Template || ctx.Err() != nil {
+			continue
+		}
+		probe, done := context.WithTimeout(ctx, 2*time.Second)
+		guest.AgentStatus = client.GuestAgentStatus(probe, input.Node, guest.ID, guest.Status == api.VMStatusRunning)
+		done()
+	}
+}
+
 // RunTable runs a plugin action and checks the table before either UI renders it.
 func RunTable(ctx context.Context, dir string, action Action, input Input, progress func(string)) (Table, error) {
 	if err := action.ValidateValues(input.Values); err != nil {
@@ -169,7 +189,7 @@ func (table Table) validate() error {
 	}
 	for _, style := range table.ColumnStyles {
 		switch style {
-		case "", "primary", "secondary", "info", "status", "usage", "uptime":
+		case "", "primary", "secondary", "info", "status", "usage", "uptime", "agent":
 		default:
 			return fmt.Errorf("unknown plugin column style %q", style)
 		}
