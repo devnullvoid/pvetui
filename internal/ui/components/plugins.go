@@ -81,10 +81,11 @@ type GlobalActionPlugin interface {
 
 // pluginRegistry stores plugin contributions and ensures thread-safe access.
 type pluginRegistry struct {
-	mu             sync.RWMutex
-	nodeActions    []NodeAction
-	guestActions   []GuestAction
-	modalPageNames []string
+	mu                    sync.RWMutex
+	nodeActions           []NodeAction
+	guestActions          []GuestAction
+	modalPageNames        []string
+	externalGlobalActions []externalGlobalAction
 }
 
 func newPluginRegistry() *pluginRegistry {

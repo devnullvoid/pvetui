@@ -273,6 +273,16 @@ You can also edit these preferences in **Global Menu > Application Settings**. S
 
 pvetui includes an opt-in plugin system for optional features. Plugins are **disabled by default** and must be explicitly enabled.
 
+#### External Guest Insights
+
+External plugins declare their actions and text inputs in a manifest. They can stream progress, request scoped host inventory, and return tables for pvetui to display. To try the Guest Insights reference plugin from a source checkout:
+
+1. Create `plugins/guest-insights` under the default pvetui configuration directory (`${XDG_CONFIG_HOME:-~/.config}/pvetui` on Linux and macOS, `%APPDATA%\pvetui` on Windows).
+2. Copy `cmd/pvetui-guest-insights/manifest.json` there. Build with `go build -o /path/to/plugins/guest-insights/plugin ./cmd/pvetui-guest-insights`. Use `plugin.exe` as the filename on Windows.
+3. Enable `guest-insights` under `plugins.enabled`. Use the node menu in the TUI or run `pvetui plugin run guest-insights list --node NODE`. Run `pvetui plugin list` to inspect installed manifests.
+
+The TUI uses the built-in Guest Insights when an external manifest is unavailable. In the node menu, press `I` to open Guest Insights. The report starts with running guests. Press `a` to include stopped guests or `r` to refresh metrics. Sort directly with `n` (name), `c` (CPU), `m` (memory), `u` (uptime), or `i` (ID). Uptime is displayed as days, hours, and minutes. In external reports, press `/` to filter, `s` to move the sort to the next column, `S` to reverse the sort, and Enter on a guest-linked row to open that guest. Pass an initial search from the CLI with `--set search=VALUE`. Plugin progress is written to stderr so JSON output can be piped to another command. Installed native plugins run with your local user's privileges.
+
 #### Built-in Plugins
 
 - **`ansible`**: Global-menu Ansible toolkit with pvetui YAML/INI inventory generation, optional `community.proxmox.proxmox` dynamic inventory support, ad-hoc module execution, playbook execution, and SSH setup guidance

@@ -1,0 +1,192 @@
+package components
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/pkg/api"
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+)
+
+type externalPlugin struct {
+	manifest extensions.Manifest
+	dir      string
+}
+
+type externalGlobalAction struct {
+	label    string
+	shortcut rune
+	run      func()
+}
+
+const (
+	externalTablePage    = "external-plugin-table"
+	externalInputPage    = "external-plugin-input"
+	externalProgressPage = "external-plugin-progress"
+)
+
+// NewExternalPlugin adapts manifest-declared actions to the host UI.
+func NewExternalPlugin(manifest extensions.Manifest, dir string) Plugin {
+	return &externalPlugin{manifest: manifest, dir: dir}
+}
+
+func (p *externalPlugin) ID() string        { return p.manifest.ID }
+func (p *externalPlugin) Name() string      { return extensions.PlainText(p.manifest.Name) }
+func (*externalPlugin) Description() string { return "Installed external plugin" }
+func (*externalPlugin) ModalPageNames() []string {
+	return []string{externalTablePage, externalInputPage, externalProgressPage}
+}
+func (*externalPlugin) Shutdown(context.Context) error { return nil }
+
+func (p *externalPlugin) Initialize(ctx context.Context, app *App, registrar PluginRegistrar) error {
+	for _, action := range p.manifest.Actions {
+		id := p.manifest.ID + "." + action.ID
+		label := extensions.PlainText(action.Label)
+		switch action.Scope {
+		case "global":
+			app.pluginRegistry.externalGlobalActions = append(app.pluginRegistry.externalGlobalActions, externalGlobalAction{
+				label: label, shortcut: action.MenuShortcut(),
+				run: func() { p.run(ctx, app, action, nil, nil) },
+			})
+		case "node":
+			registrar.RegisterNodeAction(NodeAction{ID: id, Label: label, Shortcut: action.MenuShortcut(),
+				Handler: func(ctx context.Context, app *App, node *api.Node) error {
+					p.run(ctx, app, action, node, nil)
+					return nil
+				},
+			})
+		case "guest":
+			registrar.RegisterGuestAction(GuestAction{ID: id, Label: label, Shortcut: action.MenuShortcut(),
+				Handler: func(ctx context.Context, app *App, node *api.Node, vm *api.VM) error {
+					p.run(ctx, app, action, node, vm)
+					return nil
+				},
+			})
+		}
+	}
+	return nil
+}
+
+func (p *externalPlugin) run(ctx context.Context, app *App, action extensions.Action, node *api.Node, vm *api.VM) {
+	input := extensions.TargetInput(app.Config().ActiveProfile, node, vm, action)
+	var client *api.Client
+	if node != nil && action.NeedsNodeGuests() {
+		client, _ = app.getClientForNode(node)
+	}
+	if !slices.ContainsFunc(action.Fields, func(field extensions.Field) bool { return !field.CLIOnly }) {
+		p.execute(ctx, app, action, input, client)
+		return
+	}
+
+	previous := app.GetFocus()
+	form := newStandardForm()
+	form.SetBorder(true).SetTitle(tview.Escape(extensions.PlainText(action.Label)))
+	input.Values = make(map[string]string, len(action.Fields))
+	for _, field := range action.Fields {
+		if field.CLIOnly {
+			continue
+		}
+		form.AddInputField(tview.Escape(extensions.PlainText(field.Label)), "", 34, nil, func(value string) {
+			input.Values[field.ID] = value
+		})
+	}
+	closeForm := func() { app.closeExternalPage(externalInputPage, previous) }
+	form.AddButton("Run", func() {
+		if err := action.ValidateValues(input.Values); err != nil {
+			app.ShowMessageSafe(tview.Escape(err.Error()))
+			return
+		}
+		closeForm()
+		p.execute(ctx, app, action, input, client)
+	})
+	form.AddButton("Cancel", closeForm)
+	form.SetCancelFunc(closeForm)
+	app.Pages().AddPage(externalInputPage, newCenteredCappedModal(form, 75, 24), true, true)
+	app.SetFocus(form)
+}
+
+func (p *externalPlugin) execute(ctx context.Context, app *App, action extensions.Action, input extensions.Input, client *api.Client) {
+	runCtx, cancel := context.WithCancel(ctx)
+	previous := app.GetFocus()
+	progress := tview.NewTextView().SetText("Running plugin. Esc to cancel.")
+	progress.SetBorder(true).SetTitle(tview.Escape(extensions.PlainText(action.Label)))
+	progress.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		switch event.Key() {
+		case tcell.KeyEscape, tcell.KeyBackspace, tcell.KeyBackspace2:
+			cancel()
+			app.closeExternalPage(externalProgressPage, previous)
+			return nil
+		}
+		return event
+	})
+	app.Pages().AddPage(externalProgressPage, newCenteredCappedModal(progress, 75, 10), true, true)
+	app.SetFocus(progress)
+
+	go func() {
+		defer cancel()
+		result, err := extensions.RunTable(runCtx, p.dir, action, input, func(message string) {
+			if runCtx.Err() == nil {
+				app.QueueUpdateDraw(func() { progress.SetText(extensions.PlainText(message) + "\nEsc to cancel.") })
+			}
+		})
+		if runCtx.Err() != nil {
+			return
+		}
+		app.QueueUpdateDraw(func() {
+			if runCtx.Err() != nil {
+				return
+			}
+			app.closeExternalPage(externalProgressPage, previous)
+			if err != nil {
+				app.ShowMessageSafe(tview.Escape(p.Name() + ": " + extensions.PlainText(err.Error())))
+				return
+			}
+			if result.Title == "" {
+				result.Title = action.Label
+			}
+			var refresh externalTableRefresh
+			if client != nil {
+				refresh = func(ctx context.Context, prior extensions.Input) (extensions.Table, extensions.Input, error) {
+					ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+					defer cancel()
+					node := &api.Node{Name: prior.Node}
+					guests, err := client.ListNodeGuestsContext(ctx, node.Name)
+					if err != nil {
+						return extensions.Table{}, prior, fmt.Errorf("refresh node inventory: %w", err)
+					}
+					node.VMs = guests
+					next := extensions.TargetInput(prior.SourceProfile, node, nil, action)
+					next.Values = prior.Values
+					// The lightweight API omits addresses from guest-agent enrichment.
+					ips := make(map[extensions.GuestRef]string, len(prior.Guests))
+					for _, guest := range prior.Guests {
+						ips[extensions.GuestRef{ID: guest.ID, Type: guest.Type}] = guest.IP
+					}
+					for i := range next.Guests {
+						guest := &next.Guests[i]
+						if guest.IP == "" {
+							guest.IP = ips[extensions.GuestRef{ID: guest.ID, Type: guest.Type}]
+						}
+					}
+					result, err := extensions.RunTable(ctx, p.dir, action, next, nil)
+					if result.Title == "" {
+						result.Title = action.Label
+					}
+					return result, next, err
+				}
+			}
+			app.showExternalTable(ctx, result, input, refresh)
+		})
+	}()
+}
+
+func (a *App) closeExternalPage(page string, focus tview.Primitive) {
+	a.Pages().RemovePage(page)
+	if focus != nil {
+		a.SetFocus(focus)
+	}
+}

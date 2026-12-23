@@ -1,0 +1,105 @@
+package extensions
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestRunPlugin(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test fixtures use a POSIX shell executable")
+	}
+	t.Setenv("PVETUI_TEST_SECRET", "private")
+	for _, tc := range []struct {
+		name, script string
+		wantError    bool
+	}{
+		{"result", `read -r request; [ -z "$PVETUI_TEST_SECRET" ] && printf '{"rows":[0]}'`, false},
+		{"invalid result", `printf '{"rows":[0]}{}'`, true},
+		{"nonzero exit", `exit 6`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := testPlugin(t, tc.script)
+			result := struct{ Rows []int }{}
+			err := Run(t.Context(), dir, Action{ID: "list", Scope: "node"}, struct{}{}, &result)
+			if (err != nil) != tc.wantError {
+				t.Fatalf("Run returned %v, want error %v", err, tc.wantError)
+			}
+			if !tc.wantError && (len(result.Rows) != 1 || result.Rows[0] != 0) {
+				t.Fatalf("unexpected result: %+v", result)
+			}
+		})
+	}
+}
+
+func TestRunPluginCancellation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test fixtures use a POSIX shell executable")
+	}
+	dir := testPlugin(t, "exec /bin/sleep 10")
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	err := Run(ctx, dir, Action{ID: "list", Scope: "node"}, struct{}{}, new(any))
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Run returned %v, want deadline exceeded", err)
+	}
+}
+
+func testPlugin(t *testing.T, script string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "guest-insights")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const manifest = `{"protocol_version":1,"id":"guest-insights","name":"Guest Insights","actions":[{"id":"list","label":"List","scope":"node"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// #nosec G306 -- The test fixture is a private executable.
+	if err := os.WriteFile(filepath.Join(dir, "plugin"), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestExchangeStreamsAndRestrictsHostRequests(t *testing.T) {
+	fromPlugin := strings.NewReader(`{"type":"progress","message":"working"}
+{"type":"host_request","id":"probe","operation":"unexpected"}
+{"type":"host_request","id":"inventory","operation":"node.guests"}
+{"type":"result","result":{"columns":["ID"],"rows":[["101"]]}}
+`)
+	toPlugin := &testInputPipe{}
+	var messages []string
+	var result Table
+	err := exchange(toPlugin, fromPlugin, []byte(`{"action":"list"}`), &result, func(line string) {
+		messages = append(messages, line)
+	}, func(operation string) (any, error) {
+		if operation != "node.guests" {
+			return nil, errors.New("host operation not granted")
+		}
+		return []Guest{{ID: 101, Type: "lxc"}}, nil
+	})
+	if err != nil || !toPlugin.closed || !slices.Equal(messages, []string{"working"}) || len(result.Rows) != 1 {
+		t.Fatalf("unexpected exchange result: %+v, %v, %v", result, messages, err)
+	}
+	reply := toPlugin.String()
+	if !strings.Contains(reply, `"id":"probe","error":"host operation not granted"`) ||
+		!strings.Contains(reply, `"id":"inventory","result":[{"id":101`) {
+		t.Fatalf("unexpected host replies: %s", reply)
+	}
+}
+
+type testInputPipe struct {
+	bytes.Buffer
+	closed bool
+}
+
+func (p *testInputPipe) Close() error { p.closed = true; return nil }

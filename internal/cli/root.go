@@ -60,6 +60,7 @@ func init() {
 	RootCmd.AddCommand(newStorageCmd())
 	RootCmd.AddCommand(newCommunityScriptsCmd())
 	RootCmd.AddCommand(newStacksCmd())
+	RootCmd.AddCommand(newPluginCmd())
 
 	// Output format flag (inherited by all subcommands)
 	RootCmd.PersistentFlags().StringP("output", "o", outputJSON, "Output format: json, table")

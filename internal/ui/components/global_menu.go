@@ -41,8 +41,22 @@ func (a *App) ShowGlobalContextMenu() {
 	// Define custom shortcuts for global menu
 	shortcuts = append(shortcuts, 'r', 'a', '?', 'i', 'q')
 
+	var externalActions []externalGlobalAction
+	if a.pluginRegistry != nil {
+		externalActions = a.pluginRegistry.externalGlobalActions
+	}
+	externalStart := len(menuItems)
+	for _, action := range externalActions {
+		menuItems = append(menuItems, action.label)
+		shortcuts = append(shortcuts, action.shortcut)
+	}
+
 	menu := NewContextMenuWithShortcuts(" Global Actions ", menuItems, shortcuts, func(index int, action string) {
 		a.CloseContextMenu()
+		if index >= externalStart && index-externalStart < len(externalActions) {
+			externalActions[index-externalStart].run()
+			return
+		}
 
 		switch action {
 		case "Connection Profiles":

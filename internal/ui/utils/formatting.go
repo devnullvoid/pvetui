@@ -3,7 +3,8 @@ package utils
 import (
 	"fmt"
 	"strings"
-	"time"
+
+	"github.com/devnullvoid/pvetui/internal/display"
 
 	"github.com/devnullvoid/pvetui/internal/ui/theme"
 )
@@ -18,22 +19,7 @@ const (
 
 // FormatUptime formats the uptime in seconds to a human-readable format.
 func FormatUptime(uptime int) string {
-	if uptime <= 0 {
-		return "N/A"
-	}
-
-	duration := time.Duration(uptime) * time.Second
-	days := int(duration.Hours() / 24)
-	hours := int(duration.Hours()) % 24
-	minutes := int(duration.Minutes()) % 60
-
-	if days > 0 {
-		return fmt.Sprintf("%dd %dh %dm", days, hours, minutes)
-	}
-	if hours > 0 {
-		return fmt.Sprintf("%dh %dm", hours, minutes)
-	}
-	return fmt.Sprintf("%dm", minutes)
+	return display.FormatUptime(int64(uptime))
 }
 
 // FormatBytes formats a byte count to a human-readable format with dynamic units

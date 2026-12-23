@@ -1,0 +1,217 @@
+package extensions
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"time"
+
+	"github.com/devnullvoid/pvetui/internal/config"
+)
+
+const maxMessageBytes = 4 << 20
+
+// Directory returns the per-user directory for installed external plugins.
+func Directory() string {
+	return filepath.Join(filepath.Dir(config.GetDefaultConfigPath()), "plugins")
+}
+
+// Request is the initial message sent to an external plugin process.
+type Request struct {
+	ProtocolVersion int             `json:"protocol_version"`
+	Action          string          `json:"action"`
+	Input           json.RawMessage `json:"input"`
+}
+
+// Run executes one declared action and decodes its single JSON result.
+func Run(ctx context.Context, dir string, action Action, input, result any) error {
+	return run(ctx, dir, action, input, result, nil, nil)
+}
+
+func run(ctx context.Context, dir string, action Action, input, result any, progress func(string), host func(string) (any, error)) error {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return fmt.Errorf("inspect plugin package: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("plugin package must be a directory")
+	}
+	manifest, err := ReadManifest(dir)
+	if err != nil {
+		return err
+	}
+	declared, err := manifest.FindAction(action.ID)
+	if err != nil {
+		return err
+	}
+	if declared.Scope != action.Scope || declared.NodeGuests != action.NodeGuests || !slices.Equal(declared.Fields, action.Fields) || !slices.Equal(declared.HostOperations, action.HostOperations) {
+		return fmt.Errorf("action %q changed since plugin discovery", action.ID)
+	}
+
+	path, err := filepath.Abs(filepath.Join(dir, "plugin"))
+	if err != nil {
+		return fmt.Errorf("resolve plugin executable: %w", err)
+	}
+	if runtime.GOOS == "windows" {
+		path += ".exe"
+	}
+	info, err = os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("inspect plugin executable: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("plugin executable must be a regular file")
+	}
+
+	payload, err := json.Marshal(input)
+	if err != nil {
+		return fmt.Errorf("encode plugin input: %w", err)
+	}
+	message, err := json.Marshal(Request{ProtocolVersion: manifest.ProtocolVersion, Action: action.ID, Input: payload})
+	if err != nil {
+		return fmt.Errorf("encode plugin request: %w", err)
+	}
+	if len(message) >= maxMessageBytes {
+		return fmt.Errorf("plugin request exceeds size limit")
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	// #nosec G204 -- Installed and explicitly enabled plugins are trusted executables.
+	cmd := exec.CommandContext(ctx, path)
+	cmd.Dir = filepath.Dir(path)
+	cmd.Env = []string{}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return fmt.Errorf("open plugin input: %w", err)
+	}
+	defer func() { _ = stdin.Close() }()
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("open plugin output: %w", err)
+	}
+	defer func() { _ = stdout.Close() }()
+	stopIO := context.AfterFunc(ctx, func() {
+		_ = stdin.Close()
+		_ = stdout.Close()
+	})
+	defer stopIO()
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start plugin %q: %w", manifest.ID, err)
+	}
+	exchangeErr := exchange(stdin, stdout, message, result, progress, host)
+	if exchangeErr != nil && ctx.Err() == nil {
+		// A malformed stream can leave the child waiting for more input.
+		_ = cmd.Process.Kill()
+	}
+	waitErr := cmd.Wait()
+	if ctx.Err() != nil {
+		return fmt.Errorf("plugin %q canceled: %w", manifest.ID, ctx.Err())
+	}
+	if exchangeErr != nil {
+		return fmt.Errorf("plugin %q protocol: %w", manifest.ID, exchangeErr)
+	}
+	if waitErr != nil {
+		return fmt.Errorf("plugin %q failed: %w", manifest.ID, waitErr)
+	}
+	return nil
+}
+
+type pluginEvent struct {
+	Type      string          `json:"type"`
+	Message   string          `json:"message"`
+	ID        string          `json:"id"`
+	Operation string          `json:"operation"`
+	Result    json.RawMessage `json:"result"`
+}
+
+type hostResponse struct {
+	Type   string `json:"type"`
+	ID     string `json:"id"`
+	Result any    `json:"result,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+func exchange(stdin io.WriteCloser, stdout io.Reader, request []byte, result any, progress func(string), host func(string) (any, error)) error {
+	if _, err := stdin.Write(append(request, '\n')); err != nil {
+		return fmt.Errorf("send request: %w", err)
+	}
+	scan := bufio.NewScanner(stdout)
+	scan.Buffer(make([]byte, 4096), maxMessageBytes)
+	total, frames := 0, 0
+	done := false
+	for scan.Scan() {
+		total += len(scan.Bytes())
+		frames++
+		if total > maxMessageBytes || frames > 1024 {
+			return fmt.Errorf("plugin output exceeds session limit")
+		}
+		if done {
+			return fmt.Errorf("unexpected output after result")
+		}
+		var event pluginEvent
+		if err := json.Unmarshal(scan.Bytes(), &event); err != nil {
+			return fmt.Errorf("decode plugin message: %w", err)
+		}
+		switch event.Type {
+		case "progress":
+			if progress != nil {
+				progress(event.Message)
+			}
+			continue
+		case "host_request":
+			if event.ID == "" || len(event.ID) > 128 {
+				return fmt.Errorf("invalid host request ID")
+			}
+			reply := hostResponse{Type: "host_response", ID: event.ID}
+			if host == nil {
+				reply.Error = "host operation unavailable"
+			} else {
+				value, err := host(event.Operation)
+				if err != nil {
+					reply.Error = err.Error()
+				} else {
+					reply.Result = value
+				}
+			}
+			message, err := json.Marshal(reply)
+			if err != nil || len(message) >= maxMessageBytes {
+				return fmt.Errorf("invalid host response")
+			}
+			total += len(message)
+			if total > maxMessageBytes {
+				return fmt.Errorf("plugin exchange exceeds session limit")
+			}
+			if _, err := stdin.Write(append(message, '\n')); err != nil {
+				return fmt.Errorf("send host response: %w", err)
+			}
+			continue
+		case "result":
+			if err := json.Unmarshal(event.Result, result); err != nil {
+				return fmt.Errorf("decode result: %w", err)
+			}
+		case "":
+			if err := json.Unmarshal(scan.Bytes(), result); err != nil {
+				return fmt.Errorf("decode result: %w", err)
+			}
+		default:
+			return fmt.Errorf("unsupported plugin message type %q", event.Type)
+		}
+		done = true
+		_ = stdin.Close()
+	}
+	if err := scan.Err(); err != nil {
+		return fmt.Errorf("read plugin output: %w", err)
+	}
+	if !done {
+		return fmt.Errorf("no result received")
+	}
+	return nil
+}

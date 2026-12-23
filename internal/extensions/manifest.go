@@ -1,0 +1,190 @@
+// Package extensions defines the on-disk contract for independently installed pvetui plugins.
+package extensions
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+)
+
+const maxManifestBytes = 64 << 10
+
+var identifier = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
+
+// Manifest declares the actions offered by an installed plugin package.
+type Manifest struct {
+	ProtocolVersion int      `json:"protocol_version"`
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Actions         []Action `json:"actions"`
+}
+
+// Action declares a named operation and the target required to run it.
+type Action struct {
+	ID             string   `json:"id"`
+	Label          string   `json:"label"`
+	Scope          string   `json:"scope"`
+	Shortcut       string   `json:"shortcut,omitempty"`
+	NodeGuests     bool     `json:"node_guests,omitempty"`
+	Fields         []Field  `json:"fields,omitempty"`
+	HostOperations []string `json:"host_operations,omitempty"`
+}
+
+// Field declares a text value accepted by an action.
+type Field struct {
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	Required bool   `json:"required,omitempty"`
+	CLIOnly  bool   `json:"cli_only,omitempty"`
+}
+
+// MenuShortcut returns the optional validated ASCII menu shortcut.
+func (a Action) MenuShortcut() rune {
+	if len(a.Shortcut) != 1 {
+		return 0
+	}
+	return rune(a.Shortcut[0])
+}
+
+// NeedsNodeGuests reports whether the action requests scoped node inventory.
+func (a Action) NeedsNodeGuests() bool {
+	return a.NodeGuests || slices.Contains(a.HostOperations, "node.guests")
+}
+
+// ValidateValues checks action inputs before they are sent to an executable.
+func (a Action) ValidateValues(values map[string]string) error {
+	for _, field := range a.Fields {
+		if field.Required && values[field.ID] == "" {
+			return fmt.Errorf("input %q is required", field.ID)
+		}
+	}
+	for id, value := range values {
+		if !slices.ContainsFunc(a.Fields, func(field Field) bool { return field.ID == id }) || len(value) > 4096 {
+			return fmt.Errorf("invalid value for input %q", id)
+		}
+	}
+	return nil
+}
+
+// ReadManifest loads and validates manifest.json from a plugin directory.
+// The directory basename must match the manifest ID.
+func ReadManifest(dir string) (Manifest, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return Manifest{}, fmt.Errorf("open plugin directory: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+
+	info, err := root.Lstat("manifest.json")
+	if err != nil {
+		return Manifest{}, fmt.Errorf("inspect plugin manifest: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return Manifest{}, fmt.Errorf("plugin manifest must be a regular file")
+	}
+
+	file, err := root.Open("manifest.json")
+	if err != nil {
+		return Manifest{}, fmt.Errorf("open plugin manifest: %w", err)
+	}
+	defer func() { _ = file.Close() }()
+
+	data, err := io.ReadAll(io.LimitReader(file, maxManifestBytes+1))
+	if err != nil {
+		return Manifest{}, fmt.Errorf("read plugin manifest: %w", err)
+	}
+	if len(data) > maxManifestBytes {
+		return Manifest{}, fmt.Errorf("plugin manifest exceeds %d bytes", maxManifestBytes)
+	}
+
+	var manifest Manifest
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&manifest); err != nil {
+		return Manifest{}, fmt.Errorf("decode plugin manifest: %w", err)
+	}
+	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
+		return Manifest{}, fmt.Errorf("unexpected data after plugin manifest")
+	}
+	if manifest.ProtocolVersion != 1 {
+		return Manifest{}, fmt.Errorf("unsupported plugin protocol version %d", manifest.ProtocolVersion)
+	}
+	if !identifier.MatchString(manifest.ID) || manifest.ID != filepath.Base(dir) || manifest.Name == "" || len(manifest.Actions) == 0 {
+		return Manifest{}, fmt.Errorf("plugin manifest requires a matching directory ID, name, and actions")
+	}
+
+	seen := make(map[string]bool, len(manifest.Actions))
+	for _, action := range manifest.Actions {
+		if !identifier.MatchString(action.ID) || action.Label == "" || seen[action.ID] {
+			return Manifest{}, fmt.Errorf("plugin actions require unique IDs and labels")
+		}
+		switch action.Scope {
+		case "global", "node", "guest":
+		default:
+			return Manifest{}, fmt.Errorf("unsupported scope for plugin action %q", action.ID)
+		}
+		if action.Shortcut != "" {
+			key := action.MenuShortcut()
+			if !(key >= 'A' && key <= 'Z' || key >= 'a' && key <= 'z' && key != 'h') {
+				return Manifest{}, fmt.Errorf("invalid menu shortcut for action %q", action.ID)
+			}
+		}
+		if action.NeedsNodeGuests() && action.Scope != "node" {
+			return Manifest{}, fmt.Errorf("node_guests requires node scope for action %q", action.ID)
+		}
+		for _, operation := range action.HostOperations {
+			if operation != "node.guests" {
+				return Manifest{}, fmt.Errorf("unsupported host operation %q", operation)
+			}
+		}
+		if len(action.Fields) > 16 {
+			return Manifest{}, fmt.Errorf("too many action inputs")
+		}
+		fields := make(map[string]bool, len(action.Fields))
+		for _, field := range action.Fields {
+			if !identifier.MatchString(field.ID) || field.Label == "" || fields[field.ID] || field.Required && field.CLIOnly {
+				return Manifest{}, fmt.Errorf("action inputs require unique IDs and labels")
+			}
+			fields[field.ID] = true
+		}
+		seen[action.ID] = true
+	}
+
+	return manifest, nil
+}
+
+// PackageDir returns the installation path after validating the package ID.
+func PackageDir(id string) (string, error) {
+	if !identifier.MatchString(id) {
+		return "", fmt.Errorf("invalid plugin ID %q", id)
+	}
+	return filepath.Join(Directory(), id), nil
+}
+
+// CanonicalID resolves configuration aliases retained for existing users.
+func CanonicalID(id string) string {
+	if id == "demo-guest-list" {
+		return "guest-insights"
+	}
+	return id
+}
+
+// Enabled reports whether the package was explicitly enabled.
+func Enabled(ids []string, id string) bool {
+	return slices.ContainsFunc(ids, func(configured string) bool { return CanonicalID(configured) == id })
+}
+
+// FindAction returns the action advertised under id.
+func (m Manifest) FindAction(id string) (Action, error) {
+	for _, action := range m.Actions {
+		if action.ID == id {
+			return action, nil
+		}
+	}
+	return Action{}, fmt.Errorf("plugin %q has no action %q", m.ID, id)
+}

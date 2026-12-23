@@ -334,7 +334,7 @@ func (v *guestListView) jumpToRow(row int) {
 
 	vms := vmList.GetVMs()
 	for idx, vm := range vms {
-		if vm != nil && vm.ID == selected.ID && strings.EqualFold(vm.Node, selected.Node) {
+		if vm != nil && vm.ID == selected.ID && vm.SourceProfile == selected.SourceProfile && vm.Type == selected.Type && strings.EqualFold(vm.Node, selected.Node) {
 			rowIdx := idx
 			go func() {
 				v.app.QueueUpdateDraw(func() {
@@ -365,6 +365,12 @@ func (v *guestListView) refreshMetrics(ctx context.Context, bustCache bool) {
 	v.showHelpStatus("Refreshing metrics…", theme.Colors.Info)
 
 	client := v.app.Client()
+	if group := v.app.GroupManager(); group != nil {
+		client = nil
+		if pc, ok := group.GetClient(v.node.SourceProfile); ok && pc != nil {
+			client = pc.Client
+		}
+	}
 	if client == nil {
 		v.refreshing.Store(false)
 		v.showHelpStatus("API client unavailable", theme.Colors.Error)

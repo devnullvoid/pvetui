@@ -1,0 +1,13 @@
+{
+  "protocol_version": 1,
+  "id": "guest-insights",
+  "name": "Guest Insights",
+  "actions": [{
+    "id": "list",
+    "label": "Guest Insights",
+    "scope": "node",
+    "shortcut": "I",
+    "host_operations": ["node.guests"],
+    "fields": [{"id": "search", "label": "Search guests", "cli_only": true}]
+  }]
+}
