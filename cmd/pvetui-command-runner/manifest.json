@@ -1,0 +1,25 @@
+{
+  "protocol_version": 1,
+  "id": "command-runner",
+  "name": "Command Runner",
+  "actions": [
+    {
+      "id": "run-node", "label": "Run Command", "scope": "node", "shortcut": "C",
+      "host_operations": ["ui.prompt", "commands.run"],
+      "fields": [
+        {"id": "command", "label": "Approved command", "required": true},
+        {"id": "parameter", "label": "Parameter, if required"},
+        {"id": "custom-command", "label": "Custom command line"}
+      ]
+    },
+    {
+      "id": "run-guest", "label": "Run Command", "scope": "guest", "shortcut": "C",
+      "host_operations": ["ui.prompt", "commands.run"],
+      "fields": [
+        {"id": "command", "label": "Approved command", "required": true},
+        {"id": "parameter", "label": "Parameter, if required"},
+        {"id": "custom-command", "label": "Custom command line"}
+      ]
+    }
+  ]
+}

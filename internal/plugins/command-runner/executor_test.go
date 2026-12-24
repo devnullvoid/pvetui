@@ -181,3 +181,18 @@ func TestExecutor_ContextTimeout(t *testing.T) {
 		t.Error("Expected timeout error, got nil")
 	}
 }
+
+func TestCustomContainerCommandKeepsShellInsideContainer(t *testing.T) {
+	const command = "printf '%s' hello && uname -s"
+	sshClient := &MockSSHClient{ExecuteContainerFunc: func(_ context.Context, host string, id int, argv string) (string, error) {
+		if host != "pve" || id != 101 || argv != `/bin/sh -c 'printf '\''%s'\'' hello && uname -s'` {
+			t.Fatalf("unexpected container route or shell argument: %s %d %q", host, id, argv)
+		}
+		return "helloLinux", nil
+	}}
+	executor := NewExecutor(DefaultConfig(), sshClient, nil)
+	result := executor.ExecuteCustomContainerCommand(t.Context(), "pve", 101, command)
+	if result.Error != nil || result.Output != "helloLinux" {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+}

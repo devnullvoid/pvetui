@@ -10,7 +10,6 @@ import (
 	"github.com/devnullvoid/pvetui/internal/ui/plugins/ansible"
 	"github.com/devnullvoid/pvetui/internal/ui/plugins/commandrunner"
 	"github.com/devnullvoid/pvetui/internal/ui/plugins/communityscripts"
-	"github.com/devnullvoid/pvetui/internal/ui/plugins/guestlist"
 )
 
 type factory func() components.Plugin
@@ -19,23 +18,11 @@ var registry = map[string]factory{
 	ansible.PluginID:          func() components.Plugin { return ansible.New() },
 	commandrunner.PluginID:    func() components.Plugin { return commandrunner.New() },
 	communityscripts.PluginID: func() components.Plugin { return communityscripts.New() },
-	guestlist.PluginID:        func() components.Plugin { return guestlist.New() },
 }
 
-var legacyAliases = map[string]string{
-	guestlist.LegacyPluginID: guestlist.PluginID,
-}
-
-var defaultEnabled = []string{}
-
-// EnabledFromConfig resolves the effective plugin set for the provided configuration.
+// EnabledFromConfig resolves the builtin plugins enabled by the configuration.
 func EnabledFromConfig(cfg *config.Config) ([]components.Plugin, []string) {
-	desired := cfg.Plugins.Enabled
-	if desired == nil {
-		desired = defaultEnabled
-	}
-
-	return resolveWithInstalled(desired, nil)
+	return resolveWithInstalled(cfg.Plugins.Enabled, nil)
 }
 
 // WithInstalled resolves builtin and installed plugins and returns settings metadata.
@@ -44,20 +31,21 @@ func WithInstalled(cfg *config.Config, manifests []extensions.Manifest) ([]compo
 	metadata := AvailableMetadata()
 	for _, manifest := range manifests {
 		_, builtIn := registry[manifest.ID]
-		if builtIn && manifest.ID != guestlist.PluginID || extensions.CanonicalID(manifest.ID) != manifest.ID {
+		if (builtIn && manifest.ID != commandrunner.PluginID) || extensions.CanonicalID(manifest.ID) != manifest.ID {
 			continue
 		}
 		instance := components.NewExternalPlugin(manifest, filepath.Join(extensions.Directory(), manifest.ID))
 		external[manifest.ID] = instance
+		info := Info{ID: manifest.ID, Name: instance.Name(), Description: instance.Description()}
 		if builtIn {
 			for i := range metadata {
 				if metadata[i].ID == manifest.ID {
-					metadata[i] = Info{ID: manifest.ID, Name: instance.Name(), Description: instance.Description()}
+					metadata[i] = info
 					break
 				}
 			}
 		} else {
-			metadata = append(metadata, Info{ID: manifest.ID, Name: instance.Name(), Description: instance.Description()})
+			metadata = append(metadata, info)
 		}
 	}
 	sort.Slice(metadata, func(i, j int) bool { return metadata[i].Name < metadata[j].Name })
@@ -75,9 +63,7 @@ func resolveWithInstalled(ids []string, external map[string]components.Plugin) (
 			continue
 		}
 
-		if canonical, ok := legacyAliases[id]; ok {
-			id = canonical
-		}
+		id = extensions.CanonicalID(id)
 
 		if _, exists := seen[id]; exists {
 			continue

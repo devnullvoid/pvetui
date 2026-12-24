@@ -1,0 +1,131 @@
+# External plugin API
+
+External plugins are independently built executables. They declare actions in a JSON manifest and exchange JSON messages with pvetui over standard input and output. The same package can contribute to both the TUI and CLI.
+
+Protocol 1 is experimental while the reference plugins are being migrated. Develop and test against the pvetui revision you intend to support. Stability and release compatibility guarantees will be documented when the protocol is ready for independent releases.
+
+## Build a minimal plugin
+
+Save this manifest as `manifest.json`:
+
+```json
+{
+  "protocol_version": 1,
+  "id": "hello",
+  "name": "Hello",
+  "actions": [
+    {"id": "show", "label": "Show greeting", "scope": "global"}
+  ]
+}
+```
+
+Save the executable source as `main.go`:
+
+```go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+)
+
+func main() {
+	var request struct {
+		ProtocolVersion int    `json:"protocol_version"`
+		Action          string `json:"action"`
+	}
+	if err := json.NewDecoder(os.Stdin).Decode(&request); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if request.ProtocolVersion != 1 || request.Action != "show" {
+		os.Exit(1)
+	}
+	table := map[string]any{
+		"title":   "Greeting",
+		"columns": []string{"Message"},
+		"rows":    [][]string{{"Hello from an external plugin"}},
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(table); err != nil {
+		os.Exit(1)
+	}
+}
+```
+
+Run `go build -o pvetui-plugin-hello main.go`. On Windows, use `go build -o pvetui-plugin-hello.exe main.go`. Copy the executable and manifest into the `plugins/hello/` directory below the default pvetui configuration directory:
+
+| Platform | Default pvetui configuration directory |
+| --- | --- |
+| Linux and macOS | `$XDG_CONFIG_HOME/pvetui` if set, otherwise `~/.config/pvetui` |
+| Windows | `%APPDATA%\pvetui` |
+
+Use `pvetui-plugin-<id>` as the executable name and append `.exe` on Windows. Existing packages can still use `plugin` or `plugin.exe`. When both exist, pvetui selects the named executable.
+
+The install directory is independent of the configuration file selected with `--config`. Add `hello` to your existing `plugins.enabled` list and restart pvetui. Run `pvetui plugin list` to check discovery. Run `pvetui plugin run hello show` or choose **Show greeting** in the TUI Global Actions menu.
+
+The [Guest Insights source](../cmd/pvetui-guest-insights/) adds a node target, a host request, progress, and guest-linked table rows. Native packages need an executable for each supported OS and architecture. A plugin may use any language that can implement the protocol.
+
+## Manifest reference
+
+Manifests use one JSON object up to 64 KiB. Unknown fields are rejected. Package, action, and field IDs match `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`. The package ID matches the directory name. Action IDs must be unique within a package.
+
+| Action field | Meaning |
+| --- | --- |
+| `id`, `label` | Required action identifier and menu label |
+| `scope` | Required. `global`, `node`, or `guest` places the action in the corresponding menu and controls its CLI target |
+| `shortcut` | Optional case-sensitive ASCII letter other than lowercase `h`. Existing menu entries take precedence on conflicts |
+| `fields` | Optional list of up to 16 text inputs with unique `id`, a `label`, and optional `required` or `cli_only`. A CLI-only input must be optional |
+| `host_operations` | Optional list of host operations the action may request. Currently `node.guests`, `commands.catalog`, `commands.run`, and `ui.prompt` are supported |
+| `node_guests` | Optional boolean that supplies the node inventory directly in the first message |
+| `guest_agent_status` | Optional boolean that augments node inventory with bounded, read-only QEMU agent checks |
+
+Inventory options require node scope. Agent status requires either the inventory operation or direct node inventory. Each text value can be up to 4,096 bytes. The CLI accepts repeated `--set ID=VALUE` flags. Node actions take `--node NAME`. Guest actions take `--guest ID_OR_NAME` with optional node and type selectors. Use the existing pvetui profile options to disambiguate targets.
+
+## Process and message lifecycle
+
+pvetui starts one process per invocation in the installed package directory, with an intentionally restricted environment. Use newline-delimited UTF-8 JSON and flush each outgoing message. Keep stdout dedicated to protocol messages. The host does not surface child stderr as action output.
+
+1. Read the initial host request. It contains `protocol_version`, `action`, and an `input` object. Input can include `source_profile`, `node`, `guest`, `guests`, and `values` according to the selected target and manifest.
+2. Optionally send progress such as `{"type":"progress","message":"Reading inventory"}`. The TUI displays this during the run. The CLI writes it to stderr.
+3. To retrieve granted node inventory, send `{"type":"host_request","id":"inventory","operation":"node.guests"}` and read the next host message. It contains `type: "host_response"`, the same `id`, and either a `result` array or an `error` string. The operation is bound to the selected node and profile. Request IDs are nonempty and at most 128 bytes.
+4. Send either a bare table as shown above or `{"type":"result","result":{...}}` and exit successfully. The host closes stdin upon receiving the result. A plugin can report failure with `{"type":"error","message":"Description"}`. Output after the terminal result, malformed frames, missing results, and unsuccessful process exits fail the action.
+
+The `commands.catalog` operation returns host-approved command templates and descriptions for node and guest actions. `commands.run` accepts one request per invocation and uses the command and optional parameter chosen by the user. The host resolves the target and credentials, validates the exact catalog template, and executes via node SSH, LXC SSH, or the QEMU guest agent. The plugin receives the exit code and output after completion.
+
+Build [Command Runner](../cmd/pvetui-command-runner/) with `go build -o pvetui-plugin-command-runner ./cmd/pvetui-command-runner` and install it with its manifest under `plugins/command-runner`. Use `pvetui-plugin-command-runner.exe` on Windows. Installing this package makes it the implementation for the existing `command-runner` enablement ID. The earlier `command-runner-preview` setting also enables the installed package. When the canonical package is absent, the built-in implementation remains available.
+
+From the TUI, choose **Run Command** on a node or guest and select an approved command. The picker shows descriptions. Templates open a second prompt for the parameter. Use Back or Escape from the parameter form, or dismiss the result, to return to the picker. From the CLI, use `pvetui plugin run command-runner run-node --node NODE --set command=uptime` or `pvetui plugin run command-runner run-guest --guest NAME --set command=uptime` for a target whose catalog includes uptime. Use `--set parameter=VALUE` when the template includes a placeholder. Select **Custom Command…** and enter a single command line to run it on the selected target. In the CLI, use `--set command=custom --set custom-command=LINE`. pvetui binds custom execution to the value entered by the user or supplied on the CLI. Custom commands run with the same target permissions as built-in Command Runner. After a successful TUI custom run, press `w` to save the exact command for the same target type. Saved commands appear below **Custom Command…** and persist between runs. Highlight a saved command and press **Delete**, then confirm to remove it from storage. The private command files live under `plugin-data/command-runner/` beside the plugins directory. Command lines are stored as text. Keep secrets out of commands you save. Escape cancels the local wait. A command already accepted by a remote target may finish there.
+
+Guest inventory includes `id`, `name`, `type`, `status`, and available values such as `template`, `cpu` (fraction), `mem` and `max_mem` (bytes), `uptime` (seconds), `ip`, and `tags`. When requested and available, `agent_status` is `running`, `enabled`, `disabled`, or `unknown`. LXC entries omit agent status.
+
+The executable has at most 30 seconds, and callers may impose a shorter deadline. Escape cancels an active TUI run. The initial message must fit within 4 MiB. Plugin output and host replies share a separate 4 MiB session budget, with at most 1,024 plugin frames.
+
+## Interactive input
+
+An action that declares `ui.prompt` can request values from the TUI during the session. A request has the form `{"type":"host_request","id":"choose","operation":"ui.prompt","field":"command"}`. The field must appear in the manifest and must be available to the TUI. Optional `choices` displays a picker. A request without choices displays a text field. For a text request, optional `allow_back: true` adds a Back action that returns an empty string and clears the field. Use a separate Cancel action to end the session. For Command Runner's command field, pvetui supplies the approved choices for the resolved target. The response carries a string value, which pvetui records before processing subsequent host requests. Escape cancels the TUI session.
+
+CLI invocations supply values with `--set` and receive an error if a plugin tries to open a prompt. The executable should check the initial input and skip prompts for fields the caller already supplied. Prompt-enabled invocations can wait up to five minutes in the TUI.
+
+## Result tables
+
+A table has 1–32 column labels and a `rows` array of up to 10,000 rows. Each row consists of strings and must contain one cell per column. Use `[]` for an empty table. Optional fields:
+
+| Field | Meaning |
+| --- | --- |
+| `title` | Title of the report |
+| `column_styles` | One style per column. Supported values are empty, `primary`, `secondary`, `info`, `status`, `usage`, `uptime`, `agent`, and `memory` |
+| `toggle` | An exact-match TUI filter described by zero-based `column`, `value`, `label`, and optional `default_on` |
+| `sort_keys` | TUI sort shortcuts with zero-based `column`, lowercase `key`, and optional `descending` and `default`. Keys are unique. Only one may be the default. The host reserves `a`, `s`, `r`, and `g` |
+| `total_columns` | Zero-based usage and memory columns to total across the rows visible in the TUI |
+| `output_view` | Display the result in a scrollable TUI text view |
+| `repeat_on_close` | For a prompt-enabled action, restart the TUI action when the result is dismissed. This opens a fresh picker in Command Runner |
+| `row_guests` | One entry per row, either null or an object with `id` and `type`. References must identify non-template guests within the invocation's inventory |
+
+Use raw numeric strings for sortable numeric cells. The `uptime` style formats raw seconds for human-readable output. The `usage` style takes a percentage from 0 to 100. A `memory` cell contains `used/total` in bytes and sorts by utilization. The CLI JSON output retains the raw table and metadata. In the TUI, users can filter and sort locally. Enter on a guest-linked row selects that guest when it is visible in pvetui.
+
+## Trust and testing
+
+Install native plugins from sources you trust. They execute with the current user's privileges. The restricted environment and scoped host operations do not sandbox the process. pvetui passes projected data rather than API credentials through the protocol. Plugin fields and output are intended for ordinary display data.
+
+Test discovery and invocation separately. Exercise successful and empty tables, disabled packages, unavailable host operations, nonzero exits, cancellation, and profile routing. Verify TUI and CLI behavior on the platforms you publish artifacts for. Cross-compilation checks portability at build time. Native tests verify launch, paths, timeouts, and cancellation.

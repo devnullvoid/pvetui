@@ -24,9 +24,10 @@ type externalGlobalAction struct {
 }
 
 const (
-	externalTablePage    = "external-plugin-table"
-	externalInputPage    = "external-plugin-input"
-	externalProgressPage = "external-plugin-progress"
+	externalTablePage        = "external-plugin-table"
+	externalInputPage        = "external-plugin-input"
+	externalDeletePromptPage = "external-plugin-delete"
+	externalProgressPage     = "external-plugin-progress"
 )
 
 // NewExternalPlugin adapts manifest-declared actions to the host UI.
@@ -38,7 +39,7 @@ func (p *externalPlugin) ID() string        { return p.manifest.ID }
 func (p *externalPlugin) Name() string      { return extensions.PlainText(p.manifest.Name) }
 func (*externalPlugin) Description() string { return "Installed external plugin" }
 func (*externalPlugin) ModalPageNames() []string {
-	return []string{externalTablePage, externalInputPage, externalProgressPage}
+	return []string{externalTablePage, externalInputPage, externalProgressPage, externalDeletePromptPage}
 }
 func (*externalPlugin) Shutdown(context.Context) error { return nil }
 
@@ -54,6 +55,9 @@ func (p *externalPlugin) Initialize(ctx context.Context, app *App, registrar Plu
 			})
 		case "node":
 			registrar.RegisterNodeAction(NodeAction{ID: id, Label: label, Shortcut: action.MenuShortcut(),
+				IsAvailable: func(node *api.Node) bool {
+					return !action.RunsCommand() || node != nil && node.Online
+				},
 				Handler: func(ctx context.Context, app *App, node *api.Node) error {
 					p.run(ctx, app, action, node, nil)
 					return nil
@@ -61,6 +65,10 @@ func (p *externalPlugin) Initialize(ctx context.Context, app *App, registrar Plu
 			})
 		case "guest":
 			registrar.RegisterGuestAction(GuestAction{ID: id, Label: label, Shortcut: action.MenuShortcut(),
+				IsAvailable: func(node *api.Node, vm *api.VM) bool {
+					return !action.RunsCommand() || node != nil && node.Online && vm != nil && !vm.Template &&
+						(vm.Type == api.VMTypeLXC || vm.Type == api.VMTypeQemu && vm.AgentEnabled && vm.AgentRunning)
+				},
 				Handler: func(ctx context.Context, app *App, node *api.Node, vm *api.VM) error {
 					p.run(ctx, app, action, node, vm)
 					return nil
@@ -74,11 +82,17 @@ func (p *externalPlugin) Initialize(ctx context.Context, app *App, registrar Plu
 func (p *externalPlugin) run(ctx context.Context, app *App, action extensions.Action, node *api.Node, vm *api.VM) {
 	input := extensions.TargetInput(app.Config().ActiveProfile, node, vm, action)
 	var client *api.Client
-	if node != nil && action.NeedsNodeGuests() {
+	if vm != nil && action.RunsCommand() {
+		client, _ = app.getClientForVM(vm)
+	} else if node != nil && (action.NeedsNodeGuests() || action.RunsCommand()) {
 		client, _ = app.getClientForNode(node)
 	}
-	if !slices.ContainsFunc(action.Fields, func(field extensions.Field) bool { return !field.CLIOnly }) {
-		p.execute(ctx, app, action, input, client)
+	address := ""
+	if node != nil {
+		address = node.IP
+	}
+	if action.PromptsForValues() || !slices.ContainsFunc(action.Fields, func(field extensions.Field) bool { return !field.CLIOnly }) {
+		p.execute(ctx, app, action, input, client, address)
 		return
 	}
 
@@ -101,7 +115,7 @@ func (p *externalPlugin) run(ctx context.Context, app *App, action extensions.Ac
 			return
 		}
 		closeForm()
-		p.execute(ctx, app, action, input, client)
+		p.execute(ctx, app, action, input, client, address)
 	})
 	form.AddButton("Cancel", closeForm)
 	form.SetCancelFunc(closeForm)
@@ -109,7 +123,7 @@ func (p *externalPlugin) run(ctx context.Context, app *App, action extensions.Ac
 	app.SetFocus(form)
 }
 
-func (p *externalPlugin) execute(ctx context.Context, app *App, action extensions.Action, input extensions.Input, client *api.Client) {
+func (p *externalPlugin) execute(ctx context.Context, app *App, action extensions.Action, input extensions.Input, client *api.Client, address string) {
 	runCtx, cancel := context.WithCancel(ctx)
 	previous := app.GetFocus()
 	progress := tview.NewTextView().SetText("Running plugin. Esc to cancel.")
@@ -133,6 +147,11 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 			if runCtx.Err() == nil {
 				app.QueueUpdateDraw(func() { progress.SetText(extensions.PlainText(message) + "\nEsc to cancel.") })
 			}
+		}, extensions.CommandHost{Client: client, Config: app.Config(), Address: address}, func(promptCtx context.Context, field extensions.Field, choices []extensions.PromptChoice, allowBack bool) (string, error) {
+			return app.promptExternalValue(promptCtx, field, choices, allowBack, progress, func() {
+				cancel()
+				app.closeExternalPage(externalProgressPage, previous)
+			})
 		})
 		if runCtx.Err() != nil {
 			return
@@ -141,6 +160,8 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 			if runCtx.Err() != nil {
 				return
 			}
+			app.Pages().RemovePage(externalDeletePromptPage)
+			app.Pages().RemovePage(externalInputPage)
 			app.closeExternalPage(externalProgressPage, previous)
 			if err != nil {
 				app.ShowMessageSafe(tview.Escape(p.Name() + ": " + extensions.PlainText(err.Error())))
@@ -150,7 +171,7 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 				result.Title = action.Label
 			}
 			var refresh externalTableRefresh
-			if client != nil {
+			if client != nil && action.NeedsNodeGuests() {
 				refresh = func(ctx context.Context, prior extensions.Input) (extensions.Table, extensions.Input, error) {
 					ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 					defer cancel()
@@ -174,14 +195,22 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 							guest.IP = ips[extensions.GuestRef{ID: guest.ID, Type: guest.Type}]
 						}
 					}
-					result, err := extensions.RunTable(ctx, p.dir, action, next, nil)
+					result, err := extensions.RunTable(ctx, p.dir, action, next, nil, extensions.CommandHost{}, nil)
 					if result.Title == "" {
 						result.Title = action.Label
 					}
 					return result, next, err
 				}
 			}
-			app.showExternalTable(ctx, result, input, refresh)
+			var back func()
+			if result.RepeatOnClose && action.PromptsForValues() {
+				back = func() { p.execute(ctx, app, action, input, client, address) }
+			}
+			if result.OutputView {
+				app.showExternalOutput(result, back)
+				return
+			}
+			app.showExternalTable(ctx, result, input, refresh, back)
 		})
 	}()
 }

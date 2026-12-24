@@ -348,7 +348,7 @@ func (e *Executor) ExecuteCustomContainerCommand(ctx context.Context, host strin
 	ctx, cancel := context.WithTimeout(ctx, e.config.Timeout)
 	defer cancel()
 
-	output, err := e.sshClient.ExecuteContainerCommand(ctx, host, containerID, command)
+	output, err := e.sshClient.ExecuteContainerCommand(ctx, host, containerID, "/bin/sh -c "+shellQuoteArg(command))
 	result.Duration = time.Since(start)
 
 	if err != nil {

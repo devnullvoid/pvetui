@@ -4,7 +4,7 @@ This guide explains how to work with the pvetui plugin system, including enablin
 
 ## Overview
 
-- Plugins are discovered through static registration in `internal/ui/plugins/loader.go`.
+- Built-in plugins ship with pvetui. External plugins are discovered from installed manifests. See the [External plugin API](EXTERNAL_PLUGIN_API.md) to build and install one.
 - At startup pvetui loads the plugin identifiers listed under `plugins.enabled` in your configuration file.
 - When `plugins.enabled` is omitted or empty, no optional functionality is activated.
 
@@ -13,7 +13,6 @@ This guide explains how to work with the pvetui plugin system, including enablin
 The repository currently ships with the following built-in plugins:
 
 - `community-scripts`: exposes the community script installer from the node context menu
-- `guest-insights` (legacy alias: `demo-guest-list`): adds Guest Insights actions for the selected node
 - `command-runner`: execute whitelisted commands on Proxmox hosts via SSH
 - `ansible`: generate inventory from current nodes/guests and run Ansible workflows
 
@@ -22,7 +21,6 @@ plugins:
   enabled:
     - "ansible"
     - "community-scripts"
-    - "guest-insights"   # Legacy alias: demo-guest-list
     - "command-runner"
 ```
 
@@ -191,9 +189,11 @@ ssh_user: root  # SSH username for command execution
 
 ## Guest Insights Plugin
 
-The `guest-insights` plugin (legacy alias: `demo-guest-list`) is the fully supported **Guest Insights** experience. When enabled it adds an `I` shortcut (and node context menu entry) to launch a modal that shows live metrics for every guest on the selected node. The table supports filtering (`/`), sorting (`n/c/m/u/i`), toggling stopped guests (`a`), and jump-to-guest navigation (`enter`/`g`). Refresh with `r` to pull fresh CPU/memory stats, and press `enter` or `g` on a row to close the modal, switch to the Guests page, and focus the highlighted VM.
+Guest Insights is an external package. Follow the [installation instructions](../README.md#external-guest-insights). Existing `guest-insights` and `demo-guest-list` enablement entries still apply after installation.
 
-## Writing a New Plugin
+When enabled, Guest Insights adds an `I` shortcut (and node context menu entry) to launch a modal that shows live metrics for every guest on the selected node. The table supports filtering (`/`), sorting (`n/c/m/u/i`), toggling stopped guests (`a`), and jump-to-guest navigation (`enter`/`g`). Refresh with `r` to pull fresh CPU/memory stats, and press `enter` or `g` on a row to close the modal, switch to the Guests page, and focus the highlighted VM.
+
+## Extending a Built-in Plugin
 
 1. Implement the `components.Plugin` interface (see `internal/ui/components/plugins.go`):
    - `ID() string` must return a stable identifier used in configuration files.

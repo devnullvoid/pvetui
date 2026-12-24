@@ -3,6 +3,8 @@ package extensions
 import (
 	"context"
 	"fmt"
+	"maps"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +17,7 @@ import (
 
 // Input describes the resolved target and any inventory requested by the action.
 type Input struct {
+	savedCommands map[string]string
 	Values        map[string]string `json:"values,omitempty"`
 	SourceProfile string            `json:"source_profile,omitempty"`
 	Node          string            `json:"node,omitempty"`
@@ -35,18 +38,23 @@ type Guest struct {
 	Uptime      int64   `json:"uptime,omitempty"`
 	IP          string  `json:"ip,omitempty"`
 	Tags        string  `json:"tags,omitempty"`
+	OSType      string  `json:"os_type,omitempty"`
 	AgentStatus string  `json:"agent_status,omitempty"`
 }
 
 // Table is a plugin-defined title, column headers and rows of plain text.
 type Table struct {
-	Title        string       `json:"title,omitempty"`
-	Columns      []string     `json:"columns"`
-	Rows         [][]string   `json:"rows"`
-	RowGuests    []*GuestRef  `json:"row_guests,omitempty"`
-	ColumnStyles []string     `json:"column_styles,omitempty"`
-	Toggle       *TableToggle `json:"toggle,omitempty"`
-	SortKeys     []TableSort  `json:"sort_keys,omitempty"`
+	Title         string       `json:"title,omitempty"`
+	Columns       []string     `json:"columns"`
+	Rows          [][]string   `json:"rows"`
+	RowGuests     []*GuestRef  `json:"row_guests,omitempty"`
+	ColumnStyles  []string     `json:"column_styles,omitempty"`
+	Toggle        *TableToggle `json:"toggle,omitempty"`
+	SortKeys      []TableSort  `json:"sort_keys,omitempty"`
+	TotalColumns  []int        `json:"total_columns,omitempty"`
+	OutputView    bool         `json:"output_view,omitempty"`
+	SaveCommand   func() error `json:"-"`
+	RepeatOnClose bool         `json:"repeat_on_close,omitempty"`
 }
 
 // TableSort binds a report column to a dedicated TUI sort key.
@@ -59,11 +67,43 @@ type TableSort struct {
 
 // CellText formats a raw table value for display while preserving its sort value.
 func (table Table) CellText(column int, value string) string {
-	if len(table.ColumnStyles) > column && table.ColumnStyles[column] == "uptime" {
+	switch table.ColumnStyle(column) {
+	case "uptime":
 		seconds, _ := strconv.ParseInt(value, 10, 64)
 		return display.FormatUptime(seconds)
+	case "memory":
+		used, total := MemoryBytes(value)
+		if total == 0 {
+			return display.FormatBytes(used)
+		}
+		return fmt.Sprintf("%s / %s (%.0f%%)", display.FormatBytes(used), display.FormatBytes(total), MemoryPercent(value))
 	}
 	return PlainText(value)
+}
+
+// ColumnStyle returns the declared style or the default style.
+func (table Table) ColumnStyle(column int) string {
+	if column >= 0 && column < len(table.ColumnStyles) {
+		return table.ColumnStyles[column]
+	}
+	return ""
+}
+
+// MemoryBytes reads the used and total bytes in a memory cell.
+func MemoryBytes(value string) (int64, int64) {
+	used, total, _ := strings.Cut(value, "/")
+	u, _ := strconv.ParseInt(used, 10, 64)
+	t, _ := strconv.ParseInt(total, 10, 64)
+	return u, t
+}
+
+// MemoryPercent computes the sortable utilization of a memory cell.
+func MemoryPercent(value string) float64 {
+	used, total := MemoryBytes(value)
+	if total <= 0 {
+		return 0
+	}
+	return 100 * float64(used) / float64(total)
 }
 
 // TableToggle configures a local exact-match filter for one column.
@@ -108,7 +148,7 @@ func TargetInput(profile string, node *api.Node, guest *api.VM, action Action) I
 }
 
 func projectGuest(vm *api.VM) Guest {
-	return Guest{ID: vm.ID, Name: vm.Name, Type: vm.Type, Status: vm.Status, Template: vm.Template, CPU: vm.CPU, Mem: vm.Mem, MaxMem: vm.MaxMem, Uptime: vm.Uptime, IP: vm.IP, Tags: vm.Tags}
+	return Guest{ID: vm.ID, Name: vm.Name, Type: vm.Type, Status: vm.Status, Template: vm.Template, CPU: vm.CPU, Mem: vm.Mem, MaxMem: vm.MaxMem, Uptime: vm.Uptime, IP: vm.IP, Tags: vm.Tags, OSType: vm.OSType}
 }
 
 // ReadGuestAgentStatuses augments a node snapshot through its resolved host client.
@@ -129,18 +169,78 @@ func (input *Input) ReadGuestAgentStatuses(ctx context.Context, client *api.Clie
 	}
 }
 
+// PromptChoice holds a selectable value and its optional explanation.
+type PromptChoice struct {
+	Value       string
+	Label       string
+	Description string
+	Delete      func() error
+}
+
+// PromptFunc collects one manifest-declared field from an interactive user.
+type PromptFunc func(context.Context, Field, []PromptChoice, bool) (string, error)
+
 // RunTable runs a plugin action and checks the table before either UI renders it.
-func RunTable(ctx context.Context, dir string, action Action, input Input, progress func(string)) (Table, error) {
-	if err := action.ValidateValues(input.Values); err != nil {
-		return Table{}, err
+func RunTable(ctx context.Context, dir string, action Action, input Input, progress func(string), commandHost CommandHost, prompt PromptFunc) (Table, error) {
+	if prompt == nil || !action.PromptsForValues() {
+		if err := action.ValidateValues(input.Values); err != nil {
+			return Table{}, err
+		}
+	}
+	var storage string
+	var save func() error
+	if filepath.Base(dir) == "command-runner" && action.RunsCommand() {
+		storage = savedCommandDir(dir, input, action.Scope)
+		var err error
+		input.savedCommands, err = loadSavedCommands(storage)
+		if err != nil {
+			return Table{}, err
+		}
 	}
 	wire := input
 	if !action.NodeGuests {
 		wire.Guests = nil
 	}
-	host := func(operation string) (any, error) {
-		if operation != "node.guests" || action.Scope != "node" || !slices.Contains(action.HostOperations, operation) {
+	input.Values = maps.Clone(input.Values)
+	if input.Values == nil {
+		input.Values = make(map[string]string)
+	}
+	commandRequested := false
+	host := func(ctx context.Context, event pluginEvent) (any, error) {
+		operation := event.Operation
+		if !slices.Contains(action.HostOperations, operation) {
 			return nil, fmt.Errorf("host operation not granted")
+		}
+		if operation == promptOperation {
+			if prompt == nil {
+				return nil, fmt.Errorf("interactive input unavailable; use --set")
+			}
+			return promptValue(ctx, action, &input, event, prompt, storage)
+		}
+		if operation == commandRunOperation {
+			if err := action.ValidateValues(input.Values); err != nil {
+				return nil, err
+			}
+			if commandRequested {
+				return nil, fmt.Errorf("command execution is limited to one request per action")
+			}
+			commandRequested = true
+			if input.Values["custom-command"] != "" && filepath.Base(dir) != "command-runner" {
+				return nil, fmt.Errorf("custom commands require the Command Runner package")
+			}
+			rows, err := runSelectedCommand(ctx, input, action.Scope, commandHost)
+			if err == nil && storage != "" && prompt != nil && input.Values["command"] == CustomCommandChoice &&
+				len(rows) >= 3 && slices.Equal(rows[2], []string{"Exit code", "0"}) {
+				command := input.Values["custom-command"]
+				save = func() error { return saveCommand(storage, command) }
+			}
+			return rows, err
+		}
+		if operation == commandCatalogOperation {
+			return commandCatalog(input, action.Scope)
+		}
+		if operation != "node.guests" || action.Scope != "node" {
+			return nil, fmt.Errorf("host operation unavailable")
 		}
 		guests := input.Guests
 		if guests == nil {
@@ -158,7 +258,82 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 	if err := table.validateGuestRefs(input); err != nil {
 		return Table{}, err
 	}
+	table.SaveCommand = save
 	return table, nil
+}
+
+func promptValue(ctx context.Context, action Action, input *Input, event pluginEvent, prompt PromptFunc, storage string) (string, error) {
+	index := slices.IndexFunc(action.Fields, func(field Field) bool { return field.ID == event.Field && !field.CLIOnly })
+	if index < 0 {
+		return "", fmt.Errorf("prompt field is not declared")
+	}
+	customAllowed := storage != ""
+	field := action.Fields[index]
+	choices := event.Choices
+	if action.RunsCommand() && field.ID == "custom-command" {
+		if !customAllowed || input.Values["command"] != CustomCommandChoice {
+			return "", fmt.Errorf("select Custom Command before entering command text")
+		}
+		field.Label = "Run custom command on " + input.Node
+		if input.Guest != nil {
+			field.Label = fmt.Sprintf("Run custom command on guest %d (%s)", input.Guest.ID, input.Node)
+		}
+		choices = nil
+	}
+	if action.RunsCommand() && field.ID == "command" {
+		choices = CommandOptions(*input, action.Scope)
+		if len(choices) == 0 {
+			return "", fmt.Errorf("no approved commands for this target")
+		}
+		if customAllowed && slices.ContainsFunc(action.Fields, func(f Field) bool { return f.ID == "custom-command" && !f.CLIOnly }) {
+			saved := slices.Sorted(maps.Keys(input.savedCommands))
+			choices = slices.Concat([]string{CustomCommandChoice}, saved, choices)
+		}
+	}
+	if len(choices) > 256 {
+		return "", fmt.Errorf("too many prompt choices")
+	}
+	for _, choice := range choices {
+		if choice == "" || len(choice) > 512 || PlainText(choice) != choice {
+			return "", fmt.Errorf("invalid prompt choice")
+		}
+	}
+	options := make([]PromptChoice, 0, len(choices))
+	for _, choice := range choices {
+		option := PromptChoice{Value: choice}
+		if command, ok := input.savedCommands[choice]; ok {
+			option.Label = command
+			option.Delete = func() error {
+				if err := deleteSavedCommand(storage, command); err != nil {
+					return err
+				}
+				delete(input.savedCommands, choice)
+				return nil
+			}
+		}
+		options = append(options, option)
+	}
+	if action.RunsCommand() && field.ID == "command" {
+		describeCommandOptions(options)
+	}
+	allowBack := event.AllowBack && len(options) == 0
+	value, err := prompt(ctx, field, options, allowBack)
+	if err != nil {
+		return "", err
+	}
+	if allowBack && value == "" {
+		delete(input.Values, field.ID)
+		return "", nil
+	}
+	if len(value) > 4096 || (field.Required && value == "") || (len(choices) != 0 && !slices.Contains(choices, value)) {
+		return "", fmt.Errorf("invalid prompt value")
+	}
+	if action.RunsCommand() && field.ID == "command" {
+		delete(input.Values, "custom-command")
+		delete(input.Values, "parameter")
+	}
+	input.Values[field.ID] = value
+	return value, nil
 }
 
 func (table Table) validateGuestRefs(input Input) error {
@@ -189,9 +364,17 @@ func (table Table) validate() error {
 	}
 	for _, style := range table.ColumnStyles {
 		switch style {
-		case "", "primary", "secondary", "info", "status", "usage", "uptime", "agent":
+		case "", "primary", "secondary", "info", "status", "usage", "uptime", "agent", "memory":
 		default:
 			return fmt.Errorf("unknown plugin column style %q", style)
+		}
+	}
+	if len(table.TotalColumns) > len(table.Columns) {
+		return fmt.Errorf("too many plugin total columns")
+	}
+	for _, col := range table.TotalColumns {
+		if style := table.ColumnStyle(col); style != "usage" && style != "memory" {
+			return fmt.Errorf("plugin totals require usage or memory columns")
 		}
 	}
 	keys := make(map[string]bool, len(table.SortKeys))

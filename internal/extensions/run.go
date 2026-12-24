@@ -35,7 +35,7 @@ func Run(ctx context.Context, dir string, action Action, input, result any) erro
 	return run(ctx, dir, action, input, result, nil, nil)
 }
 
-func run(ctx context.Context, dir string, action Action, input, result any, progress func(string), host func(string) (any, error)) error {
+func run(ctx context.Context, dir string, action Action, input, result any, progress func(string), host func(context.Context, pluginEvent) (any, error)) error {
 	info, err := os.Lstat(dir)
 	if err != nil {
 		return fmt.Errorf("inspect plugin package: %w", err)
@@ -55,19 +55,9 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 		return fmt.Errorf("action %q changed since plugin discovery", action.ID)
 	}
 
-	path, err := filepath.Abs(filepath.Join(dir, "plugin"))
+	path, err := pluginExecutable(dir, manifest.ID)
 	if err != nil {
-		return fmt.Errorf("resolve plugin executable: %w", err)
-	}
-	if runtime.GOOS == "windows" {
-		path += ".exe"
-	}
-	info, err = os.Lstat(path)
-	if err != nil {
-		return fmt.Errorf("inspect plugin executable: %w", err)
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("plugin executable must be a regular file")
+		return err
 	}
 
 	payload, err := json.Marshal(input)
@@ -82,7 +72,11 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 		return fmt.Errorf("plugin request exceeds size limit")
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	timeout := 30 * time.Second
+	if action.PromptsForValues() && host != nil {
+		timeout = 5 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	// #nosec G204 -- Installed and explicitly enabled plugins are trusted executables.
 	cmd := exec.CommandContext(ctx, path)
@@ -106,7 +100,12 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start plugin %q: %w", manifest.ID, err)
 	}
-	exchangeErr := exchange(stdin, stdout, message, result, progress, host)
+	exchangeErr := exchange(stdin, stdout, message, result, progress, func(event pluginEvent) (any, error) {
+		if host == nil {
+			return nil, fmt.Errorf("host operation unavailable")
+		}
+		return host(ctx, event)
+	})
 	if exchangeErr != nil && ctx.Err() == nil {
 		// A malformed stream can leave the child waiting for more input.
 		_ = cmd.Process.Kill()
@@ -124,11 +123,37 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 	return nil
 }
 
+func pluginExecutable(dir, id string) (string, error) {
+	suffix := ""
+	if runtime.GOOS == "windows" {
+		suffix = ".exe"
+	}
+	path, err := filepath.Abs(filepath.Join(dir, "pvetui-plugin-"+id+suffix))
+	if err != nil {
+		return "", fmt.Errorf("resolve plugin executable: %w", err)
+	}
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		path = filepath.Join(filepath.Dir(path), "plugin"+suffix)
+		info, err = os.Lstat(path)
+	}
+	if err != nil {
+		return "", fmt.Errorf("inspect plugin executable: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("plugin executable must be a regular file")
+	}
+	return path, nil
+}
+
 type pluginEvent struct {
 	Type      string          `json:"type"`
 	Message   string          `json:"message"`
 	ID        string          `json:"id"`
 	Operation string          `json:"operation"`
+	Field     string          `json:"field"`
+	AllowBack bool            `json:"allow_back"`
+	Choices   []string        `json:"choices"`
 	Result    json.RawMessage `json:"result"`
 }
 
@@ -139,7 +164,7 @@ type hostResponse struct {
 	Error  string `json:"error,omitempty"`
 }
 
-func exchange(stdin io.WriteCloser, stdout io.Reader, request []byte, result any, progress func(string), host func(string) (any, error)) error {
+func exchange(stdin io.WriteCloser, stdout io.Reader, request []byte, result any, progress func(string), host func(pluginEvent) (any, error)) error {
 	if _, err := stdin.Write(append(request, '\n')); err != nil {
 		return fmt.Errorf("send request: %w", err)
 	}
@@ -174,7 +199,7 @@ func exchange(stdin io.WriteCloser, stdout io.Reader, request []byte, result any
 			if host == nil {
 				reply.Error = "host operation unavailable"
 			} else {
-				value, err := host(event.Operation)
+				value, err := host(event)
 				if err != nil {
 					reply.Error = err.Error()
 				} else {
@@ -193,6 +218,11 @@ func exchange(stdin io.WriteCloser, stdout io.Reader, request []byte, result any
 				return fmt.Errorf("send host response: %w", err)
 			}
 			continue
+		case "error":
+			if event.Message == "" {
+				return fmt.Errorf("plugin reported failure")
+			}
+			return fmt.Errorf("plugin reported failure: %s", PlainText(event.Message))
 		case "result":
 			if err := json.Unmarshal(event.Result, result); err != nil {
 				return fmt.Errorf("decode result: %w", err)

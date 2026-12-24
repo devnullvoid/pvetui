@@ -53,9 +53,10 @@ func report(in io.Reader, out io.Writer) error {
 
 	result := extensions.Table{
 		Title:        "Guest Insights • " + input.Node,
-		Columns:      []string{"ID", "Guest", "Type", "Status", "CPU %", "Memory %", "Uptime", "IP", "Tags", "Agent"},
+		Columns:      []string{"ID", "Guest", "Type", "Status", "CPU %", "Memory", "Uptime", "IP", "Tags", "Agent"},
+		TotalColumns: []int{4, 5},
 		Rows:         make([][]string, 0, len(reply.Result)),
-		ColumnStyles: []string{"primary", "primary", "secondary", "status", "usage", "usage", "uptime", "primary", "info", "agent"},
+		ColumnStyles: []string{"primary", "primary", "secondary", "status", "usage", "memory", "uptime", "primary", "info", "agent"},
 		SortKeys: []extensions.TableSort{
 			{Column: 1, Key: "n"}, {Column: 4, Key: "c", Descending: true, Default: true},
 			{Column: 5, Key: "m", Descending: true}, {Column: 6, Key: "u", Descending: true},
@@ -68,12 +69,8 @@ func report(in io.Reader, out io.Writer) error {
 		if guest.Template {
 			continue
 		}
-		memory := float64(0)
-		if guest.MaxMem > 0 {
-			memory = 100 * float64(guest.Mem) / float64(guest.MaxMem)
-		}
 		row := []string{strconv.Itoa(guest.ID), guest.Name, guest.Type, guest.Status,
-			fmt.Sprintf("%.1f", guest.CPU*100), fmt.Sprintf("%.1f", memory), strconv.FormatInt(guest.Uptime, 10), guest.IP, guest.Tags, agentLabel(guest)}
+			fmt.Sprintf("%.1f", guest.CPU*100), fmt.Sprintf("%d/%d", guest.Mem, guest.MaxMem), strconv.FormatInt(guest.Uptime, 10), guest.IP, guest.Tags, agentLabel(guest)}
 		if query != "" && !strings.Contains(strings.ToLower(strings.Join(row, " ")), query) {
 			continue
 		}

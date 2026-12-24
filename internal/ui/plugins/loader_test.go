@@ -6,9 +6,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/devnullvoid/pvetui/internal/config"
+	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/ui/plugins/ansible"
 	"github.com/devnullvoid/pvetui/internal/ui/plugins/communityscripts"
-	"github.com/devnullvoid/pvetui/internal/ui/plugins/guestlist"
 )
 
 func TestEnabledFromConfig_Default(t *testing.T) {
@@ -38,28 +38,31 @@ func TestEnabledFromConfig_LegacyAlias(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.SetDefaults()
 
-	cfg.Plugins.Enabled = []string{guestlist.LegacyPluginID}
+	cfg.Plugins.Enabled = []string{"demo-guest-list"}
 
-	plugins, missing := EnabledFromConfig(cfg)
-
+	plugins, missing, _ := WithInstalled(cfg, []extensions.Manifest{{ID: "guest-insights", Name: "Guest Insights"}})
 	require.Empty(t, missing)
 	require.Len(t, plugins, 1)
-	require.Equal(t, guestlist.PluginID, plugins[0].ID())
+	require.Equal(t, "guest-insights", plugins[0].ID())
+
+	plugins, missing, _ = WithInstalled(cfg, nil)
+	require.Empty(t, plugins)
+	require.Equal(t, []string{"guest-insights"}, missing)
 }
 
 func TestAvailableIDs(t *testing.T) {
 	ids := AvailableIDs()
 	require.Contains(t, ids, ansible.PluginID)
 	require.Contains(t, ids, communityscripts.PluginID)
-	require.Contains(t, ids, guestlist.PluginID)
+	require.NotContains(t, ids, "guest-insights")
 }
 
 func TestAvailableMetadata(t *testing.T) {
 	infos := AvailableMetadata()
-	require.GreaterOrEqual(t, len(infos), 3)
+	require.GreaterOrEqual(t, len(infos), 2)
 
 	var prevName string
-	var foundAnsible, foundCommunity, foundGuest bool
+	var foundAnsible, foundCommunity bool
 
 	for _, info := range infos {
 		require.NotEmpty(t, info.ID)
@@ -76,14 +79,27 @@ func TestAvailableMetadata(t *testing.T) {
 		if info.ID == communityscripts.PluginID {
 			foundCommunity = true
 		}
-		if info.ID == guestlist.PluginID {
-			foundGuest = true
-		}
 
 		prevName = info.Name
 	}
 
 	require.True(t, foundAnsible)
 	require.True(t, foundCommunity)
-	require.True(t, foundGuest)
+}
+
+func TestInstalledCommandRunnerReplacesBuiltinAndAcceptsPreviewAlias(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Plugins.Enabled = []string{"command-runner", "command-runner-preview"}
+	plugins, missing, catalog := WithInstalled(cfg, []extensions.Manifest{{ID: "command-runner", Name: "Installed runner"}})
+	require.Empty(t, missing)
+	require.Len(t, plugins, 1)
+	require.Equal(t, "Installed runner", plugins[0].Name())
+	count := 0
+	for _, info := range catalog {
+		if info.ID == "command-runner" {
+			count++
+			require.Equal(t, "Installed runner", info.Name)
+		}
+	}
+	require.Equal(t, 1, count)
 }

@@ -58,7 +58,7 @@ func newPluginRunCmd() *cobra.Command {
 }
 
 func runPluginAction(cmd *cobra.Command, args []string) error {
-	dir, err := extensions.PackageDir(args[0])
+	dir, err := extensions.PackageDir(extensions.CanonicalID(args[0]))
 	if err != nil {
 		return err
 	}
@@ -96,9 +96,30 @@ func runPluginAction(cmd *cobra.Command, args []string) error {
 		}
 		input.Values[id] = value
 	}
+	var commandHost extensions.CommandHost
+	if action.RunsCommand() {
+		client, err := session.clientForVM(&api.VM{SourceProfile: input.SourceProfile})
+		if err != nil {
+			return err
+		}
+		if client == nil {
+			return fmt.Errorf("command host connection unavailable")
+		}
+		commandHost = extensions.CommandHost{Client: client, Config: session.cfg}
+		if input.Guest == nil || input.Guest.Type == api.VMTypeLXC {
+			node, err := session.findGuestNode(&api.VM{Node: input.Node, SourceProfile: input.SourceProfile})
+			if err != nil {
+				return err
+			}
+			if !node.Online {
+				return fmt.Errorf("node %q is offline", input.Node)
+			}
+			commandHost.Address = node.IP
+		}
+	}
 	table, err := extensions.RunTable(ctx, dir, action, input, func(message string) {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), extensions.PlainText(message))
-	})
+	}, commandHost, nil)
 	if err != nil {
 		return err
 	}

@@ -81,8 +81,8 @@ func TestExchangeStreamsAndRestrictsHostRequests(t *testing.T) {
 	var result Table
 	err := exchange(toPlugin, fromPlugin, []byte(`{"action":"list"}`), &result, func(line string) {
 		messages = append(messages, line)
-	}, func(operation string) (any, error) {
-		if operation != "node.guests" {
+	}, func(event pluginEvent) (any, error) {
+		if event.Operation != "node.guests" {
 			return nil, errors.New("host operation not granted")
 		}
 		return []Guest{{ID: 101, Type: "lxc"}}, nil
@@ -103,3 +103,22 @@ type testInputPipe struct {
 }
 
 func (p *testInputPipe) Close() error { p.closed = true; return nil }
+
+func TestPluginExecutablePrefersNamedBinary(t *testing.T) {
+	dir := t.TempDir()
+	suffix := ""
+	if runtime.GOOS == "windows" {
+		suffix = ".exe"
+	}
+	legacy := filepath.Join(dir, "plugin"+suffix)
+	named := filepath.Join(dir, "pvetui-plugin-example"+suffix)
+	for _, want := range []string{legacy, named} {
+		if err := os.WriteFile(want, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := pluginExecutable(dir, "example")
+		if err != nil || got != want {
+			t.Fatalf("pluginExecutable = %q, %v; want %q", got, err, want)
+		}
+	}
+}

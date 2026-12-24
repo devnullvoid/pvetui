@@ -22,7 +22,7 @@ func Discover(dir string) ([]Manifest, []error, error) {
 
 	var invalid []error
 	for _, entry := range entries {
-		if !entry.IsDir() || !identifier.MatchString(entry.Name()) {
+		if !entry.IsDir() || !identifier.MatchString(entry.Name()) || CanonicalID(entry.Name()) != entry.Name() {
 			continue
 		}
 		manifest, err := ReadManifest(filepath.Join(dir, entry.Name()))

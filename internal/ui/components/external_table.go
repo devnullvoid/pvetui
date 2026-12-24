@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/devnullvoid/pvetui/internal/display"
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/ui/theme"
 	"github.com/devnullvoid/pvetui/pkg/api"
@@ -17,16 +18,18 @@ import (
 
 type externalTableRefresh func(context.Context, extensions.Input) (extensions.Table, extensions.Input, error)
 
-func (a *App) showExternalTable(ctx context.Context, result extensions.Table, input extensions.Input, refresh externalTableRefresh) {
+func (a *App) showExternalTable(ctx context.Context, result extensions.Table, input extensions.Input, refresh externalTableRefresh, back func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	previous := a.GetFocus()
 	table := tview.NewTable().SetFixed(1, 0).SetSelectable(true, false)
 	filter := tview.NewInputField().SetLabel("Filter: ")
 	help := tview.NewTextView()
 	status := tview.NewTextView()
+	summary := tview.NewTextView()
 	layout := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(filter, 1, 0, false).
 		AddItem(table, 0, 1, true).
+		AddItem(summary, 1, 0, false).
 		AddItem(help, 1, 0, false).
 		AddItem(status, 1, 0, false)
 	layout.SetBorder(true).SetTitle(tview.Escape(extensions.PlainText(result.Title)))
@@ -64,8 +67,9 @@ func (a *App) showExternalTable(ctx context.Context, result extensions.Table, in
 				controls += " [on]"
 			}
 		}
-		rows = externalTableOrder(result.Rows, filter.GetText(), column, descending, toggle)
-		help.SetText(fmt.Sprintf("%d/%d rows  %s", len(rows), len(result.Rows), controls))
+		rows = externalTableOrder(result.Rows, filter.GetText(), column, descending, toggle, result.ColumnStyle(column))
+		summary.SetText(externalTableSummary(result, rows))
+		help.SetText(controls)
 		table.Clear()
 		for i, header := range result.Columns {
 			label := extensions.PlainText(header)
@@ -112,6 +116,9 @@ func (a *App) showExternalTable(ctx context.Context, result extensions.Table, in
 		case tcell.KeyEscape, tcell.KeyBackspace, tcell.KeyBackspace2:
 			cancel()
 			a.closeExternalPage(externalTablePage, previous)
+			if back != nil {
+				back()
+			}
 			return nil
 		case tcell.KeyRune:
 			for _, key := range result.SortKeys {
@@ -127,6 +134,8 @@ func (a *App) showExternalTable(ctx context.Context, result extensions.Table, in
 				return nil
 			}
 			switch event.Rune() {
+			case 'g', 'G':
+				return tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone)
 			case '/':
 				a.SetFocus(filter)
 				return nil
@@ -214,6 +223,8 @@ func styleExternalCell(cell *tview.TableCell, style, value string) {
 		default:
 			cell.SetTextColor(theme.Colors.Secondary)
 		}
+	case "memory":
+		cell.SetTextColor(theme.GetUsageColor(extensions.MemoryPercent(value)))
 	case "usage":
 		if usage, err := strconv.ParseFloat(value, 64); err == nil {
 			cell.SetTextColor(theme.GetUsageColor(usage)).SetAlign(tview.AlignRight)
@@ -221,7 +232,7 @@ func styleExternalCell(cell *tview.TableCell, style, value string) {
 	}
 }
 
-func externalTableOrder(values [][]string, query string, column int, descending bool, toggle *extensions.TableToggle) []int {
+func externalTableOrder(values [][]string, query string, column int, descending bool, toggle *extensions.TableToggle, style string) []int {
 	query = strings.ToLower(strings.TrimSpace(query))
 	rows := make([]int, 0, len(values))
 	for index, cells := range values {
@@ -238,6 +249,10 @@ func externalTableOrder(values [][]string, query string, column int, descending 
 	// Treat a column as numeric only when every visible value is numeric.
 	numbers := make(map[int]float64, len(rows))
 	for _, row := range rows {
+		if style == "memory" {
+			numbers[row] = extensions.MemoryPercent(values[row][column])
+			continue
+		}
 		value, err := strconv.ParseFloat(values[row][column], 64)
 		if err != nil || math.IsNaN(value) {
 			numbers = nil
@@ -256,6 +271,39 @@ func externalTableOrder(values [][]string, query string, column int, descending 
 		return strings.ToLower(values[left][column]) < strings.ToLower(values[right][column])
 	})
 	return rows
+}
+
+func externalTableSummary(table extensions.Table, rows []int) string {
+	summary := fmt.Sprintf("Showing %d/%d rows", len(rows), len(table.Rows))
+	if toggle := table.Toggle; toggle != nil {
+		matching := 0
+		for _, row := range table.Rows {
+			if strings.EqualFold(strings.TrimSpace(row[toggle.Column]), toggle.Value) {
+				matching++
+			}
+		}
+		summary += fmt.Sprintf("  •  %d %s", matching, extensions.PlainText(toggle.Value))
+	}
+	for _, col := range table.TotalColumns {
+		label := extensions.PlainText(table.Columns[col])
+		switch table.ColumnStyle(col) {
+		case "usage":
+			var total float64
+			for _, row := range rows {
+				value, _ := strconv.ParseFloat(table.Rows[row][col], 64)
+				total += value
+			}
+			summary += fmt.Sprintf("  •  Σ%s %.1f%%", strings.TrimSuffix(label, " %"), total)
+		case "memory":
+			var used, total int64
+			for _, row := range rows {
+				u, t := extensions.MemoryBytes(table.Rows[row][col])
+				used, total = used+u, total+t
+			}
+			summary += fmt.Sprintf("  •  Σ%s %s / %s", label, display.FormatBytes(used), display.FormatBytes(total))
+		}
+	}
+	return summary
 }
 
 func (a *App) jumpToExternalGuest(input extensions.Input, ref extensions.GuestRef) bool {

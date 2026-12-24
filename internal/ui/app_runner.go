@@ -36,8 +36,13 @@ func RunApp(ctx context.Context, client *api.Client, cfg *config.Config, configP
 	}
 	app.SetPluginCatalog(catalog)
 
+	for i, id := range missing {
+		if id == "guest-insights" {
+			missing[i] = "guest-insights (install the external package)"
+		}
+	}
 	if len(missing) > 0 {
-		fmt.Println(display.IconText("⚠️", fmt.Sprintf("Unknown plugins requested: %s", strings.Join(missing, ", ")), cfg.ShowIcons))
+		fmt.Println(display.IconText("⚠️", fmt.Sprintf("Unavailable plugins: %s", strings.Join(missing, ", ")), cfg.ShowIcons))
 	}
 
 	if err := app.InitializePlugins(ctx, pluginInstances); err != nil {
