@@ -57,11 +57,6 @@ func NewExecutor(config Config, sshClient SSHClient, apiClient ProxmoxAPIClient)
 	}
 }
 
-// SetSSHClient updates the SSH client used by the executor.
-func (e *Executor) SetSSHClient(sshClient SSHClient) {
-	e.sshClient = sshClient
-}
-
 // ExecuteHostCommand executes a command on a Proxmox host via SSH
 func (e *Executor) ExecuteHostCommand(ctx context.Context, host, command string) ExecutionResult {
 	start := time.Now()
@@ -156,115 +151,6 @@ func (e *Executor) ExecuteVMCommand(ctx context.Context, vm VM, command string) 
 	}
 
 	return e.finishExecution(result, output, err)
-}
-
-// ExecuteTemplatedCommand executes a command with parameters filled in
-func (e *Executor) ExecuteTemplatedCommand(ctx context.Context, targetType TargetType, host string, templateCmd string, params map[string]string) ExecutionResult {
-	start := time.Now()
-
-	result := ExecutionResult{
-		Command: templateCmd,
-	}
-
-	// Parse and fill template
-	template := ParseTemplate(templateCmd)
-	filledCmd, err := template.FillTemplate(params)
-	if err != nil {
-		result.Error = fmt.Errorf("template error: %w", err)
-		result.Duration = time.Since(start)
-		return result
-	}
-
-	result.Command = filledCmd
-
-	// Execute based on target type
-	switch targetType {
-	case TargetHost:
-		return e.ExecuteHostCommand(ctx, host, filledCmd)
-	case TargetContainer:
-		result.Error = fmt.Errorf("use ExecuteTemplatedContainerCommand for container targets")
-		result.Duration = time.Since(start)
-		return result
-	case TargetVM:
-		result.Error = fmt.Errorf("use ExecuteTemplatedVMCommand for VM targets")
-		result.Duration = time.Since(start)
-		return result
-	default:
-		result.Error = fmt.Errorf("unknown target type: %s", targetType)
-		result.Duration = time.Since(start)
-		return result
-	}
-}
-
-// ExecuteTemplatedContainerCommand executes a templated command in an LXC container.
-func (e *Executor) ExecuteTemplatedContainerCommand(ctx context.Context, host string, containerID int, templateCmd string, params map[string]string) ExecutionResult {
-	start := time.Now()
-
-	result := ExecutionResult{
-		Command: templateCmd,
-	}
-
-	// Parse and fill template
-	template := ParseTemplate(templateCmd)
-	filledCmd, err := template.FillTemplate(params)
-	if err != nil {
-		result.Error = fmt.Errorf("template error: %w", err)
-		result.Duration = time.Since(start)
-		return result
-	}
-
-	result.Command = filledCmd
-
-	// Execute container command
-	return e.ExecuteContainerCommand(ctx, host, containerID, filledCmd)
-}
-
-// ExecuteTemplatedVMCommand executes a templated command in a QEMU VM via guest agent.
-func (e *Executor) ExecuteTemplatedVMCommand(ctx context.Context, vm VM, templateCmd string, params map[string]string) ExecutionResult {
-	start := time.Now()
-
-	result := ExecutionResult{
-		Command: templateCmd,
-	}
-
-	// Parse and fill template
-	template := ParseTemplate(templateCmd)
-	filledCmd, err := template.FillTemplate(params)
-	if err != nil {
-		result.Error = fmt.Errorf("template error: %w", err)
-		result.Duration = time.Since(start)
-		return result
-	}
-
-	result.Command = filledCmd
-
-	// Execute VM command
-	return e.ExecuteVMCommand(ctx, vm, filledCmd)
-}
-
-// GetAllowedCommands returns the whitelist for a target type
-func (e *Executor) GetAllowedCommands(targetType TargetType) []string {
-	return e.validator.GetAllowedCommands(targetType)
-}
-
-// GetAllowedVMCommands returns the whitelist for the provided VM context.
-func (e *Executor) GetAllowedVMCommands(vm VM) []string {
-	return e.validator.GetAllowedVMCommands(vm)
-}
-
-// AddToWhitelist adds a command to the in-memory whitelist for a target type.
-// This change is session-only and does not persist to the config file.
-func (e *Executor) AddToWhitelist(targetType TargetType, command string) {
-	switch targetType {
-	case TargetHost:
-		e.config.AllowedCommands.Host = append([]string{command}, e.config.AllowedCommands.Host...)
-	case TargetContainer:
-		e.config.AllowedCommands.Container = append([]string{command}, e.config.AllowedCommands.Container...)
-	case TargetVM:
-		e.config.AllowedCommands.VM = append([]string{command}, e.config.AllowedCommands.VM...)
-	}
-	// Refresh the validator so it picks up the new entry.
-	e.validator = NewValidator(e.config)
 }
 
 // ExecuteCustomHostCommand executes an arbitrary command on a host via SSH without

@@ -13,7 +13,6 @@ This guide explains how to work with the pvetui plugin system, including enablin
 The repository currently ships with the following built-in plugins:
 
 - `community-scripts`: exposes the community script installer from the node context menu
-- `command-runner`: execute whitelisted commands on Proxmox hosts via SSH
 - `ansible`: generate inventory from current nodes/guests and run Ansible workflows
 
 ```yaml
@@ -21,10 +20,9 @@ plugins:
   enabled:
     - "ansible"
     - "community-scripts"
-    - "command-runner"
 ```
 
-Restart pvetui after editing the configuration to apply the change. If an unknown plugin ID is listed, the application prints a warning similar to `⚠️ Unknown plugins requested: my-plugin` during startup.
+Restart pvetui after editing the configuration to apply the change. If an unknown plugin ID is listed, the application prints a warning similar to `⚠️ Unavailable plugins: my-plugin` during startup.
 
 ## Ansible Toolkit Plugin
 
@@ -119,11 +117,11 @@ Notes:
 
 ## Command Runner Plugin
 
-The `command-runner` plugin enables secure execution of whitelisted commands on Proxmox hosts via SSH. When enabled, it adds a **Run Command (SSH)** action (shortcut: `c`) to the node context menu that appears when a node is online.
+Command Runner is an external package. Follow the [installation instructions](EXTERNAL_PLUGIN_API.md#process-and-message-lifecycle) and enable `command-runner`. It adds **Run Command** (`C`) to supported node and guest context menus.
 
 ### Features
 
-- **Whitelisted commands**: Only pre-approved commands can be executed for security
+- **Approved and custom commands**: Select an approved template or enter a custom command explicitly
 - **Template support**: Commands can include parameters (e.g., `systemctl status {service}`)
 - **Input validation**: Parameters are sanitized to prevent shell injection
 - **Output display**: Command results shown in scrollable modal with timing info
@@ -172,17 +170,17 @@ ssh_user: root  # SSH username for command execution
 
 ### Security Considerations
 
-- Commands are validated against a strict whitelist before execution
+- pvetui validates catalog selections against the allowlist and runs custom commands only when explicitly selected
 - Parameters cannot contain shell metacharacters (`;`, `|`, `$`, `` ` ``, etc.)
 - SSH uses `InsecureIgnoreHostKey` in the initial implementation (TODO: implement proper known_hosts verification)
 - All output is size-limited to prevent memory exhaustion
 
 ### Usage
 
-1. Enable the plugin in your config (see above)
+1. Install and enable the plugin
 2. Restart pvetui
-3. Navigate to a node in the Nodes view
-4. Press `c` (or select from context menu) to run a command
+3. Navigate to a node or guest
+4. Open the context menu and press `C` or choose **Run Command**
 5. Choose from the list of whitelisted commands
 6. If the command has parameters (e.g., `{service}`), fill in the form
 7. View the output in the scrollable result modal; closing it drops you back into the command list so you can run another command immediately.

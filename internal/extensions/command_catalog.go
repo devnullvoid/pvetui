@@ -14,8 +14,6 @@ import (
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
 
-const commandCatalogOperation = "commands.catalog"
-
 func commandNames(input Input, scope string) ([]string, error) {
 	validator := commandrunner.NewValidator(commandrunner.DefaultConfig())
 	var names []string
@@ -59,18 +57,6 @@ func describeCommandOptions(choices []PromptChoice) {
 			choices[i].Description = commandrunner.GetCommandDescription(choices[i].Value)
 		}
 	}
-}
-
-func commandCatalog(input Input, scope string) (any, error) {
-	names, err := commandNames(input, scope)
-	if err != nil {
-		return nil, err
-	}
-	rows := make([][]string, 0, len(names))
-	for _, name := range names {
-		rows = append(rows, []string{name, commandrunner.GetCommandDescription(name)})
-	}
-	return rows, nil
 }
 
 const commandRunOperation = "commands.run"

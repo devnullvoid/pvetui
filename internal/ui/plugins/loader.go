@@ -8,7 +8,6 @@ import (
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/ui/components"
 	"github.com/devnullvoid/pvetui/internal/ui/plugins/ansible"
-	"github.com/devnullvoid/pvetui/internal/ui/plugins/commandrunner"
 	"github.com/devnullvoid/pvetui/internal/ui/plugins/communityscripts"
 )
 
@@ -16,7 +15,6 @@ type factory func() components.Plugin
 
 var registry = map[string]factory{
 	ansible.PluginID:          func() components.Plugin { return ansible.New() },
-	commandrunner.PluginID:    func() components.Plugin { return commandrunner.New() },
 	communityscripts.PluginID: func() components.Plugin { return communityscripts.New() },
 }
 
@@ -31,22 +29,12 @@ func WithInstalled(cfg *config.Config, manifests []extensions.Manifest) ([]compo
 	metadata := AvailableMetadata()
 	for _, manifest := range manifests {
 		_, builtIn := registry[manifest.ID]
-		if (builtIn && manifest.ID != commandrunner.PluginID) || extensions.CanonicalID(manifest.ID) != manifest.ID {
+		if builtIn || extensions.CanonicalID(manifest.ID) != manifest.ID {
 			continue
 		}
 		instance := components.NewExternalPlugin(manifest, filepath.Join(extensions.Directory(), manifest.ID))
 		external[manifest.ID] = instance
-		info := Info{ID: manifest.ID, Name: instance.Name(), Description: instance.Description()}
-		if builtIn {
-			for i := range metadata {
-				if metadata[i].ID == manifest.ID {
-					metadata[i] = info
-					break
-				}
-			}
-		} else {
-			metadata = append(metadata, info)
-		}
+		metadata = append(metadata, Info{ID: manifest.ID, Name: instance.Name(), Description: instance.Description()})
 	}
 	sort.Slice(metadata, func(i, j int) bool { return metadata[i].Name < metadata[j].Name })
 	instances, missing := resolveWithInstalled(cfg.Plugins.Enabled, external)

@@ -87,9 +87,9 @@ func TestAvailableMetadata(t *testing.T) {
 	require.True(t, foundCommunity)
 }
 
-func TestInstalledCommandRunnerReplacesBuiltinAndAcceptsPreviewAlias(t *testing.T) {
+func TestCommandRunnerRequiresExternalPackage(t *testing.T) {
 	cfg := &config.Config{}
-	cfg.Plugins.Enabled = []string{"command-runner", "command-runner-preview"}
+	cfg.Plugins.Enabled = []string{"command-runner"}
 	plugins, missing, catalog := WithInstalled(cfg, []extensions.Manifest{{ID: "command-runner", Name: "Installed runner"}})
 	require.Empty(t, missing)
 	require.Len(t, plugins, 1)
@@ -102,4 +102,8 @@ func TestInstalledCommandRunnerReplacesBuiltinAndAcceptsPreviewAlias(t *testing.
 		}
 	}
 	require.Equal(t, 1, count)
+
+	plugins, missing, _ = WithInstalled(cfg, nil)
+	require.Empty(t, plugins)
+	require.Equal(t, []string{"command-runner"}, missing)
 }

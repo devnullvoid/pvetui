@@ -37,8 +37,8 @@ func RunApp(ctx context.Context, client *api.Client, cfg *config.Config, configP
 	app.SetPluginCatalog(catalog)
 
 	for i, id := range missing {
-		if id == "guest-insights" {
-			missing[i] = "guest-insights (install the external package)"
+		if id == "guest-insights" || id == "command-runner" {
+			missing[i] = id + " (install the external package)"
 		}
 	}
 	if len(missing) > 0 {

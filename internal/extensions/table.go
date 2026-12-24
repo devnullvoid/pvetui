@@ -242,9 +242,6 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 			}
 			return rows, err
 		}
-		if operation == commandCatalogOperation {
-			return commandCatalog(input, action.Scope)
-		}
 		if operation != "node.guests" || action.Scope != "node" {
 			return nil, fmt.Errorf("host operation unavailable")
 		}

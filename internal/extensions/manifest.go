@@ -149,13 +149,10 @@ func ReadManifest(dir string) (Manifest, error) {
 			return Manifest{}, fmt.Errorf("guest_agent_status requires node guest inventory")
 		}
 		for _, operation := range action.HostOperations {
-			if operation == commandCatalogOperation && action.Scope == "global" {
-				return Manifest{}, fmt.Errorf("commands.catalog requires node or guest scope")
-			}
 			if operation == commandRunOperation && action.Scope == "global" {
 				return Manifest{}, fmt.Errorf("commands.run requires node or guest scope")
 			}
-			if operation != "node.guests" && operation != commandCatalogOperation && operation != commandRunOperation && operation != promptOperation {
+			if operation != "node.guests" && operation != commandRunOperation && operation != promptOperation {
 				return Manifest{}, fmt.Errorf("unsupported host operation %q", operation)
 			}
 		}
@@ -185,9 +182,6 @@ func PackageDir(id string) (string, error) {
 
 // CanonicalID resolves configuration aliases retained for existing users.
 func CanonicalID(id string) string {
-	if id == "command-runner-preview" {
-		return "command-runner"
-	}
 	if id == "demo-guest-list" {
 		return "guest-insights"
 	}

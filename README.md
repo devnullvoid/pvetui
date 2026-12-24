@@ -285,11 +285,14 @@ External plugins declare their actions and text inputs in a manifest. They can s
 
 Guest Insights requires the external package. Existing configurations using `guest-insights` or its legacy alias `demo-guest-list` continue to enable it once installed. In the node menu, press `I` to open Guest Insights. The report starts with running guests. Press `a` to include stopped guests or `r` to refresh metrics. The Agent column shows QEMU guest-agent status and uses N/A for LXC. Sort directly with `n` (name), `c` (CPU), `m` (memory), `u` (uptime), or `i` (ID). Uptime is displayed as days, hours, and minutes. In external reports, press `/` to filter, `s` to move the sort to the next column, `S` to reverse the sort, and Enter on a guest-linked row to open that guest. Pass an initial search from the CLI with `--set search=VALUE`. Plugin progress is written to stderr so JSON output can be piped to another command. Installed native plugins run with your local user's privileges.
 
+#### External Command Runner
+
+Command Runner requires the external package. Existing `command-runner` enablement still applies after you [build and install it](docs/EXTERNAL_PLUGIN_API.md#process-and-message-lifecycle).
+
 #### Built-in Plugins
 
 - **`ansible`**: Global-menu Ansible toolkit with pvetui YAML/INI inventory generation, optional `community.proxmox.proxmox` dynamic inventory support, ad-hoc module execution, playbook execution, and SSH setup guidance
 - **`community-scripts`**: Adds the popular Community Scripts installer to node context menus and CLI mode
-- **`command-runner`**: Execute whitelisted commands on Proxmox hosts via SSH (requires SSH key setup)
 
 #### Enabling Plugins
 
