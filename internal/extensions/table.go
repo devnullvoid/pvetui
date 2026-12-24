@@ -53,6 +53,7 @@ type Table struct {
 	SortKeys      []TableSort  `json:"sort_keys,omitempty"`
 	TotalColumns  []int        `json:"total_columns,omitempty"`
 	OutputView    bool         `json:"output_view,omitempty"`
+	CommandFailed bool         `json:"-"`
 	SaveCommand   func() error `json:"-"`
 	RepeatOnClose bool         `json:"repeat_on_close,omitempty"`
 }
@@ -206,6 +207,7 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 		input.Values = make(map[string]string)
 	}
 	commandRequested := false
+	commandFailed := false
 	host := func(ctx context.Context, event pluginEvent) (any, error) {
 		operation := event.Operation
 		if !slices.Contains(action.HostOperations, operation) {
@@ -229,8 +231,12 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 				return nil, fmt.Errorf("custom commands require the Command Runner package")
 			}
 			rows, err := runSelectedCommand(ctx, input, action.Scope, commandHost)
+			if err == nil {
+				commandFailed = !slices.Equal(rows[2], []string{"Exit code", "0"}) ||
+					slices.ContainsFunc(rows, func(row []string) bool { return row[0] == "Error" })
+			}
 			if err == nil && storage != "" && prompt != nil && input.Values["command"] == CustomCommandChoice &&
-				len(rows) >= 3 && slices.Equal(rows[2], []string{"Exit code", "0"}) {
+				!commandFailed {
 				command := input.Values["custom-command"]
 				save = func() error { return saveCommand(storage, command) }
 			}
@@ -259,6 +265,7 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 		return Table{}, err
 	}
 	table.SaveCommand = save
+	table.CommandFailed = commandFailed
 	return table, nil
 }
 
@@ -281,6 +288,10 @@ func promptValue(ctx context.Context, action Action, input *Input, event pluginE
 		choices = nil
 	}
 	if action.RunsCommand() && field.ID == "command" {
+		field.Label = "Approved command on " + input.Node
+		if input.Guest != nil {
+			field.Label = fmt.Sprintf("Approved command on guest %d (%s)", input.Guest.ID, input.Node)
+		}
 		choices = CommandOptions(*input, action.Scope)
 		if len(choices) == 0 {
 			return "", fmt.Errorf("no approved commands for this target")

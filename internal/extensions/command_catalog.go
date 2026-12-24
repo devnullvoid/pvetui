@@ -159,8 +159,6 @@ func runSelectedCommand(ctx context.Context, input Input, scope string, host Com
 		JumpHost: commandrunner.JumpHostConfig{Addr: jump.Addr, User: jump.User, KeyPath: jump.Keyfile, Port: jump.Port},
 	})
 	executor := commandrunner.NewExecutor(cfg, ssh, commandrunner.NewAPIClientAdapter(host.Client))
-	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
-	defer cancel()
 
 	address := host.Address
 	if address == "" {
@@ -184,7 +182,10 @@ func runSelectedCommand(ctx context.Context, input Input, scope string, host Com
 		}
 	case input.Guest.Type == api.VMTypeQemu:
 		guest := input.Guest
-		if host.Client.GuestAgentStatus(ctx, input.Node, guest.ID, true) != "running" {
+		probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		agentStatus := host.Client.GuestAgentStatus(probeCtx, input.Node, guest.ID, true)
+		cancel()
+		if agentStatus != "running" {
 			return nil, fmt.Errorf("QEMU guest agent did not respond")
 		}
 		vm := commandrunner.VM{ID: guest.ID, Node: input.Node, Type: guest.Type, Status: guest.Status, OSType: guest.OSType, AgentEnabled: true, AgentRunning: true}
@@ -196,10 +197,10 @@ func runSelectedCommand(ctx context.Context, input Input, scope string, host Com
 	default:
 		return nil, fmt.Errorf("unsupported guest type")
 	}
-	if result.Error != nil {
-		return nil, fmt.Errorf("command failed: %w", result.Error)
-	}
 	rows := [][]string{{"Command", command}, {"Duration", result.Duration.Round(time.Millisecond).String()}, {"Exit code", strconv.Itoa(result.ExitCode)}}
+	if result.Error != nil {
+		rows = append(rows, []string{"Error", result.Error.Error()})
+	}
 	for line := range strings.SplitSeq(strings.TrimRight(result.Output, "\r\n"), "\n") {
 		if len(rows) >= 9999 {
 			result.Truncated = true

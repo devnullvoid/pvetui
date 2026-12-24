@@ -117,14 +117,23 @@ func runPluginAction(cmd *cobra.Command, args []string) error {
 			commandHost.Address = node.IP
 		}
 	}
-	table, err := extensions.RunTable(ctx, dir, action, input, func(message string) {
+	runCtx := ctx
+	if action.RunsCommand() {
+		var finish context.CancelFunc
+		runCtx, finish = context.WithTimeout(cmd.Context(), 40*time.Second)
+		defer finish()
+	}
+	table, err := extensions.RunTable(runCtx, dir, action, input, func(message string) {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), extensions.PlainText(message))
 	}, commandHost, nil)
 	if err != nil {
 		return err
 	}
 	if getOutputFormat(cmd) != outputTable {
-		return writeJSON(cmd.OutOrStdout(), table, "  ")
+		if err := writeJSON(cmd.OutOrStdout(), table, "  "); err != nil {
+			return err
+		}
+		return pluginCommandStatus(table)
 	}
 	writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
 	for i, heading := range table.Columns {
@@ -139,6 +148,13 @@ func runPluginAction(cmd *cobra.Command, args []string) error {
 	}
 	if err := writer.Flush(); err != nil {
 		return fmt.Errorf("write plugin table: %w", err)
+	}
+	return pluginCommandStatus(table)
+}
+
+func pluginCommandStatus(table extensions.Table) error {
+	if table.CommandFailed {
+		return fmt.Errorf("remote command failed")
 	}
 	return nil
 }

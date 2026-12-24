@@ -92,7 +92,7 @@ func (p *externalPlugin) run(ctx context.Context, app *App, action extensions.Ac
 		address = node.IP
 	}
 	if action.PromptsForValues() || !slices.ContainsFunc(action.Fields, func(field extensions.Field) bool { return !field.CLIOnly }) {
-		p.execute(ctx, app, action, input, client, address)
+		p.execute(ctx, app, action, input, client, address, "")
 		return
 	}
 
@@ -115,7 +115,7 @@ func (p *externalPlugin) run(ctx context.Context, app *App, action extensions.Ac
 			return
 		}
 		closeForm()
-		p.execute(ctx, app, action, input, client, address)
+		p.execute(ctx, app, action, input, client, address, "")
 	})
 	form.AddButton("Cancel", closeForm)
 	form.SetCancelFunc(closeForm)
@@ -123,7 +123,7 @@ func (p *externalPlugin) run(ctx context.Context, app *App, action extensions.Ac
 	app.SetFocus(form)
 }
 
-func (p *externalPlugin) execute(ctx context.Context, app *App, action extensions.Action, input extensions.Input, client *api.Client, address string) {
+func (p *externalPlugin) execute(ctx context.Context, app *App, action extensions.Action, input extensions.Input, client *api.Client, address, selectedCommand string) {
 	runCtx, cancel := context.WithCancel(ctx)
 	previous := app.GetFocus()
 	progress := tview.NewTextView().SetText("Running plugin. Esc to cancel.")
@@ -148,10 +148,18 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 				app.QueueUpdateDraw(func() { progress.SetText(extensions.PlainText(message) + "\nEsc to cancel.") })
 			}
 		}, extensions.CommandHost{Client: client, Config: app.Config(), Address: address}, func(promptCtx context.Context, field extensions.Field, choices []extensions.PromptChoice, allowBack bool) (string, error) {
-			return app.promptExternalValue(promptCtx, field, choices, allowBack, progress, func() {
+			selected := ""
+			if action.RunsCommand() && field.ID == "command" {
+				selected = selectedCommand
+			}
+			value, err := app.promptExternalValue(promptCtx, field, choices, allowBack, selected, progress, func() {
 				cancel()
 				app.closeExternalPage(externalProgressPage, previous)
 			})
+			if err == nil && action.RunsCommand() && field.ID == "command" {
+				selectedCommand = value
+			}
+			return value, err
 		})
 		if runCtx.Err() != nil {
 			return
@@ -204,7 +212,7 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 			}
 			var back func()
 			if result.RepeatOnClose && action.PromptsForValues() {
-				back = func() { p.execute(ctx, app, action, input, client, address) }
+				back = func() { p.execute(ctx, app, action, input, client, address, selectedCommand) }
 			}
 			if result.OutputView {
 				app.showExternalOutput(result, back)

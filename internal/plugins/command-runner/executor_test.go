@@ -2,6 +2,7 @@ package commandrunner
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -193,6 +194,19 @@ func TestCustomContainerCommandKeepsShellInsideContainer(t *testing.T) {
 	executor := NewExecutor(DefaultConfig(), sshClient, nil)
 	result := executor.ExecuteCustomContainerCommand(t.Context(), "pve", 101, command)
 	if result.Error != nil || result.Output != "helloLinux" {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+}
+
+func TestExecutorPreservesBoundedOutputOnFailure(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.MaxOutputSize = 7
+	sshClient := &MockSSHClient{ExecuteFunc: func(context.Context, string, string) (string, error) {
+		return "partial output", fmt.Errorf("failure")
+	}}
+	executor := NewExecutor(cfg, sshClient, nil)
+	result := executor.ExecuteCustomHostCommand(t.Context(), "pve", "printf partial")
+	if result.Error == nil || result.Output != "partial" || !result.Truncated || result.ExitCode != -1 {
 		t.Fatalf("unexpected result: %+v", result)
 	}
 }

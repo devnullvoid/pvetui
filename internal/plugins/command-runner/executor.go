@@ -2,6 +2,7 @@ package commandrunner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -84,20 +85,7 @@ func (e *Executor) ExecuteHostCommand(ctx context.Context, host, command string)
 	output, err := e.sshClient.ExecuteCommand(ctx, host, command)
 	result.Duration = time.Since(start)
 
-	if err != nil {
-		result.Error = fmt.Errorf("execution failed: %w", err)
-		return result
-	}
-
-	// Enforce output size limit
-	if len(output) > e.config.MaxOutputSize {
-		result.Output = output[:e.config.MaxOutputSize]
-		result.Truncated = true
-	} else {
-		result.Output = output
-	}
-
-	return result
+	return e.finishExecution(result, output, err)
 }
 
 // ExecuteContainerCommand executes a command in an LXC container via SSH to the host.
@@ -124,20 +112,7 @@ func (e *Executor) ExecuteContainerCommand(ctx context.Context, host string, con
 	output, err := e.sshClient.ExecuteContainerCommand(ctx, host, containerID, command)
 	result.Duration = time.Since(start)
 
-	if err != nil {
-		result.Error = fmt.Errorf("execution failed: %w", err)
-		return result
-	}
-
-	// Enforce output size limit
-	if len(output) > e.config.MaxOutputSize {
-		result.Output = output[:e.config.MaxOutputSize]
-		result.Truncated = true
-	} else {
-		result.Output = output
-	}
-
-	return result
+	return e.finishExecution(result, output, err)
 }
 
 // ExecuteVMCommand executes a command in a QEMU VM via guest agent
@@ -174,30 +149,13 @@ func (e *Executor) ExecuteVMCommand(ctx context.Context, vm VM, command string) 
 	result.Duration = time.Since(start)
 	result.ExitCode = exitCode
 
-	if err != nil {
-		result.Error = fmt.Errorf("execution failed: %w", err)
-		// Include stderr in output if available
-		if stderr != "" {
-			result.Output = stderr
-		}
-		return result
-	}
-
 	// Combine stdout and stderr
 	output := stdout
 	if stderr != "" {
 		output = stdout + "\n--- stderr ---\n" + stderr
 	}
 
-	// Enforce output size limit
-	if len(output) > e.config.MaxOutputSize {
-		result.Output = output[:e.config.MaxOutputSize]
-		result.Truncated = true
-	} else {
-		result.Output = output
-	}
-
-	return result
+	return e.finishExecution(result, output, err)
 }
 
 // ExecuteTemplatedCommand executes a command with parameters filled in
@@ -323,19 +281,7 @@ func (e *Executor) ExecuteCustomHostCommand(ctx context.Context, host, command s
 	output, err := e.sshClient.ExecuteCommand(ctx, host, command)
 	result.Duration = time.Since(start)
 
-	if err != nil {
-		result.Error = fmt.Errorf("execution failed: %w", err)
-		return result
-	}
-
-	if len(output) > e.config.MaxOutputSize {
-		result.Output = output[:e.config.MaxOutputSize]
-		result.Truncated = true
-	} else {
-		result.Output = output
-	}
-
-	return result
+	return e.finishExecution(result, output, err)
 }
 
 // ExecuteCustomContainerCommand executes an arbitrary command in an LXC container via
@@ -351,19 +297,7 @@ func (e *Executor) ExecuteCustomContainerCommand(ctx context.Context, host strin
 	output, err := e.sshClient.ExecuteContainerCommand(ctx, host, containerID, "/bin/sh -c "+shellQuoteArg(command))
 	result.Duration = time.Since(start)
 
-	if err != nil {
-		result.Error = fmt.Errorf("execution failed: %w", err)
-		return result
-	}
-
-	if len(output) > e.config.MaxOutputSize {
-		result.Output = output[:e.config.MaxOutputSize]
-		result.Truncated = true
-	} else {
-		result.Output = output
-	}
-
-	return result
+	return e.finishExecution(result, output, err)
 }
 
 // ExecuteCustomVMCommand executes an arbitrary command in a QEMU VM via the guest
@@ -388,26 +322,30 @@ func (e *Executor) ExecuteCustomVMCommand(ctx context.Context, vm VM, command st
 	result.Duration = time.Since(start)
 	result.ExitCode = exitCode
 
-	if err != nil {
-		result.Error = fmt.Errorf("execution failed: %w", err)
-		if stderr != "" {
-			result.Output = stderr
-		}
-		return result
-	}
-
 	output := stdout
 	if stderr != "" {
 		output = stdout + "\n--- stderr ---\n" + stderr
 	}
 
+	return e.finishExecution(result, output, err)
+}
+
+func (e *Executor) finishExecution(result ExecutionResult, output string, err error) ExecutionResult {
+	if err != nil {
+		result.Error = fmt.Errorf("execution failed: %w", err)
+		var exit interface{ ExitStatus() int }
+		if errors.As(err, &exit) {
+			result.ExitCode = exit.ExitStatus()
+		} else if result.ExitCode == 0 {
+			result.ExitCode = -1
+		}
+	}
 	if len(output) > e.config.MaxOutputSize {
 		result.Output = output[:e.config.MaxOutputSize]
 		result.Truncated = true
 	} else {
 		result.Output = output
 	}
-
 	return result
 }
 

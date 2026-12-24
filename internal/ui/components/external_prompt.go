@@ -10,7 +10,7 @@ import (
 	"github.com/rivo/tview"
 )
 
-func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, choices []extensions.PromptChoice, allowBack bool, previous tview.Primitive, cancel func()) (string, error) {
+func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, choices []extensions.PromptChoice, allowBack bool, selected string, previous tview.Primitive, cancel func()) (string, error) {
 	reply := make(chan string, 1)
 	a.QueueUpdateDraw(func() {
 		if ctx.Err() != nil {
@@ -40,7 +40,7 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 			}
 			list.ShowSecondaryText(showDescriptions)
 			list.SetBorder(true).SetTitle(title + " (Esc to cancel)")
-			for _, choice := range choices {
+			for index, choice := range choices {
 				label := choice.Label
 				if label == "" {
 					label = choice.Value
@@ -50,6 +50,9 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 					shortcut = '!'
 				}
 				list.AddItem(tview.Escape(extensions.PlainText(label)), tview.Escape(choiceDescription(choice)), shortcut, nil)
+				if choice.Value == selected {
+					list.SetCurrentItem(index)
+				}
 			}
 			list.SetSelectedFunc(func(index int, _, _ string, _ rune) {
 				if index >= 0 && index < len(choices) {
