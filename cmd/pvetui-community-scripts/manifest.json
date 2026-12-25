@@ -9,12 +9,17 @@
       "scope": "node",
       "shortcut": "i",
       "host_operations": [
-        "ui.prompt"
+        "ui.prompt",
+        "community-scripts.install"
       ],
       "fields": [
         {
           "id": "mode",
           "label": "Community Scripts"
+        },
+        {
+          "id": "install-choice",
+          "label": "Script details · Tab to choose an action"
         },
         {
           "id": "query",
@@ -36,12 +41,17 @@
       "scope": "guest",
       "shortcut": "i",
       "host_operations": [
-        "ui.prompt"
+        "ui.prompt",
+        "community-scripts.install"
       ],
       "fields": [
         {
           "id": "mode",
           "label": "Community Scripts"
+        },
+        {
+          "id": "install-choice",
+          "label": "Script details · Tab to choose an action"
         },
         {
           "id": "query",

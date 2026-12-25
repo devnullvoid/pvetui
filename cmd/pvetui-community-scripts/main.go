@@ -3,6 +3,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -90,21 +91,34 @@ func catalogMatches(scripts []communityscripts.Script, query, category string, g
 	})
 }
 
-func browse(decoder *json.Decoder, encoder *json.Encoder, guest bool, fetch func() ([]communityscripts.Script, error), enrich func(communityscripts.Script) communityscripts.Script, failure func(error) error) error {
+var errInstalled = errors.New("installation completed")
+
+func browse(decoder *json.Decoder, encoder *json.Encoder, guest bool, fetch func() ([]communityscripts.Script, error), enrich func(communityscripts.Script) communityscripts.Script, failure func(error) error) (result error) {
+	defer func() {
+		if errors.Is(result, errInstalled) {
+			result = encoder.Encode(extensions.Table{
+				Title: "Community Scripts", Columns: []string{"Status"},
+				Rows: [][]string{{"Installation completed successfully."}}, OutputView: true,
+			})
+		} else if result != nil {
+			result = failure(result)
+		}
+	}()
+
 	var catalog []communityscripts.Script
 	loaded := false
 	modes := browseModes(guest)
 	for {
 		mode, err := prompt(decoder, encoder, "mode", modes, false, false, "")
 		if err != nil {
-			return failure(err)
+			return err
 		}
 		if !slices.Contains(modes, mode) {
-			return failure(fmt.Errorf("unknown catalog category"))
+			return fmt.Errorf("unknown catalog category")
 		}
 		if mode == "Install by path" {
 			if err := browsePath(decoder, encoder, guest, enrich); err != nil {
-				return failure(err)
+				return err
 			}
 			continue
 		}
@@ -117,12 +131,12 @@ func browse(decoder *json.Decoder, encoder *json.Encoder, guest bool, fetch func
 		if !loaded {
 			catalog, err = loadCatalog(encoder, fetch)
 			if err != nil {
-				return failure(err)
+				return err
 			}
 			loaded = true
 		}
-		if err := browseMatches(decoder, encoder, catalogMatches(catalog, "", category, guest), enrich); err != nil {
-			return failure(err)
+		if err := browseMatches(decoder, encoder, catalogMatches(catalog, "", category, guest), enrich, guest); err != nil {
+			return err
 		}
 	}
 }
@@ -143,13 +157,13 @@ func browsePath(decoder *json.Decoder, encoder *json.Encoder, guest bool, enrich
 			}
 			continue
 		}
-		if err := previewScript(decoder, encoder, enrich(script)); err != nil {
+		if err := previewScript(decoder, encoder, enrich(script), guest); err != nil {
 			return err
 		}
 	}
 }
 
-func browseMatches(decoder *json.Decoder, encoder *json.Encoder, matches []communityscripts.Script, enrich func(communityscripts.Script) communityscripts.Script) error {
+func browseMatches(decoder *json.Decoder, encoder *json.Encoder, matches []communityscripts.Script, enrich func(communityscripts.Script) communityscripts.Script, guest bool) error {
 	if len(matches) == 0 {
 		_, err := prompt(decoder, encoder, "script", nil, true, false, "No matching scripts")
 		return err
@@ -168,19 +182,61 @@ func browseMatches(decoder *json.Decoder, encoder *json.Encoder, matches []commu
 		if index < 0 {
 			return fmt.Errorf("script selection is outside the search results")
 		}
-		if err := previewScript(decoder, encoder, enrich(matches[index])); err != nil {
+		if err := previewScript(decoder, encoder, enrich(matches[index]), guest); err != nil {
 			return err
 		}
 	}
 }
 
-func previewScript(decoder *json.Decoder, encoder *json.Encoder, script communityscripts.Script) error {
+func previewScript(decoder *json.Decoder, encoder *json.Encoder, script communityscripts.Script, guest bool) error {
 	var text strings.Builder
 	fmt.Fprintln(&text, script.Name)
 	for _, row := range detailRows(script) {
 		fmt.Fprintf(&text, "%s: %s\n", row[0], row[1])
 	}
-	_, err := prompt(decoder, encoder, "script", nil, true, false, text.String())
+	var actions []string
+	if !script.IsDisabled && !script.IsDeleted && script.ScriptPath != "" && (!guest || script.SupportsGuestInstall()) {
+		actions = append(actions, "Install")
+		if !guest && communityscripts.UnattendedPreset(script, false) == "generated" {
+			actions = append(actions, "Install with profile defaults")
+		}
+	}
+	choice, err := prompt(decoder, encoder, "install-choice", actions, true, false, text.String())
+	if err != nil || choice == "" {
+		return err
+	}
+	if !slices.Contains(actions, choice) {
+		return fmt.Errorf("invalid install choice")
+	}
+	reference := script.ScriptPath
+	if script.IsDev {
+		reference = "dev:" + reference
+	}
+	if err := encoder.Encode(map[string]any{
+		"type": "host_request", "id": "install", "operation": extensions.CommunityScriptInstallOperation,
+		"reference": reference, "profile_defaults": choice == "Install with profile defaults",
+	}); err != nil {
+		return fmt.Errorf("request script installation: %w", err)
+	}
+	var reply struct {
+		Type   string `json:"type"`
+		ID     string `json:"id"`
+		Error  string `json:"error"`
+		Result bool   `json:"result"`
+	}
+	if err := decoder.Decode(&reply); err != nil {
+		return fmt.Errorf("read installer response: %w", err)
+	}
+	if reply.Type != "host_response" || reply.ID != "install" {
+		return fmt.Errorf("unexpected installer response")
+	}
+	if reply.Result && reply.Error == "" {
+		return errInstalled
+	}
+	if reply.Error == "" {
+		return fmt.Errorf("installer did not report a result")
+	}
+	_, err = prompt(decoder, encoder, "install-choice", nil, true, false, "Installation failed\n\n"+reply.Error)
 	return err
 }
 

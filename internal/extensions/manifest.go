@@ -57,6 +57,9 @@ func (a Action) MenuShortcut() rune {
 
 const promptOperation = "ui.prompt"
 
+// CommunityScriptInstallOperation requests a terminal install on the resolved target.
+const CommunityScriptInstallOperation = "community-scripts.install"
+
 // PromptsForValues reports whether the action can ask for its declared fields during execution.
 func (a Action) PromptsForValues() bool {
 	return slices.Contains(a.HostOperations, promptOperation)
@@ -157,6 +160,12 @@ func ReadManifest(dir string) (Manifest, error) {
 		for _, operation := range action.HostOperations {
 			if operation == commandRunOperation && action.Scope == "global" {
 				return Manifest{}, fmt.Errorf("commands.run requires node or guest scope")
+			}
+			if operation == CommunityScriptInstallOperation {
+				if manifest.ID != "community-scripts" || action.Scope == "global" || action.Scope == "guest" && action.GuestType != "lxc" {
+					return Manifest{}, fmt.Errorf("invalid scope or package for %s", operation)
+				}
+				continue
 			}
 			if operation != "node.guests" && operation != commandRunOperation && operation != promptOperation {
 				return Manifest{}, fmt.Errorf("unsupported host operation %q", operation)

@@ -43,7 +43,7 @@ func TestInteractiveSearchOpensOnlySelectedDetails(t *testing.T) {
 			in := strings.NewReader(`{"protocol_version":1,"action":"install","input":{}}
 {"type":"host_response","id":"mode","result":"Search All Scripts"}
 {"type":"host_response","id":"script","result":"` + tc.selection + `"}
-{"type":"host_response","id":"script","result":""}
+{"type":"host_response","id":"install-choice","result":""}
 {"type":"host_response","id":"script","result":""}
 `)
 			var out bytes.Buffer
@@ -88,5 +88,24 @@ func TestLXCBrowseOnlyOffersAddons(t *testing.T) {
 		strings.Contains(out.String(), "Container Templates") ||
 		!strings.Contains(out.String(), `"preview":"Addon\nReference: tools/addon/addon.sh`) {
 		t.Fatalf("unexpected response: %s, %v", &out, err)
+	}
+}
+
+func TestInteractiveInstallUsesExactFallbackReference(t *testing.T) {
+	in := strings.NewReader(`{"protocol_version":1,"action":"install","input":{}}
+{"type":"host_response","id":"mode","result":"Search All Scripts"}
+{"type":"host_response","id":"script","result":"1. Alpine [ct/alpine.sh]"}
+{"type":"host_response","id":"install-choice","result":"Install"}
+{"type":"host_response","id":"install","result":true}
+`)
+	var out bytes.Buffer
+	err := report(in, &out, func() ([]communityscripts.Script, error) {
+		return []communityscripts.Script{
+			{Name: "Alpine", Slug: "alpine", ScriptPath: "ct/alpine.sh", DiscoveryOnly: true},
+		}, nil
+	}, unchangedDetails)
+	if err != nil || !strings.Contains(out.String(), `"operation":"community-scripts.install","profile_defaults":false,"reference":"ct/alpine.sh"`) ||
+		!strings.Contains(out.String(), "Installation completed successfully.") {
+		t.Fatalf("unexpected installation response: %s, %v", &out, err)
 	}
 }

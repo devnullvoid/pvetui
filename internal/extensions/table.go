@@ -219,6 +219,23 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 			}
 			return promptValue(ctx, action, &input, event, prompt, storage)
 		}
+		if operation == CommunityScriptInstallOperation {
+			if commandHost.InstallCommunityScript == nil {
+				return nil, fmt.Errorf("interactive Community Scripts installation requires the TUI")
+			}
+			choice := "Install"
+			if event.Defaults {
+				choice = "Install with profile defaults"
+			}
+			if input.Values["install-choice"] != choice || event.Reference == "" || len(event.Reference) > 512 {
+				return nil, fmt.Errorf("installation requires an explicit choice and repository reference")
+			}
+			delete(input.Values, "install-choice")
+			if err := commandHost.InstallCommunityScript(ctx, event.Reference, event.Defaults); err != nil {
+				return nil, err
+			}
+			return true, nil
+		}
 		if operation == commandRunOperation {
 			if err := action.ValidateValues(input.Values); err != nil {
 				return nil, err
@@ -304,7 +321,7 @@ func promptValue(ctx context.Context, action Action, input *Input, event pluginE
 		limit = 2048
 	}
 	if event.Preview != "" {
-		if !event.AllowBack || len(choices) != 0 || len(event.Preview) > 32<<10 {
+		if !event.AllowBack || len(event.Preview) > 32<<10 {
 			return "", fmt.Errorf("invalid prompt preview")
 		}
 		lines := strings.Split(event.Preview, "\n")

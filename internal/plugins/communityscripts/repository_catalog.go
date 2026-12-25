@@ -49,7 +49,7 @@ func ParseRepositoryScript(ref string) (Script, error) {
 	if !strings.HasSuffix(p, ".sh") {
 		p += ".sh"
 	}
-	if !repositoryScriptPath.MatchString(p) {
+	if !repositoryScriptPath.MatchString(p) && (dev || p != "turnkey/turnkey.sh") {
 		return Script{}, fmt.Errorf("invalid script path %q: use ct/, vm/, tools/addon/, or tools/pve/, with dev: for development scripts", ref)
 	}
 	slug := strings.TrimSuffix(path.Base(p), ".sh")

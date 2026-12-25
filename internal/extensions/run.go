@@ -51,7 +51,7 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 	if err != nil {
 		return err
 	}
-	if declared.Scope != action.Scope || declared.NodeGuests != action.NodeGuests || declared.GuestAgentStatus != action.GuestAgentStatus || !slices.Equal(declared.Fields, action.Fields) || !slices.Equal(declared.HostOperations, action.HostOperations) {
+	if declared.Scope != action.Scope || declared.GuestType != action.GuestType || declared.NodeGuests != action.NodeGuests || declared.GuestAgentStatus != action.GuestAgentStatus || !slices.Equal(declared.Fields, action.Fields) || !slices.Equal(declared.HostOperations, action.HostOperations) {
 		return fmt.Errorf("action %q changed since plugin discovery", action.ID)
 	}
 
@@ -75,6 +75,9 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 	timeout := 30 * time.Second
 	if action.PromptsForValues() && host != nil {
 		timeout = 5 * time.Minute
+		if slices.Contains(action.HostOperations, CommunityScriptInstallOperation) {
+			timeout = 30 * time.Minute
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -152,6 +155,8 @@ type pluginEvent struct {
 	ID        string          `json:"id"`
 	Operation string          `json:"operation"`
 	Field     string          `json:"field"`
+	Reference string          `json:"reference"`
+	Defaults  bool            `json:"profile_defaults"`
 	Preview   string          `json:"preview"`
 	Filter    bool            `json:"filter"`
 	AllowBack bool            `json:"allow_back"`

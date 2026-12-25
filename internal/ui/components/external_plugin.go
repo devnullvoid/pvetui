@@ -147,11 +147,23 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 		defer cancel()
 		input.ReadGuestAgentStatuses(runCtx, client, action)
 		promptStates := make(map[string]*externalPromptState)
+		installed := false
+		host := extensions.CommandHost{Client: client, Config: app.Config(), Address: address}
+		if slices.Contains(action.HostOperations, extensions.CommunityScriptInstallOperation) {
+			host.InstallCommunityScript = func(ctx context.Context, reference string, defaults bool) error {
+				if installed {
+					return fmt.Errorf("this action already installed a script")
+				}
+				err := app.installExternalCommunityScript(ctx, input, address, reference, defaults)
+				installed = err == nil
+				return err
+			}
+		}
 		result, err := extensions.RunTable(runCtx, p.dir, action, input, func(message string) {
 			if runCtx.Err() == nil {
 				app.QueueUpdateDraw(func() { progress.SetText(extensions.PlainText(message) + "\nEsc to cancel.") })
 			}
-		}, extensions.CommandHost{Client: client, Config: app.Config(), Address: address}, func(promptCtx context.Context, field extensions.Field, choices []extensions.PromptChoice, allowBack bool) (string, error) {
+		}, host, func(promptCtx context.Context, field extensions.Field, choices []extensions.PromptChoice, allowBack bool) (string, error) {
 			selected := ""
 			if action.RunsCommand() && field.ID == "command" {
 				selected = selectedCommand
@@ -170,6 +182,10 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 			}
 			return value, err
 		})
+		if installed {
+			app.ClearAPICache()
+			go app.ManualRefresh()
+		}
 		if runCtx.Err() != nil {
 			return
 		}

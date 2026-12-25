@@ -41,7 +41,7 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 		}
 		title := tview.Escape(extensions.PlainText(field.Label))
 		var view tview.Primitive
-		if field.Preview != "" {
+		if field.Preview != "" && len(choices) == 0 {
 			output := tview.NewTextView().SetScrollable(true).SetWrap(true).SetWordWrap(true)
 			output.SetBorder(true).SetTitle(title + " (Esc to go back)")
 			output.SetText(field.Preview)
@@ -179,6 +179,30 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 					return capture(event)
 				})
 				view = tview.NewFlex().SetDirection(tview.FlexRow).AddItem(filter, 1, 0, true).AddItem(list, 0, 1, false)
+			}
+			if field.Preview != "" {
+				output := tview.NewTextView().SetScrollable(true).SetWrap(true).SetWordWrap(true).SetText(field.Preview)
+				output.SetBorder(true).SetTitle(title)
+				output.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+					switch event.Key() {
+					case tcell.KeyEscape, tcell.KeyBackspace, tcell.KeyBackspace2:
+						back()
+						return nil
+					case tcell.KeyTab:
+						a.SetFocus(list)
+						return nil
+					}
+					return event
+				})
+				capture := list.GetInputCapture()
+				list.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+					if event.Key() == tcell.KeyTab {
+						a.SetFocus(output)
+						return nil
+					}
+					return capture(event)
+				})
+				view = tview.NewFlex().SetDirection(tview.FlexRow).AddItem(output, 0, 1, true).AddItem(list, len(choices)+2, 0, false)
 			}
 		} else {
 			form := newStandardForm()
