@@ -93,7 +93,7 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 			list := tview.NewList().
 				SetMainTextColor(theme.Colors.Primary).
 				SetSecondaryTextColor(theme.Colors.Secondary).
-				SetSelectedStyle(tcell.StyleDefault.Background(theme.Colors.Selection).Foreground(theme.Colors.Primary)).
+				SetSelectedStyle(tcell.StyleDefault.Background(theme.Colors.Selection).Foreground(theme.Colors.Primary).Bold(true).Reverse(true)).
 				SetHighlightFullLine(true)
 			list.SetBorderColor(theme.Colors.Border).SetTitleColor(theme.Colors.Title)
 			showDescriptions := false
@@ -106,9 +106,23 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 			list.ShowSecondaryText(showDescriptions)
 			list.SetBorder(true).SetTitle(title + " (Esc to cancel)")
 			visibleChoices := choices
+			marked := -1
+			markSelection := func(index int, _, _ string, _ rune) {
+				if marked >= 0 && marked < list.GetItemCount() {
+					label, description := list.GetItemText(marked)
+					list.SetItemText(marked, "  "+strings.TrimPrefix(label, "› "), description)
+				}
+				marked = index
+				if index >= 0 && index < list.GetItemCount() {
+					label, description := list.GetItemText(index)
+					list.SetItemText(index, "› "+strings.TrimPrefix(label, "  "), description)
+				}
+			}
 			populate := func(filter string) {
 				visibleChoices = filterExternalChoices(choices, filter)
+				list.SetChangedFunc(nil)
 				list.Clear()
+				marked = -1
 				for index, choice := range visibleChoices {
 					label := choice.Label
 					if label == "" {
@@ -118,11 +132,13 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 					if choice.Value == extensions.CustomCommandChoice {
 						shortcut = '!'
 					}
-					list.AddItem(tview.Escape(extensions.PlainText(label)), tview.Escape(choiceDescription(choice)), shortcut, nil)
+					list.AddItem("  "+tview.Escape(extensions.PlainText(label)), tview.Escape(choiceDescription(choice)), shortcut, nil)
 					if choice.Value == state.selected {
 						list.SetCurrentItem(index)
 					}
 				}
+				markSelection(list.GetCurrentItem(), "", "", 0)
+				list.SetChangedFunc(markSelection)
 			}
 			populate(state.filter)
 			list.SetSelectedFunc(func(index int, _, _ string, _ rune) {
@@ -151,7 +167,7 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 								return
 							}
 							choices = slices.Delete(choices, index, index+1)
-							list.RemoveItem(index)
+							populate(state.filter)
 						}, closeConfirm)
 					confirm.SetFocus(1)
 					previousCapture := confirm.GetInputCapture()
