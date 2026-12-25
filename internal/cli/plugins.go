@@ -186,6 +186,9 @@ func pluginInput(ctx context.Context, cmd *cobra.Command, session *cliSession, a
 		if err != nil {
 			return extensions.Input{}, err
 		}
+		if action.GuestType != "" && vm.Type != action.GuestType {
+			return extensions.Input{}, fmt.Errorf("action requires a %s guest", action.GuestType)
+		}
 		return extensions.TargetInput(profile, nil, vm, action), nil
 	case "node":
 		if name == "" || guest != "" || cmd.Flags().Changed("type") {

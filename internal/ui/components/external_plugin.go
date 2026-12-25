@@ -66,7 +66,10 @@ func (p *externalPlugin) Initialize(ctx context.Context, app *App, registrar Plu
 		case "guest":
 			registrar.RegisterGuestAction(GuestAction{ID: id, Label: label, Shortcut: action.MenuShortcut(),
 				IsAvailable: func(node *api.Node, vm *api.VM) bool {
-					return !action.RunsCommand() || node != nil && node.Online && vm != nil && !vm.Template &&
+					if node == nil || vm == nil || action.GuestType != "" && action.GuestType != vm.Type {
+						return false
+					}
+					return !action.RunsCommand() || node.Online && !vm.Template &&
 						(vm.Type == api.VMTypeLXC || vm.Type == api.VMTypeQemu && vm.AgentEnabled && vm.AgentRunning)
 				},
 				Handler: func(ctx context.Context, app *App, node *api.Node, vm *api.VM) error {
@@ -143,6 +146,7 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 	go func() {
 		defer cancel()
 		input.ReadGuestAgentStatuses(runCtx, client, action)
+		promptStates := make(map[string]*externalPromptState)
 		result, err := extensions.RunTable(runCtx, p.dir, action, input, func(message string) {
 			if runCtx.Err() == nil {
 				app.QueueUpdateDraw(func() { progress.SetText(extensions.PlainText(message) + "\nEsc to cancel.") })
@@ -152,7 +156,12 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 			if action.RunsCommand() && field.ID == "command" {
 				selected = selectedCommand
 			}
-			value, err := app.promptExternalValue(promptCtx, field, choices, allowBack, selected, progress, func() {
+			state := promptStates[field.ID]
+			if state == nil {
+				state = &externalPromptState{selected: selected}
+				promptStates[field.ID] = state
+			}
+			value, err := app.promptExternalValue(promptCtx, field, choices, allowBack, state, progress, func() {
 				cancel()
 				app.closeExternalPage(externalProgressPage, previous)
 			})

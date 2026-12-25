@@ -298,7 +298,22 @@ func promptValue(ctx context.Context, action Action, input *Input, event pluginE
 			choices = slices.Concat([]string{CustomCommandChoice}, saved, choices)
 		}
 	}
-	if len(choices) > 256 {
+	limit := 256
+	if event.Filter && !action.RunsCommand() {
+		field.Filter = true
+		limit = 2048
+	}
+	if event.Preview != "" {
+		if !event.AllowBack || len(choices) != 0 || len(event.Preview) > 32<<10 {
+			return "", fmt.Errorf("invalid prompt preview")
+		}
+		lines := strings.Split(event.Preview, "\n")
+		for i, line := range lines {
+			lines[i] = PlainText(line)
+		}
+		field.Preview = strings.Join(lines, "\n")
+	}
+	if len(choices) > limit {
 		return "", fmt.Errorf("too many prompt choices")
 	}
 	for _, choice := range choices {
@@ -324,7 +339,7 @@ func promptValue(ctx context.Context, action Action, input *Input, event pluginE
 	if action.RunsCommand() && field.ID == "command" {
 		describeCommandOptions(options)
 	}
-	allowBack := event.AllowBack && len(options) == 0
+	allowBack := event.AllowBack
 	value, err := prompt(ctx, field, options, allowBack)
 	if err != nil {
 		return "", err

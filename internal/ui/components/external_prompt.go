@@ -10,7 +10,12 @@ import (
 	"github.com/rivo/tview"
 )
 
-func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, choices []extensions.PromptChoice, allowBack bool, selected string, previous tview.Primitive, cancel func()) (string, error) {
+type externalPromptState struct {
+	selected string
+	filter   string
+}
+
+func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, choices []extensions.PromptChoice, allowBack bool, state *externalPromptState, previous tview.Primitive, cancel func()) (string, error) {
 	reply := make(chan string, 1)
 	a.QueueUpdateDraw(func() {
 		if ctx.Err() != nil {
@@ -21,15 +26,35 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 				return
 			}
 			a.closeExternalPage(externalInputPage, previous)
+			if value != "" {
+				state.selected = value
+			}
 			reply <- value
 		}
 		closePrompt := func() {
 			a.closeExternalPage(externalInputPage, previous)
 			cancel()
 		}
+		back := func() {
+			a.closeExternalPage(externalInputPage, previous)
+			reply <- ""
+		}
 		title := tview.Escape(extensions.PlainText(field.Label))
 		var view tview.Primitive
-		if len(choices) > 0 {
+		if field.Preview != "" {
+			output := tview.NewTextView().SetScrollable(true).SetWrap(true).SetWordWrap(true)
+			output.SetBorder(true).SetTitle(title + " (Esc to go back)")
+			output.SetText(field.Preview)
+			output.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+				switch event.Key() {
+				case tcell.KeyEscape, tcell.KeyBackspace, tcell.KeyBackspace2:
+					back()
+					return nil
+				}
+				return event
+			})
+			view = output
+		} else if len(choices) > 0 {
 			list := tview.NewList()
 			showDescriptions := false
 			for _, choice := range choices {
@@ -40,33 +65,39 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 			}
 			list.ShowSecondaryText(showDescriptions)
 			list.SetBorder(true).SetTitle(title + " (Esc to cancel)")
-			for index, choice := range choices {
-				label := choice.Label
-				if label == "" {
-					label = choice.Value
-				}
-				shortcut := rune(0)
-				if choice.Value == extensions.CustomCommandChoice {
-					shortcut = '!'
-				}
-				list.AddItem(tview.Escape(extensions.PlainText(label)), tview.Escape(choiceDescription(choice)), shortcut, nil)
-				if choice.Value == selected {
-					list.SetCurrentItem(index)
+			visibleChoices := choices
+			populate := func(filter string) {
+				visibleChoices = filterExternalChoices(choices, filter)
+				list.Clear()
+				for index, choice := range visibleChoices {
+					label := choice.Label
+					if label == "" {
+						label = choice.Value
+					}
+					shortcut := rune(0)
+					if choice.Value == extensions.CustomCommandChoice {
+						shortcut = '!'
+					}
+					list.AddItem(tview.Escape(extensions.PlainText(label)), tview.Escape(choiceDescription(choice)), shortcut, nil)
+					if choice.Value == state.selected {
+						list.SetCurrentItem(index)
+					}
 				}
 			}
+			populate(state.filter)
 			list.SetSelectedFunc(func(index int, _, _ string, _ rune) {
-				if index >= 0 && index < len(choices) {
-					finish(choices[index].Value)
+				if index >= 0 && index < len(visibleChoices) {
+					finish(visibleChoices[index].Value)
 				}
 			})
 			list.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 				switch event.Key() {
 				case tcell.KeyDelete:
 					index := list.GetCurrentItem()
-					if index < 0 || index >= len(choices) || choices[index].Delete == nil {
+					if index < 0 || index >= len(visibleChoices) || visibleChoices[index].Delete == nil {
 						return nil
 					}
-					choice := choices[index]
+					choice := visibleChoices[index]
 					closeConfirm := func() { a.closeExternalPage(externalDeletePromptPage, list) }
 					confirm := CreateConfirmDialog("Delete saved command",
 						"Remove this command from Command Runner storage?\n\n"+tview.Escape(extensions.PlainText(choice.Label)),
@@ -95,7 +126,11 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 					a.SetFocus(confirm)
 					return nil
 				case tcell.KeyEscape, tcell.KeyBackspace, tcell.KeyBackspace2:
-					closePrompt()
+					if allowBack {
+						back()
+					} else {
+						closePrompt()
+					}
 					return nil
 				case tcell.KeyRune:
 					switch event.Rune() {
@@ -111,17 +146,47 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 				return event
 			})
 			view = list
+			if allowBack {
+				list.SetTitle(title + " (Esc to go back)")
+			}
+			if field.Filter {
+				filter := tview.NewInputField().SetLabel("Filter ").SetText(state.filter)
+				filter.SetChangedFunc(func(text string) {
+					state.filter = text
+					populate(text)
+				})
+				filter.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+					switch event.Key() {
+					case tcell.KeyEscape:
+						if allowBack {
+							back()
+						} else {
+							closePrompt()
+						}
+						return nil
+					case tcell.KeyDown, tcell.KeyEnter, tcell.KeyTab:
+						a.SetFocus(list)
+						return nil
+					}
+					return event
+				})
+				capture := list.GetInputCapture()
+				list.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+					if event.Key() == tcell.KeyRune && event.Rune() == '/' || event.Key() == tcell.KeyTab {
+						a.SetFocus(filter)
+						return nil
+					}
+					return capture(event)
+				})
+				view = tview.NewFlex().SetDirection(tview.FlexRow).AddItem(filter, 1, 0, true).AddItem(list, 0, 1, false)
+			}
 		} else {
 			form := newStandardForm()
-			var value string
+			value := state.selected
 			form.SetBorder(true).SetTitle(title)
-			form.AddInputField(title, "", 45, nil, func(text string) { value = text })
+			form.AddInputField(title, value, 45, nil, func(text string) { value = text })
 			form.AddButton("Continue", func() { finish(value) })
 			if allowBack {
-				back := func() {
-					a.closeExternalPage(externalInputPage, previous)
-					reply <- ""
-				}
 				form.AddButton("Back", back)
 				form.SetCancelFunc(back)
 			}
@@ -140,6 +205,20 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 	case value := <-reply:
 		return value, nil
 	}
+}
+
+func filterExternalChoices(choices []extensions.PromptChoice, filter string) []extensions.PromptChoice {
+	filter = strings.ToLower(strings.TrimSpace(filter))
+	if filter == "" {
+		return choices
+	}
+	var matches []extensions.PromptChoice
+	for _, choice := range choices {
+		if strings.Contains(strings.ToLower(choice.Value+" "+choice.Label+" "+choice.Description), filter) {
+			matches = append(matches, choice)
+		}
+	}
+	return matches
 }
 
 func choiceDescription(choice extensions.PromptChoice) string {

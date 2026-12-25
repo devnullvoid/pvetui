@@ -1,0 +1,253 @@
+// Command pvetui-community-scripts searches the public Community Scripts catalog.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
+)
+
+func main() {
+	if err := report(os.Stdin, os.Stdout, communityscripts.FetchScripts, communityscripts.EnrichScriptDetails); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func report(in io.Reader, out io.Writer, fetch func() ([]communityscripts.Script, error), enrich func(communityscripts.Script) communityscripts.Script) error {
+	var request extensions.Request
+	decoder := json.NewDecoder(in)
+	if err := decoder.Decode(&request); err != nil {
+		return fmt.Errorf("decode catalog request: %w", err)
+	}
+	if request.ProtocolVersion != 1 || (request.Action != "install" && request.Action != "install-guest") {
+		return fmt.Errorf("unsupported catalog request")
+	}
+	var input extensions.Input
+	if err := json.Unmarshal(request.Input, &input); err != nil {
+		return fmt.Errorf("decode search input: %w", err)
+	}
+	query := strings.TrimSpace(input.Values["query"])
+	encoder := json.NewEncoder(out)
+	failure := func(err error) error {
+		return encoder.Encode(map[string]string{"type": "error", "message": err.Error()})
+	}
+	guest := request.Action == "install-guest"
+	if guest && (input.Guest == nil || input.Guest.Type != "lxc") {
+		return failure(fmt.Errorf("an LXC target is required"))
+	}
+	path := strings.TrimSpace(input.Values["path"])
+	interactive := query == "" && path == ""
+	if interactive {
+		return browse(decoder, encoder, guest, fetch, enrich, failure)
+	}
+	if path != "" {
+		script, err := communityscripts.ParseRepositoryScript(strings.TrimSpace(path))
+		if err != nil {
+			return failure(err)
+		}
+		if guest && !script.SupportsGuestInstall() {
+			return failure(fmt.Errorf("only tools/addon scripts can run inside an existing LXC"))
+		}
+		return encoder.Encode(extensions.Table{Title: "Community Scripts • " + script.Name, Columns: []string{"Field", "Value"}, Rows: detailRows(enrich(script)), OutputView: true})
+	}
+	query = strings.TrimSpace(query)
+	scripts, err := loadCatalog(encoder, fetch)
+	if err != nil {
+		return failure(err)
+	}
+	table := extensions.Table{
+		Title:   "Community Scripts • Search",
+		Columns: []string{"Name", "Reference", "Type", "Target", "Source", "Description"},
+		Rows:    make([][]string, 0),
+	}
+	matches := catalogMatches(scripts, query, "", guest)
+	for _, script := range matches {
+		reference, source := catalogReference(script)
+		table.Rows = append(table.Rows, []string{script.Name, reference, script.Type, script.Target, source, script.Description})
+	}
+	return encoder.Encode(table)
+}
+
+func loadCatalog(encoder *json.Encoder, fetch func() ([]communityscripts.Script, error)) ([]communityscripts.Script, error) {
+	if err := encoder.Encode(map[string]string{"type": "progress", "message": "Reading Community Scripts catalog"}); err != nil {
+		return nil, fmt.Errorf("send catalog progress: %w", err)
+	}
+	return fetch()
+}
+
+func catalogMatches(scripts []communityscripts.Script, query, category string, guest bool) []communityscripts.Script {
+	matches := communityscripts.SearchScripts(scripts, query)
+	return slices.DeleteFunc(matches, func(script communityscripts.Script) bool {
+		return (category != "" && script.Type != category && !strings.HasPrefix(script.ScriptPath, category+"/")) ||
+			(guest && !script.SupportsGuestInstall())
+	})
+}
+
+func browse(decoder *json.Decoder, encoder *json.Encoder, guest bool, fetch func() ([]communityscripts.Script, error), enrich func(communityscripts.Script) communityscripts.Script, failure func(error) error) error {
+	var catalog []communityscripts.Script
+	loaded := false
+	modes := browseModes(guest)
+	for {
+		mode, err := prompt(decoder, encoder, "mode", modes, false, false, "")
+		if err != nil {
+			return failure(err)
+		}
+		if !slices.Contains(modes, mode) {
+			return failure(fmt.Errorf("unknown catalog category"))
+		}
+		if mode == "Install by path" {
+			if err := browsePath(decoder, encoder, guest, enrich); err != nil {
+				return failure(err)
+			}
+			continue
+		}
+		category := ""
+		for _, item := range communityscripts.GetScriptCategories() {
+			if mode == item.Name {
+				category = item.Path
+			}
+		}
+		if !loaded {
+			catalog, err = loadCatalog(encoder, fetch)
+			if err != nil {
+				return failure(err)
+			}
+			loaded = true
+		}
+		if err := browseMatches(decoder, encoder, catalogMatches(catalog, "", category, guest), enrich); err != nil {
+			return failure(err)
+		}
+	}
+}
+
+func browsePath(decoder *json.Decoder, encoder *json.Encoder, guest bool, enrich func(communityscripts.Script) communityscripts.Script) error {
+	for {
+		path, err := prompt(decoder, encoder, "path", nil, true, false, "")
+		if err != nil || path == "" {
+			return err
+		}
+		script, err := communityscripts.ParseRepositoryScript(strings.TrimSpace(path))
+		if err == nil && guest && !script.SupportsGuestInstall() {
+			err = fmt.Errorf("only tools/addon scripts can run inside an existing LXC")
+		}
+		if err != nil {
+			if _, err := prompt(decoder, encoder, "path", nil, true, false, err.Error()); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := previewScript(decoder, encoder, enrich(script)); err != nil {
+			return err
+		}
+	}
+}
+
+func browseMatches(decoder *json.Decoder, encoder *json.Encoder, matches []communityscripts.Script, enrich func(communityscripts.Script) communityscripts.Script) error {
+	if len(matches) == 0 {
+		_, err := prompt(decoder, encoder, "script", nil, true, false, "No matching scripts")
+		return err
+	}
+	choices := make([]string, len(matches))
+	for i, script := range matches {
+		reference, _ := catalogReference(script)
+		choices[i] = fmt.Sprintf("%d. %s [%s]", i+1, extensions.PlainText(script.Name), extensions.PlainText(reference))
+	}
+	for {
+		selection, err := prompt(decoder, encoder, "script", choices, true, true, "")
+		if err != nil || selection == "" {
+			return err
+		}
+		index := slices.Index(choices, selection)
+		if index < 0 {
+			return fmt.Errorf("script selection is outside the search results")
+		}
+		if err := previewScript(decoder, encoder, enrich(matches[index])); err != nil {
+			return err
+		}
+	}
+}
+
+func previewScript(decoder *json.Decoder, encoder *json.Encoder, script communityscripts.Script) error {
+	var text strings.Builder
+	fmt.Fprintln(&text, script.Name)
+	for _, row := range detailRows(script) {
+		fmt.Fprintf(&text, "%s: %s\n", row[0], row[1])
+	}
+	_, err := prompt(decoder, encoder, "script", nil, true, false, text.String())
+	return err
+}
+
+func browseModes(guest bool) []string {
+	modes := []string{"Search All Scripts", "Install by path"}
+	for _, category := range communityscripts.GetScriptCategories() {
+		if !guest || category.Path == "tools" {
+			modes = append(modes, category.Name)
+		}
+	}
+	return modes
+}
+
+func detailRows(script communityscripts.Script) [][]string {
+	reference, source := catalogReference(script)
+	rows := [][]string{{"Reference", reference}, {"Source", source}, {"Type", script.Type}, {"Target", script.Target}}
+	for _, row := range [][]string{
+		{"Repository path", script.ScriptPath},
+		{"Description", script.Description},
+		{"Categories", strings.Join(script.Categories, ", ")},
+		{"Documentation", script.Documentation},
+		{"Website", script.Website},
+		{"Status", scriptStatus(script)},
+	} {
+		if row[1] != "" {
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}
+
+func scriptStatus(script communityscripts.Script) string {
+	switch {
+	case script.IsDeleted:
+		return "Deleted"
+	case script.IsDisabled:
+		return "Disabled"
+	default:
+		return ""
+	}
+}
+
+func catalogReference(script communityscripts.Script) (string, string) {
+	if script.DiscoveryOnly {
+		return script.ScriptPath, "GitHub (discovery only)"
+	}
+	return script.Slug, "Public index"
+}
+
+func prompt(decoder *json.Decoder, encoder *json.Encoder, field string, choices []string, back, filter bool, preview string) (string, error) {
+	if err := encoder.Encode(map[string]any{"type": "host_request", "id": field, "operation": "ui.prompt", "field": field, "choices": choices, "allow_back": back, "filter": filter, "preview": preview}); err != nil {
+		return "", fmt.Errorf("request %s input: %w", field, err)
+	}
+	var reply struct {
+		Type   string `json:"type"`
+		ID     string `json:"id"`
+		Error  string `json:"error"`
+		Result string `json:"result"`
+	}
+	if err := decoder.Decode(&reply); err != nil {
+		return "", fmt.Errorf("read %s input: %w", field, err)
+	}
+	if reply.Type != "host_response" || reply.ID != field {
+		return "", fmt.Errorf("unexpected host response for %s", field)
+	}
+	if reply.Error != "" {
+		return "", fmt.Errorf("%s", reply.Error)
+	}
+	return reply.Result, nil
+}

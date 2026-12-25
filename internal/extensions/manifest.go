@@ -29,6 +29,7 @@ type Action struct {
 	ID               string   `json:"id"`
 	Label            string   `json:"label"`
 	Scope            string   `json:"scope"`
+	GuestType        string   `json:"guest_type,omitempty"`
 	Shortcut         string   `json:"shortcut,omitempty"`
 	NodeGuests       bool     `json:"node_guests,omitempty"`
 	GuestAgentStatus bool     `json:"guest_agent_status,omitempty"`
@@ -41,6 +42,8 @@ type Field struct {
 	ID       string `json:"id"`
 	Label    string `json:"label"`
 	Required bool   `json:"required,omitempty"`
+	Preview  string `json:"-"`
+	Filter   bool   `json:"-"`
 	CLIOnly  bool   `json:"cli_only,omitempty"`
 }
 
@@ -135,6 +138,9 @@ func ReadManifest(dir string) (Manifest, error) {
 		case "global", "node", "guest":
 		default:
 			return Manifest{}, fmt.Errorf("unsupported scope for plugin action %q", action.ID)
+		}
+		if action.GuestType != "" && (action.Scope != "guest" || action.GuestType != "lxc" && action.GuestType != "qemu") {
+			return Manifest{}, fmt.Errorf("invalid guest_type for action %q", action.ID)
 		}
 		if action.Shortcut != "" {
 			key := action.MenuShortcut()

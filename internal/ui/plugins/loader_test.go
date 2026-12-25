@@ -107,3 +107,20 @@ func TestCommandRunnerRequiresExternalPackage(t *testing.T) {
 	require.Empty(t, plugins)
 	require.Equal(t, []string{"command-runner"}, missing)
 }
+
+func TestInstalledCommunityScriptsOverridesBuiltin(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Plugins.Enabled = []string{"community-scripts"}
+	plugins, missing, catalog := WithInstalled(cfg, []extensions.Manifest{{ID: "community-scripts", Name: "Installed Community Scripts"}})
+	require.Empty(t, missing)
+	require.Len(t, plugins, 1)
+	require.Equal(t, "Installed Community Scripts", plugins[0].Name())
+	count := 0
+	for _, info := range catalog {
+		if info.ID == "community-scripts" {
+			count++
+			require.Equal(t, "Installed Community Scripts", info.Name)
+		}
+	}
+	require.Equal(t, 1, count)
+}

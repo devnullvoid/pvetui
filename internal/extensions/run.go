@@ -152,6 +152,8 @@ type pluginEvent struct {
 	ID        string          `json:"id"`
 	Operation string          `json:"operation"`
 	Field     string          `json:"field"`
+	Preview   string          `json:"preview"`
+	Filter    bool            `json:"filter"`
 	AllowBack bool            `json:"allow_back"`
 	Choices   []string        `json:"choices"`
 	Result    json.RawMessage `json:"result"`

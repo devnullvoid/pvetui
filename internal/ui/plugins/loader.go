@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"path/filepath"
+	"slices"
 	"sort"
 
 	"github.com/devnullvoid/pvetui/internal/config"
@@ -29,11 +30,14 @@ func WithInstalled(cfg *config.Config, manifests []extensions.Manifest) ([]compo
 	metadata := AvailableMetadata()
 	for _, manifest := range manifests {
 		_, builtIn := registry[manifest.ID]
-		if builtIn || extensions.CanonicalID(manifest.ID) != manifest.ID {
+		if builtIn && manifest.ID != communityscripts.PluginID || extensions.CanonicalID(manifest.ID) != manifest.ID {
 			continue
 		}
 		instance := components.NewExternalPlugin(manifest, filepath.Join(extensions.Directory(), manifest.ID))
 		external[manifest.ID] = instance
+		if builtIn {
+			metadata = slices.DeleteFunc(metadata, func(info Info) bool { return info.ID == manifest.ID })
+		}
 		metadata = append(metadata, Info{ID: manifest.ID, Name: instance.Name(), Description: instance.Description()})
 	}
 	sort.Slice(metadata, func(i, j int) bool { return metadata[i].Name < metadata[j].Name })

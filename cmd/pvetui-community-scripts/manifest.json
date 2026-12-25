@@ -1,0 +1,62 @@
+{
+  "protocol_version": 1,
+  "id": "community-scripts",
+  "name": "Community Scripts",
+  "actions": [
+    {
+      "id": "install",
+      "label": "Install Community Script",
+      "scope": "node",
+      "shortcut": "i",
+      "host_operations": [
+        "ui.prompt"
+      ],
+      "fields": [
+        {
+          "id": "mode",
+          "label": "Community Scripts"
+        },
+        {
+          "id": "query",
+          "label": "Search community scripts"
+        },
+        {
+          "id": "script",
+          "label": "Choose a community script"
+        },
+        {
+          "id": "path",
+          "label": "Script path"
+        }
+      ]
+    },
+    {
+      "id": "install-guest",
+      "label": "Install Community Script",
+      "scope": "guest",
+      "shortcut": "i",
+      "host_operations": [
+        "ui.prompt"
+      ],
+      "fields": [
+        {
+          "id": "mode",
+          "label": "Community Scripts"
+        },
+        {
+          "id": "query",
+          "label": "Search community scripts"
+        },
+        {
+          "id": "script",
+          "label": "Choose a community script"
+        },
+        {
+          "id": "path",
+          "label": "Script path"
+        }
+      ],
+      "guest_type": "lxc"
+    }
+  ]
+}

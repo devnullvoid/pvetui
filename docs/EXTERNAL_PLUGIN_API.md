@@ -4,6 +4,8 @@ External plugins are independently built executables. They declare actions in a 
 
 Protocol 1 is experimental while the reference plugins are being migrated. Develop and test against the pvetui revision you intend to support. Stability and release compatibility guarantees will be documented when the protocol is ready for independent releases.
 
+See the [plugin distribution plan](PLUGIN_DISTRIBUTION.md) for first-party builds, registry submissions, and the four-plugin release gate.
+
 ## Build a minimal plugin
 
 Save this manifest as `manifest.json`:
@@ -101,9 +103,17 @@ Guest inventory includes `id`, `name`, `type`, `status`, and available values su
 
 The executable has at most 30 seconds, and callers may impose a shorter deadline. Escape cancels an active TUI run. The initial message must fit within 4 MiB. Plugin output and host replies share a separate 4 MiB session budget, with at most 1,024 plugin frames.
 
+## Community Scripts development preview
+
+Build the Community Scripts plugin with `go build -o pvetui-plugin-community-scripts ./cmd/pvetui-community-scripts`. Install the executable and manifest in `plugins/community-scripts` under the default pvetui configuration directory and enable that ID. Add the `.exe` suffix on Windows.
+
+Open **Install Community Script** from the node or LXC context menu with `i`. The selector supports categories, live filtering by name or reference, and explicit path inspection. Press Esc from details to return to the filtered list, then Esc again to return to categories. LXC targets only show addon scripts. Fallback catalog results retain their exact repository paths. The external selector currently stops at script details. Existing CLI planning and installation commands remain available.
+
+Actions with guest scope may declare `guest_type` as `lxc` or `qemu`. The host filters context menu entries and checks the resolved CLI target against this constraint.
+
 ## Interactive input
 
-An action that declares `ui.prompt` can request values from the TUI during the session. A request has the form `{"type":"host_request","id":"choose","operation":"ui.prompt","field":"command"}`. The field must appear in the manifest and must be available to the TUI. Optional `choices` displays a picker. A request without choices displays a text field. For a text request, optional `allow_back: true` adds a Back action that returns an empty string and clears the field. Use a separate Cancel action to end the session. For Command Runner's command field, pvetui supplies the approved choices for the resolved target. The response carries a string value, which pvetui records before processing subsequent host requests. Escape cancels the TUI session.
+An action that declares `ui.prompt` can request values from the TUI during the session. A request has the form `{"type":"host_request","id":"choose","operation":"ui.prompt","field":"command"}`. The field must appear in the manifest and must be available to the TUI. Optional `choices` displays a picker. A request without choices displays a text field. Set `allow_back: true` to make Esc return an empty string and clear the field. Text forms also offer a Back button and a separate Cancel button. Optional `filter: true` enables a live filter for the picker and raises the choice limit from 256 to 2,048. Optional `preview` shows up to 32 KiB of scrollable plain text and requires `allow_back: true` with no choices. The plugin may reissue a picker after a preview to restore the selected item and filter for that field in the current session. For Command Runner's command field, pvetui supplies the approved choices for the resolved target. The response carries a string value, which pvetui records before processing subsequent host requests. Without `allow_back`, Escape cancels the TUI session.
 
 CLI invocations supply values with `--set` and receive an error if a plugin tries to open a prompt. The executable should check the initial input and skip prompts for fields the caller already supplied. Prompt-enabled invocations can wait up to five minutes in the TUI.
 
