@@ -19,7 +19,7 @@
         },
         {
           "id": "install-choice",
-          "label": "Script details \u00b7 Tab to choose an action"
+          "label": "Script details"
         },
         {
           "id": "query",
@@ -51,7 +51,7 @@
         },
         {
           "id": "install-choice",
-          "label": "Script details \u00b7 Tab to choose an action"
+          "label": "Script details"
         },
         {
           "id": "query",

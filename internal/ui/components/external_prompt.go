@@ -3,10 +3,12 @@ package components
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/internal/ui/theme"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
@@ -76,9 +78,8 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 			}
 			view = form
 		} else if field.Preview != "" && len(choices) == 0 {
-			output := tview.NewTextView().SetScrollable(true).SetWrap(true).SetWordWrap(true)
+			output := externalPromptPreview(field.Preview)
 			output.SetBorder(true).SetTitle(title + " (Esc to go back)")
-			output.SetText(field.Preview)
 			output.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 				switch event.Key() {
 				case tcell.KeyEscape, tcell.KeyBackspace, tcell.KeyBackspace2:
@@ -89,7 +90,12 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 			})
 			view = output
 		} else if len(choices) > 0 {
-			list := tview.NewList()
+			list := tview.NewList().
+				SetMainTextColor(theme.Colors.Primary).
+				SetSecondaryTextColor(theme.Colors.Secondary).
+				SetSelectedStyle(tcell.StyleDefault.Background(theme.Colors.Selection).Foreground(theme.Colors.Primary)).
+				SetHighlightFullLine(true)
+			list.SetBorderColor(theme.Colors.Border).SetTitleColor(theme.Colors.Title)
 			showDescriptions := false
 			for _, choice := range choices {
 				if choice.Description != "" {
@@ -184,7 +190,12 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 				list.SetTitle(title + " (Esc to go back)")
 			}
 			if field.Filter {
-				filter := tview.NewInputField().SetLabel("Filter ").SetText(state.filter)
+				filter := tview.NewInputField().
+					SetLabel("Filter  ").
+					SetLabelColor(theme.Colors.HeaderText).
+					SetFieldTextColor(theme.Colors.Primary).
+					SetFieldBackgroundColor(theme.Colors.Contrast).
+					SetText(state.filter)
 				filter.SetChangedFunc(func(text string) {
 					state.filter = text
 					populate(text)
@@ -212,11 +223,22 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 					}
 					return capture(event)
 				})
-				view = tview.NewFlex().SetDirection(tview.FlexRow).AddItem(filter, 1, 0, true).AddItem(list, 0, 1, false)
+				list.SetBorder(false)
+				exit := "Cancel"
+				if allowBack {
+					exit = "Back"
+				}
+				hint := externalPromptHint("Tab", "Filter / list", "↑↓", "Navigate", "Enter", "Select", "Esc", exit)
+				panel := tview.NewFlex().SetDirection(tview.FlexRow).
+					AddItem(filter, 1, 0, true).
+					AddItem(list, 0, 1, false).
+					AddItem(hint, 1, 0, false)
+				panel.SetBorder(true).SetBorderColor(theme.Colors.Border).SetTitleColor(theme.Colors.Title).
+					SetTitle(" "+title+" ").SetBorderPadding(0, 0, 1, 1)
+				view = panel
 			}
 			if field.Preview != "" {
-				output := tview.NewTextView().SetScrollable(true).SetWrap(true).SetWordWrap(true).SetText(field.Preview)
-				output.SetBorder(true).SetTitle(title)
+				output := externalPromptPreview(field.Preview)
 				output.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 					switch event.Key() {
 					case tcell.KeyEscape, tcell.KeyBackspace, tcell.KeyBackspace2:
@@ -236,7 +258,14 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 					}
 					return capture(event)
 				})
-				view = tview.NewFlex().SetDirection(tview.FlexRow).AddItem(output, 0, 1, true).AddItem(list, len(choices)+2, 0, false)
+				list.SetBorder(false)
+				panel := tview.NewFlex().SetDirection(tview.FlexRow).
+					AddItem(output, 0, 1, true).
+					AddItem(list, len(choices), 0, false).
+					AddItem(externalPromptHint("↑↓", "Scroll / navigate", "Tab", "Details / actions", "Enter", "Select action", "Esc", "Back"), 1, 0, false)
+				panel.SetBorder(true).SetBorderColor(theme.Colors.Border).SetTitleColor(theme.Colors.Title).
+					SetTitle(" "+title+" ").SetBorderPadding(0, 0, 1, 1)
+				view = panel
 			}
 		} else {
 			form := newStandardForm()
@@ -267,6 +296,31 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 	case value := <-reply:
 		return value, nil
 	}
+}
+
+func externalPromptHint(keysAndLabels ...string) *tview.TextView {
+	var text strings.Builder
+	keyColor := theme.ColorToTag(theme.Colors.HeaderText)
+	for i := 0; i < len(keysAndLabels); i += 2 {
+		fmt.Fprintf(&text, "[%s]%s[-] %s    ", keyColor, keysAndLabels[i], keysAndLabels[i+1])
+	}
+	return tview.NewTextView().SetDynamicColors(true).SetTextColor(theme.Colors.Secondary).SetText(text.String())
+}
+
+func externalPromptPreview(text string) *tview.TextView {
+	lines := strings.Split(text, "\n")
+	labelColor := theme.ColorToTag(theme.Colors.HeaderText)
+	for i, line := range lines {
+		label, value, found := strings.Cut(line, ": ")
+		lines[i] = tview.Escape(line)
+		if found && len(label) <= 32 {
+			lines[i] = fmt.Sprintf("[%s]%s:[-] %s", labelColor, tview.Escape(label), tview.Escape(value))
+		}
+	}
+	output := tview.NewTextView().SetScrollable(true).SetWrap(true).SetWordWrap(true).
+		SetDynamicColors(true).SetTextColor(theme.Colors.Primary).SetText(strings.Join(lines, "\n"))
+	output.SetBorderColor(theme.Colors.Border).SetTitleColor(theme.Colors.Title)
+	return output
 }
 
 func filterExternalChoices(choices []extensions.PromptChoice, filter string) []extensions.PromptChoice {
