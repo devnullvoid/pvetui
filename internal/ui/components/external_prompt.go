@@ -2,6 +2,7 @@ package components
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 
@@ -41,7 +42,40 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 		}
 		title := tview.Escape(extensions.PlainText(field.Label))
 		var view tview.Primitive
-		if field.Preview != "" && len(choices) == 0 {
+		if field.Form != nil {
+			form := newStandardForm()
+			form.SetBorder(true).SetTitle(title)
+			values := make(map[string]string, len(*field.Form))
+			for _, item := range *field.Form {
+				values[item.ID] = item.Value
+				label := tview.Escape(extensions.PlainText(item.Label))
+				if len(item.Choices) == 0 {
+					form.AddInputField(label, item.Value, 34, nil, func(value string) { values[item.ID] = value })
+				} else {
+					options := make([]string, len(item.Choices))
+					for i, choice := range item.Choices {
+						options[i] = tview.Escape(choice)
+					}
+					form.AddDropDown(label, options, slices.Index(item.Choices, item.Value), func(_ string, index int) {
+						if index >= 0 && index < len(item.Choices) {
+							values[item.ID] = item.Choices[index]
+						}
+					})
+				}
+			}
+			form.AddButton("Save", func() {
+				data, _ := json.Marshal(values)
+				finish(string(data))
+			})
+			if allowBack {
+				form.AddButton("Back", back)
+				form.SetCancelFunc(back)
+			} else {
+				form.AddButton("Cancel", closePrompt)
+				form.SetCancelFunc(closePrompt)
+			}
+			view = form
+		} else if field.Preview != "" && len(choices) == 0 {
 			output := tview.NewTextView().SetScrollable(true).SetWrap(true).SetWordWrap(true)
 			output.SetBorder(true).SetTitle(title + " (Esc to go back)")
 			output.SetText(field.Preview)
@@ -220,7 +254,11 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 			}
 			view = form
 		}
-		a.Pages().AddPage(externalInputPage, newCenteredCappedModal(view, 92, 24), true, true)
+		height := 24
+		if field.Form != nil {
+			height = max(height, 2*len(*field.Form)+7)
+		}
+		a.Pages().AddPage(externalInputPage, newCenteredCappedModal(view, 92, height), true, true)
 		a.SetFocus(view)
 	})
 	select {

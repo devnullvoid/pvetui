@@ -19,7 +19,7 @@
         },
         {
           "id": "install-choice",
-          "label": "Script details · Tab to choose an action"
+          "label": "Script details \u00b7 Tab to choose an action"
         },
         {
           "id": "query",
@@ -51,7 +51,7 @@
         },
         {
           "id": "install-choice",
-          "label": "Script details · Tab to choose an action"
+          "label": "Script details \u00b7 Tab to choose an action"
         },
         {
           "id": "query",
@@ -67,6 +67,33 @@
         }
       ],
       "guest_type": "lxc"
+    },
+    {
+      "id": "catalog",
+      "label": "Community Scripts catalog",
+      "scope": "global",
+      "structured_result": true
+    },
+    {
+      "id": "defaults",
+      "label": "Community Scripts Defaults",
+      "scope": "global",
+      "shortcut": "d",
+      "profiles": true,
+      "host_operations": [
+        "ui.prompt",
+        "community-scripts.defaults"
+      ],
+      "fields": [
+        {
+          "id": "profile",
+          "label": "Connection profile"
+        },
+        {
+          "id": "settings",
+          "label": "Community Scripts defaults"
+        }
+      ]
     }
   ]
 }

@@ -71,10 +71,11 @@ func (a Action) RunsCommand() bool {
 
 // CommandHost carries the host connections for an already resolved target.
 type CommandHost struct {
-	Client                 *api.Client
-	Config                 *config.Config
-	Address                string
-	InstallCommunityScript func(context.Context, string, bool) error
+	Client                  *api.Client
+	Config                  *config.Config
+	Address                 string
+	CommunityScriptDefaults func(string, string, bool) (config.CommunityScriptDefaults, error)
+	InstallCommunityScript  func(context.Context, string, bool) error
 }
 
 var safeCommandParameter = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.@:-]{0,254}$`)

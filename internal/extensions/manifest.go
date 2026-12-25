@@ -29,6 +29,8 @@ type Action struct {
 	ID               string   `json:"id"`
 	Label            string   `json:"label"`
 	Scope            string   `json:"scope"`
+	Profiles         bool     `json:"profiles,omitempty"`
+	StructuredResult bool     `json:"structured_result,omitempty"`
 	GuestType        string   `json:"guest_type,omitempty"`
 	Shortcut         string   `json:"shortcut,omitempty"`
 	NodeGuests       bool     `json:"node_guests,omitempty"`
@@ -39,12 +41,14 @@ type Action struct {
 
 // Field declares a text value accepted by an action.
 type Field struct {
-	ID       string `json:"id"`
-	Label    string `json:"label"`
-	Required bool   `json:"required,omitempty"`
-	Preview  string `json:"-"`
-	Filter   bool   `json:"-"`
-	CLIOnly  bool   `json:"cli_only,omitempty"`
+	ID       string       `json:"id"`
+	Label    string       `json:"label"`
+	Required bool         `json:"required,omitempty"`
+	Form     *[]FormField `json:"-"`
+	Selected string       `json:"-"`
+	Preview  string       `json:"-"`
+	Filter   bool         `json:"-"`
+	CLIOnly  bool         `json:"cli_only,omitempty"`
 }
 
 // MenuShortcut returns the optional validated ASCII menu shortcut.
@@ -56,6 +60,17 @@ func (a Action) MenuShortcut() rune {
 }
 
 const promptOperation = "ui.prompt"
+
+// CommunityScriptDefaultsOperation loads or saves defaults for a selected profile.
+const CommunityScriptDefaultsOperation = "community-scripts.defaults"
+
+// FormField describes one text or select field in an interactive form.
+type FormField struct {
+	ID      string   `json:"id"`
+	Label   string   `json:"label"`
+	Value   string   `json:"value"`
+	Choices []string `json:"choices,omitempty"`
+}
 
 // CommunityScriptInstallOperation requests a terminal install on the resolved target.
 const CommunityScriptInstallOperation = "community-scripts.install"
@@ -160,6 +175,12 @@ func ReadManifest(dir string) (Manifest, error) {
 		for _, operation := range action.HostOperations {
 			if operation == commandRunOperation && action.Scope == "global" {
 				return Manifest{}, fmt.Errorf("commands.run requires node or guest scope")
+			}
+			if operation == CommunityScriptDefaultsOperation {
+				if manifest.ID != "community-scripts" || action.Scope != "global" || !action.Profiles {
+					return Manifest{}, fmt.Errorf("invalid scope or package for %s", operation)
+				}
+				continue
 			}
 			if operation == CommunityScriptInstallOperation {
 				if manifest.ID != "community-scripts" || action.Scope == "global" || action.Scope == "guest" && action.GuestType != "lxc" {

@@ -22,7 +22,7 @@ func prepareStackScript(session *cliSession, node *api.Node, ref string) (*core.
 	if script.IsDev && !strings.HasPrefix(ref, "dev:") {
 		return nil, fmt.Errorf("development script %q requires an explicit dev:ct/ path", ref)
 	}
-	if (!isCommunityScriptPath(ref) && script.Slug != ref) || script.Type != "ct" || script.Privileged || script.SupportsGuestInstall() {
+	if (!core.IsScriptPath(ref) && script.Slug != ref) || script.Type != "ct" || script.Privileged || script.SupportsGuestInstall() {
 		return nil, fmt.Errorf("script %q is not a supported unprivileged LXC installer", ref)
 	}
 	user, jump := session.resolveNodeSSHCreds(node)

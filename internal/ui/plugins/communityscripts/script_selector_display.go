@@ -56,7 +56,11 @@ func (s *ScriptSelector) showScriptInfo(script Script) {
 
 	focusOrder := []tview.Primitive{textView, installButton}
 	if cfg := s.app.Config(); cfg != nil && s.vm == nil && core.UnattendedPreset(script, false) == "generated" {
-		env, configured, err := core.ProfileInstallEnv(cfg.ResolveCommunityScriptDefaults(s.node.SourceProfile), nil)
+		settings, err := core.LoadProfileDefaults(cfg, s.node.SourceProfile)
+		env, configured, validationErr := core.ProfileInstallEnv(settings, nil)
+		if err == nil {
+			err = validationErr
+		}
 		if err != nil {
 			fmt.Fprintf(&defaults, "\n\nProfile defaults unavailable: %s", tview.Escape(err.Error()))
 		} else if configured {

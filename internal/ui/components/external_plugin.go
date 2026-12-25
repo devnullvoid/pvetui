@@ -3,6 +3,7 @@ package components
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -45,6 +46,9 @@ func (*externalPlugin) Shutdown(context.Context) error { return nil }
 
 func (p *externalPlugin) Initialize(ctx context.Context, app *App, registrar PluginRegistrar) error {
 	for _, action := range p.manifest.Actions {
+		if action.StructuredResult {
+			continue
+		}
 		id := p.manifest.ID + "." + action.ID
 		label := extensions.PlainText(action.Label)
 		switch action.Scope {
@@ -84,6 +88,9 @@ func (p *externalPlugin) Initialize(ctx context.Context, app *App, registrar Plu
 
 func (p *externalPlugin) run(ctx context.Context, app *App, action extensions.Action, node *api.Node, vm *api.VM) {
 	input := extensions.TargetInput(app.Config().ActiveProfile, node, vm, action)
+	if action.Profiles {
+		input.Profiles = slices.Sorted(maps.Keys(app.Config().Profiles))
+	}
 	var client *api.Client
 	if vm != nil && action.RunsCommand() {
 		client, _ = app.getClientForVM(vm)
@@ -149,6 +156,9 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 		promptStates := make(map[string]*externalPromptState)
 		installed := false
 		host := extensions.CommandHost{Client: client, Config: app.Config(), Address: address}
+		if slices.Contains(action.HostOperations, extensions.CommunityScriptDefaultsOperation) {
+			host.CommunityScriptDefaults = app.externalCommunityScriptDefaults
+		}
 		if slices.Contains(action.HostOperations, extensions.CommunityScriptInstallOperation) {
 			host.InstallCommunityScript = func(ctx context.Context, reference string, defaults bool) error {
 				if installed {
@@ -171,6 +181,9 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 			state := promptStates[field.ID]
 			if state == nil {
 				state = &externalPromptState{selected: selected}
+				if selected == "" {
+					state.selected = field.Selected
+				}
 				promptStates[field.ID] = state
 			}
 			value, err := app.promptExternalValue(promptCtx, field, choices, allowBack, state, progress, func() {

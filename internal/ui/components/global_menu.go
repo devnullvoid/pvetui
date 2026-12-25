@@ -1,8 +1,11 @@
 package components
 
 import (
+	"slices"
+
 	"github.com/devnullvoid/pvetui/internal/version"
 	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 
 	"github.com/devnullvoid/pvetui/internal/ui/models"
 )
@@ -33,23 +36,25 @@ func (a *App) ShowGlobalContextMenu() {
 	menuItems = append(menuItems,
 		"Refresh All Data",
 		"Toggle Auto-Refresh",
-		"Help",
-		"About",
-		"Quit",
 	)
 
 	// Define custom shortcuts for global menu
-	shortcuts = append(shortcuts, 'r', 'a', '?', 'i', 'q')
+	shortcuts = append(shortcuts, 'r', 'a')
 
 	var externalActions []externalGlobalAction
 	if a.pluginRegistry != nil {
 		externalActions = a.pluginRegistry.externalGlobalActions
 	}
 	externalStart := len(menuItems)
+	preferredWidth := 30
 	for _, action := range externalActions {
+		preferredWidth = max(preferredWidth, tview.TaggedStringWidth(action.label)+6)
 		menuItems = append(menuItems, action.label)
-		shortcuts = append(shortcuts, action.shortcut)
+		shortcuts = append(shortcuts, globalPluginShortcut(action.shortcut, shortcuts))
 	}
+
+	menuItems = append(menuItems, "Help", "About", "Quit")
+	shortcuts = append(shortcuts, '?', 'i', 'q')
 
 	menu := NewContextMenuWithShortcuts(" Global Actions ", menuItems, shortcuts, func(index int, action string) {
 		a.CloseContextMenu()
@@ -119,7 +124,19 @@ func (a *App) ShowGlobalContextMenu() {
 		return event
 	})
 
-	a.showContextMenuPage(menuList, menuItems, 30, false, nil)
+	a.showContextMenuPage(menuList, menuItems, preferredWidth, false, nil)
+}
+
+// Built-in actions retain their shortcuts regardless of position or visibility.
+func globalPluginShortcut(key rune, assigned []rune) rune {
+	switch key {
+	case '?', 'i', 'q', 'A', 'h', 'j', 'k', 'l':
+		return 0
+	}
+	if slices.Contains(assigned, key) {
+		return 0
+	}
+	return key
 }
 
 // showAboutDialog displays information about the application.

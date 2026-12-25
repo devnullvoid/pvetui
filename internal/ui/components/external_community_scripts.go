@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 	"github.com/devnullvoid/pvetui/pkg/api"
@@ -29,7 +30,11 @@ func (a *App) installExternalCommunityScript(ctx context.Context, input extensio
 		if input.Guest != nil || communityscripts.UnattendedPreset(script, false) != "generated" {
 			return fmt.Errorf("profile defaults require a supported node installer")
 		}
-		env, configured, err := communityscripts.ProfileInstallEnv(a.Config().ResolveCommunityScriptDefaults(input.SourceProfile), nil)
+		settings, err := communityscripts.LoadProfileDefaults(a.Config(), input.SourceProfile)
+		if err != nil {
+			return err
+		}
+		env, configured, err := communityscripts.ProfileInstallEnv(settings, nil)
 		if err != nil {
 			return err
 		}
@@ -62,4 +67,15 @@ func (a *App) installExternalCommunityScript(ctx context.Context, input extensio
 	})
 	a.Sync()
 	return installErr
+}
+
+func (a *App) externalCommunityScriptDefaults(profile, values string, save bool) (config.CommunityScriptDefaults, error) {
+	if !save {
+		return communityscripts.LoadProfileDefaults(a.Config(), profile)
+	}
+	defaults, err := communityscripts.ParseDefaultsForm(values)
+	if err != nil {
+		return defaults, err
+	}
+	return defaults, communityscripts.SaveProfileDefaults(profile, defaults)
 }

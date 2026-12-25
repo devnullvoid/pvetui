@@ -70,6 +70,9 @@ func runPluginAction(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	if action.StructuredResult {
+		return fmt.Errorf("action %q requires its dedicated CLI command", action.ID)
+	}
 	session, err := initCLISession(cmd)
 	if err != nil || session == nil {
 		return err

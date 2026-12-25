@@ -2,6 +2,7 @@ package extensions
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 type Input struct {
 	savedCommands map[string]string
 	Values        map[string]string `json:"values,omitempty"`
+	Profiles      []string          `json:"profiles,omitempty"`
 	SourceProfile string            `json:"source_profile,omitempty"`
 	Node          string            `json:"node,omitempty"`
 	Guest         *Guest            `json:"guest,omitempty"`
@@ -219,6 +221,18 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 			}
 			return promptValue(ctx, action, &input, event, prompt, storage)
 		}
+		if operation == CommunityScriptDefaultsOperation {
+			profile := input.Values["profile"]
+			if commandHost.CommunityScriptDefaults == nil || !slices.Contains(input.Profiles, profile) {
+				return nil, fmt.Errorf("select a connection profile first")
+			}
+			values := input.Values["settings"]
+			if event.Save && values == "" {
+				return nil, fmt.Errorf("submit the settings form first")
+			}
+			delete(input.Values, "settings")
+			return commandHost.CommunityScriptDefaults(profile, values, event.Save)
+		}
 		if operation == CommunityScriptInstallOperation {
 			if commandHost.InstallCommunityScript == nil {
 				return nil, fmt.Errorf("interactive Community Scripts installation requires the TUI")
@@ -291,6 +305,31 @@ func promptValue(ctx context.Context, action Action, input *Input, event pluginE
 	customAllowed := storage != ""
 	field := action.Fields[index]
 	choices := event.Choices
+	field.Selected = event.Selected
+	if event.Title != "" && len(event.Title) <= 128 && !action.RunsCommand() {
+		field.Label = PlainText(event.Title)
+	}
+	if len(event.Form) != 0 {
+		if len(choices) != 0 || event.Preview != "" || len(event.Form) > 16 || action.RunsCommand() {
+			return "", fmt.Errorf("invalid prompt form")
+		}
+		seen := make(map[string]bool)
+		for _, item := range event.Form {
+			if !identifier.MatchString(item.ID) || seen[item.ID] || item.Label == "" || len(item.Label) > 128 || len(item.Value) > 4096 || len(item.Choices) > 32 {
+				return "", fmt.Errorf("invalid prompt form field")
+			}
+			seen[item.ID] = true
+			for _, choice := range item.Choices {
+				if len(choice) > 128 || PlainText(choice) != choice {
+					return "", fmt.Errorf("invalid prompt form choice")
+				}
+			}
+			if len(item.Choices) != 0 && !slices.Contains(item.Choices, item.Value) {
+				return "", fmt.Errorf("invalid initial prompt form choice")
+			}
+		}
+		field.Form = &event.Form
+	}
 	if action.RunsCommand() && field.ID == "custom-command" {
 		if !customAllowed || input.Values["command"] != CustomCommandChoice {
 			return "", fmt.Errorf("select Custom Command before entering command text")
@@ -371,6 +410,18 @@ func promptValue(ctx context.Context, action Action, input *Input, event pluginE
 	if action.RunsCommand() && field.ID == "command" {
 		delete(input.Values, "custom-command")
 		delete(input.Values, "parameter")
+	}
+	if field.Form != nil {
+		var values map[string]string
+		if err := json.Unmarshal([]byte(value), &values); err != nil || len(values) != len(*field.Form) {
+			return "", fmt.Errorf("invalid prompt form response")
+		}
+		for _, item := range *field.Form {
+			value, exists := values[item.ID]
+			if !exists || len(item.Choices) != 0 && !slices.Contains(item.Choices, value) {
+				return "", fmt.Errorf("invalid prompt form value")
+			}
+		}
 	}
 	input.Values[field.ID] = value
 	return value, nil

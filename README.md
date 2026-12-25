@@ -674,7 +674,7 @@ pvetui community-scripts deploy grafana --node pve01 --yes \
 
 The upstream [configuration reference](https://community-scripts.org/docs/guides/configuration_reference) lists variable values, and the [defaults and install modes guide](https://community-scripts.org/docs/guides/defaults_system_guide) explains host versus per-app defaults.
 
-To reuse settings for new Community Scripts LXCs, enable the plugin, highlight a profile in **Connection Profiles**, and press **c** to edit its script defaults. Disabling the plugin hides the editor without removing saved settings. You can also set these fields in YAML:
+To reuse settings for new Community Scripts LXCs, install and enable the external plugin, then open **Community Scripts Defaults** from the global menu and select a connection profile. Settings are saved in plugin storage. Existing values from the legacy YAML fields below are imported on first use:
 
 ```yaml
 profiles:

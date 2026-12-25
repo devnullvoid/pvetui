@@ -107,7 +107,9 @@ The executable has at most 30 seconds, and callers may impose a shorter deadline
 
 Build the Community Scripts plugin with `go build -o pvetui-plugin-community-scripts ./cmd/pvetui-community-scripts`. Install the executable and manifest in `plugins/community-scripts` under the default pvetui configuration directory and enable that ID. Add the `.exe` suffix on Windows.
 
-Open **Install Community Script** from the node or LXC context menu with `i`. The selector supports categories, live filtering by name or reference, and explicit path inspection. Press Esc from details to return to the filtered list, then Esc again to return to categories. LXC targets only show addon scripts. Fallback catalog results retain their exact repository paths. From script details, press Tab to select **Install**. Eligible node installers also offer **Install with profile defaults** using the selected profile’s existing settings. The TUI verifies the exact upstream file and hands the terminal to SSH. Existing CLI planning and installation commands remain available.
+Open **Install Community Script** from the node or LXC context menu with `i`. The selector supports categories, live filtering by name or reference, and explicit path inspection. Press Esc from details to return to the filtered list, then Esc again to return to categories. LXC targets only show addon scripts. Fallback catalog results retain their exact repository paths. From script details, press Tab to select **Install**. Eligible node installers also offer **Install with profile defaults** using the selected profile’s existing settings. The TUI verifies the exact upstream file and hands the terminal to SSH. The existing `community-scripts` CLI commands and `scripts` alias use the installed plugin for search, details, installer resolution, command previews, and slug completion. The host resolves targets and handles SSH execution and inventory. The shared catalog implementation serves the CLI when the external package is absent.
+
+The **Community Scripts Defaults** global action (`d`) and the CLI and TUI installers read settings from `plugin-data/community-scripts/profiles` beside the configuration directory. Existing profile defaults are copied on first use. Subsequent edits and resets are saved to the plugin store.
 
 Actions with guest scope may declare `guest_type` as `lxc` or `qemu`. The host filters context menu entries and checks the resolved CLI target against this constraint.
 
@@ -142,3 +144,11 @@ Test discovery and invocation separately. Exercise successful and empty tables, 
 
 
 The first-party Community Scripts package may declare `community-scripts.install` for node and LXC actions. After the `install-choice` prompt confirms the action, it sends a host request with an exact repository-relative `reference` and a `profile_defaults` boolean. The host validates the reference, verifies the upstream file exists, and uses the already selected node or LXC and its SSH settings. A guest request only accepts an addon path. The host returns `true` on successful installation and refreshes inventory. The interactive session has a 30-minute limit.
+
+
+Actions marked `structured_result: true` return JSON to a dedicated CLI adapter through a `result` frame. These actions are hidden from TUI menus and require a dedicated command. Community Scripts uses this for catalog search, inspection, installer resolution, command previews, and completion.
+
+
+An action with `profiles: true` receives a sorted list of connection profile names in `input.profiles`. For a global action, `input.source_profile` carries the active profile name. A prompt may supply `selected` as its initial picker choice. A prompt may also supply a `title` and a `form` of up to 16 fields, each with an `id`, `label`, initial `value`, and optional drop-down `choices`. The submitted prompt result is a JSON string containing a map of field IDs to values. With `allow_back`, Esc returns an empty string.
+
+Plugin actions appear above **Help**, **About**, and **Quit**. A manifest may request a menu `shortcut`. The host suppresses shortcuts already assigned in the menu and reserves built-in and navigation keys so conflicting actions remain selectable with the arrow keys.

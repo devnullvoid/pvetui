@@ -27,6 +27,21 @@ func report(in io.Reader, out io.Writer, fetch func() ([]communityscripts.Script
 	if err := decoder.Decode(&request); err != nil {
 		return fmt.Errorf("decode catalog request: %w", err)
 	}
+	if request.ProtocolVersion == 1 && request.Action == "defaults" {
+		return editDefaults(decoder, json.NewEncoder(out), request.Input)
+	}
+	if request.ProtocolVersion == 1 && request.Action == "catalog" {
+		var input communityscripts.CatalogRequest
+		if err := json.Unmarshal(request.Input, &input); err != nil {
+			return fmt.Errorf("decode CLI catalog input: %w", err)
+		}
+		encoder := json.NewEncoder(out)
+		result, err := communityscripts.QueryCatalog(input)
+		if err != nil {
+			return encoder.Encode(map[string]string{"type": "error", "message": err.Error()})
+		}
+		return encoder.Encode(map[string]any{"type": "result", "result": result})
+	}
 	if request.ProtocolVersion != 1 || (request.Action != "install" && request.Action != "install-guest") {
 		return fmt.Errorf("unsupported catalog request")
 	}
@@ -290,6 +305,10 @@ func prompt(decoder *json.Decoder, encoder *json.Encoder, field string, choices 
 	if err := encoder.Encode(map[string]any{"type": "host_request", "id": field, "operation": "ui.prompt", "field": field, "choices": choices, "allow_back": back, "filter": filter, "preview": preview}); err != nil {
 		return "", fmt.Errorf("request %s input: %w", field, err)
 	}
+	return readPromptReply(decoder, field)
+}
+
+func readPromptReply(decoder *json.Decoder, field string) (string, error) {
 	var reply struct {
 		Type   string `json:"type"`
 		ID     string `json:"id"`

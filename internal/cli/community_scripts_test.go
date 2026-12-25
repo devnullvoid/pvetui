@@ -17,6 +17,9 @@ func TestExplicitCommunityScriptCannotSkipVerification(t *testing.T) {
 }
 
 func TestCommunityScriptProfileSettings(t *testing.T) {
+	settingsHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", settingsHome)
+	t.Setenv("APPDATA", settingsHome)
 	cfg := &config.Config{ActiveProfile: "active", Profiles: map[string]config.ProfileConfig{
 		"active": {CommunityScriptDefaults: config.CommunityScriptDefaults{VLAN: 10}},
 		"source": {CommunityScriptDefaults: config.CommunityScriptDefaults{VLAN: 20, TemplateStorage: "local"}},

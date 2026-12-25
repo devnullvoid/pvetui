@@ -175,12 +175,11 @@ func runCommunityScriptsSearch(cmd *cobra.Command, args []string) error {
 		return printError(err)
 	}
 
-	scripts, err := core.FetchScripts()
+	matches, err := communityScriptCatalogSearch(cmd.Context(), args[0], false)
 	if err != nil {
 		return printError(fmt.Errorf("failed to fetch community scripts: %w", err))
 	}
 
-	matches := core.SearchScripts(scripts, args[0])
 	out := communityScriptsToOutput(matches)
 
 	if getOutputFormat(cmd) == outputTable {
@@ -219,18 +218,8 @@ func runCommunityScriptsShow(cmd *cobra.Command, args []string) error {
 		return printError(err)
 	}
 
-	ref := strings.TrimSpace(args[0])
-	var script core.Script
-	if strings.HasPrefix(strings.ToLower(ref), "dev:") && !strings.Contains(ref, "/") {
-		script, err = core.LookupScriptDetails(ref)
-	} else {
-		script, err = findCommunityScript(ref)
-		if err == nil {
-			script = core.EnrichScriptDetails(script)
-		} else if details, detailErr := core.LookupScriptDetails(ref); detailErr == nil {
-			script, err = details, nil
-		}
-	}
+	script, err := communityScriptCatalogLookup(cmd.Context(), "show", args[0], false)
+
 	if err != nil {
 		return printError(err)
 	}
@@ -282,14 +271,14 @@ func runCommunityScriptsInstall(cmd *cobra.Command, args []string) error {
 	}
 	nonInteractive := communityScriptNonInteractive(cmd)
 
-	script, err := resolveCommunityScriptInstall(args[0], skipURLCheck)
+	script, err := communityScriptCatalogLookup(cmd.Context(), "resolve", args[0], skipURLCheck)
 	if err != nil {
 		return printError(err)
 	}
 	if guestTarget != "" && !script.SupportsGuestInstall() {
 		return printError(fmt.Errorf("script %q is not a tools/addon script and cannot be installed into an existing LXC", script.Slug))
 	}
-	if isCommunityScriptPath(args[0]) {
+	if core.IsScriptPath(args[0]) {
 		fmt.Fprintln(os.Stderr, "Explicit script path: file exists, but upstream install status was not checked.")
 	}
 
@@ -412,11 +401,11 @@ func buildCommunityScriptPlan(cmd *cobra.Command, nameOrSlug string) (*community
 		return nil, err
 	}
 
-	script, err := resolveCommunityScriptInstall(nameOrSlug, !isCommunityScriptPath(nameOrSlug))
+	script, err := communityScriptCatalogLookup(cmd.Context(), "resolve", nameOrSlug, !core.IsScriptPath(nameOrSlug))
 	if err != nil {
 		return nil, err
 	}
-	if err := validateCommunityScriptInstall(script); err != nil {
+	if err := core.ValidateCatalogInstall(script); err != nil {
 		return nil, err
 	}
 	if guestTarget != "" && !script.SupportsGuestInstall() {
@@ -451,12 +440,11 @@ func buildCommunityScriptPlan(cmd *cobra.Command, nameOrSlug string) (*community
 	}
 	redactedEnv := redactCommunityScriptEnv(env)
 
-	var remoteCmd string
+	plan := core.CatalogPlan{User: sshUser, Script: script, Env: redactedEnv, Preset: preset, NonInteractive: nonInteractive}
 	if guest != nil {
-		remoteCmd, err = core.BuildRemoteInstallInLXCCommandWithEnv(sshUser, guest.ID, script, redactedEnv, preset, nonInteractive)
-	} else {
-		remoteCmd, err = core.BuildRemoteInstallCommandWithMode(sshUser, script, redactedEnv, preset, nonInteractive)
+		plan.GuestID = guest.ID
 	}
+	result, err := runCommunityScriptCatalog(cmd.Context(), core.CatalogRequest{Mode: "plan", Plan: &plan})
 	if err != nil {
 		return nil, err
 	}
@@ -467,7 +455,7 @@ func buildCommunityScriptPlan(cmd *cobra.Command, nameOrSlug string) (*community
 		SSHUser:        sshUser,
 		NonInteractive: nonInteractive,
 		Env:            redactedEnv,
-		RemoteCommand:  remoteCmd,
+		RemoteCommand:  result.RemoteCommand,
 		Script:         communityScriptToOutput(script),
 		Guest:          guestOut,
 	}, nil
@@ -540,7 +528,11 @@ func communityScriptInstallSettings(cmd *cobra.Command, cfg *config.Config, sour
 	if err != nil || ignore || preset == "mydefaults" || guestTarget != "" || core.UnattendedPreset(script, false) != "generated" {
 		return env, preset, err
 	}
-	env, configured, err := core.ProfileInstallEnv(cfg.ResolveCommunityScriptDefaults(source), env)
+	settings, err := core.LoadProfileDefaults(cfg, source)
+	if err != nil {
+		return nil, "", err
+	}
+	env, configured, err := core.ProfileInstallEnv(settings, env)
 	if configured && preset == "" {
 		preset = "default"
 	}
@@ -698,57 +690,8 @@ func ensureCommunityScriptsEnabled(session *cliSession) error {
 	return fmt.Errorf("community-scripts plugin is not enabled; add %q to plugins.enabled", communityScriptsPluginID)
 }
 
-func findCommunityScript(nameOrSlug string) (core.Script, error) {
-	scripts, err := core.FetchScripts()
-	if err != nil {
-		return core.Script{}, fmt.Errorf("failed to fetch community scripts: %w", err)
-	}
-
-	return core.FindScript(scripts, nameOrSlug)
-}
-
-func validateCommunityScriptInstall(script core.Script) error {
-	switch {
-	case script.DiscoveryOnly:
-		return fmt.Errorf("cannot install %q: GitHub fallback entries are discovery-only", script.ScriptPath)
-	case script.ScriptPath == "":
-		return fmt.Errorf("script %q does not have a supported install script path", script.Slug)
-	case script.IsDisabled:
-		return fmt.Errorf("script %q is disabled upstream", script.Slug)
-	case script.IsDeleted:
-		return fmt.Errorf("script %q is deleted upstream", script.Slug)
-	default:
-		return nil
-	}
-}
-
-func isCommunityScriptPath(ref string) bool {
-	return strings.Contains(ref, "/") || strings.HasPrefix(ref, "dev:")
-}
-
 func resolveCommunityScriptInstall(ref string, skipURLCheck bool) (core.Script, error) {
-	var script core.Script
-	var err error
-	if isCommunityScriptPath(ref) {
-		if skipURLCheck {
-			return core.Script{}, fmt.Errorf("explicit script paths require URL verification")
-		}
-		script, err = core.ParseRepositoryScript(ref)
-	} else {
-		script, err = findCommunityScript(ref)
-	}
-	if err != nil {
-		return core.Script{}, err
-	}
-	if err := validateCommunityScriptInstall(script); err != nil {
-		return core.Script{}, err
-	}
-	if !skipURLCheck {
-		if err := core.VerifyScriptURL(script); err != nil {
-			return core.Script{}, err
-		}
-	}
-	return script, nil
+	return core.ResolveCatalogInstall(ref, skipURLCheck)
 }
 
 func communityScriptsToOutput(scripts []core.Script) []communityScriptOutput {
@@ -829,7 +772,7 @@ func completeCommunityScriptSlugs(cmd *cobra.Command, args []string, toComplete 
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 
-	scripts, err := core.FetchScripts()
+	scripts, err := communityScriptCatalogSearch(cmd.Context(), toComplete, true)
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}

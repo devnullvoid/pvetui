@@ -109,3 +109,22 @@ func TestInteractiveInstallUsesExactFallbackReference(t *testing.T) {
 		t.Fatalf("unexpected installation response: %s, %v", &out, err)
 	}
 }
+
+func TestDefaultsActionSelectsProfileAndSavesForm(t *testing.T) {
+	in := strings.NewReader(`{"protocol_version":1,"action":"defaults","input":{"profiles":["default","pve2"],"source_profile":"pve2"}}
+{"type":"host_response","id":"profile","result":"pve2"}
+{"type":"host_response","id":"defaults","result":{"VLAN":10}}
+{"type":"host_response","id":"settings","result":"{\"vlan\":\"20\"}"}
+{"type":"host_response","id":"defaults","result":{"VLAN":20}}
+`)
+	var out bytes.Buffer
+	err := report(in, &out, nil, nil)
+	for _, want := range []string{
+		`"selected":"pve2"`, `"id":"vlan","label":"VLAN Tag","value":"10"`,
+		`"save":true`, `["pve2","Defaults saved."]`,
+	} {
+		if err != nil || !strings.Contains(out.String(), want) {
+			t.Fatalf("expected %s in %s, %v", want, &out, err)
+		}
+	}
+}
