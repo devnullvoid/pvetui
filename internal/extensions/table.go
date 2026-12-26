@@ -18,13 +18,15 @@ import (
 
 // Input describes the resolved target and any inventory requested by the action.
 type Input struct {
-	savedCommands map[string]string
-	Values        map[string]string `json:"values,omitempty"`
-	Profiles      []string          `json:"profiles,omitempty"`
-	SourceProfile string            `json:"source_profile,omitempty"`
-	Node          string            `json:"node,omitempty"`
-	Guest         *Guest            `json:"guest,omitempty"`
-	Guests        []Guest           `json:"guests,omitempty"`
+	savedCommands        map[string]string
+	Values               map[string]string `json:"values,omitempty"`
+	InstallDefaults      []string          `json:"install_defaults,omitempty"`
+	InstallDefaultsError string            `json:"install_defaults_error,omitempty"`
+	Profiles             []string          `json:"profiles,omitempty"`
+	SourceProfile        string            `json:"source_profile,omitempty"`
+	Node                 string            `json:"node,omitempty"`
+	Guest                *Guest            `json:"guest,omitempty"`
+	Guests               []Guest           `json:"guests,omitempty"`
 }
 
 // Guest is the read-only inventory projection exposed to plugins.
@@ -232,6 +234,16 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 			}
 			delete(input.Values, "settings")
 			return commandHost.CommunityScriptDefaults(profile, values, event.Save)
+		}
+		if operation == CommunityScriptUpdateOperation {
+			if commandHost.UpdateCommunityScript == nil || input.Values["update-choice"] != "Run update" {
+				return nil, fmt.Errorf("confirm the interactive Community Scripts update first")
+			}
+			delete(input.Values, "update-choice")
+			if err := commandHost.UpdateCommunityScript(ctx); err != nil {
+				return nil, err
+			}
+			return true, nil
 		}
 		if operation == CommunityScriptInstallOperation {
 			if commandHost.InstallCommunityScript == nil {

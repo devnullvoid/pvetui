@@ -15,7 +15,7 @@ func TestSearchShowsExactFallbackReference(t *testing.T) {
 	var out bytes.Buffer
 	err := report(in, &out, func() ([]communityscripts.Script, error) {
 		return []communityscripts.Script{
-			{Name: "Alpine", Slug: "alpine", ScriptPath: "ct/alpine.sh", DiscoveryOnly: true},
+			{Name: "Alpine", Slug: "alpine", Type: "ct", ScriptPath: "ct/alpine.sh", DiscoveryOnly: true},
 			{Name: "Debian", Slug: "debian"},
 		}, nil
 	}, unchangedDetails)
@@ -48,7 +48,7 @@ func TestInteractiveSearchOpensOnlySelectedDetails(t *testing.T) {
 `)
 			var out bytes.Buffer
 			err := report(in, &out, func() ([]communityscripts.Script, error) {
-				return []communityscripts.Script{{Name: "Alpine", Slug: "alpine", ScriptPath: "ct/alpine.sh", DiscoveryOnly: true}}, nil
+				return []communityscripts.Script{{Name: "Alpine", Slug: "alpine", Type: "ct", ScriptPath: "ct/alpine.sh", DiscoveryOnly: true}}, nil
 			}, unchangedDetails)
 			if err != nil || !strings.Contains(out.String(), tc.want) ||
 				!strings.Contains(out.String(), `"choices":["1. Alpine [ct/alpine.sh]"]`) {
@@ -92,7 +92,7 @@ func TestLXCBrowseOnlyOffersAddons(t *testing.T) {
 }
 
 func TestInteractiveInstallUsesExactFallbackReference(t *testing.T) {
-	in := strings.NewReader(`{"protocol_version":1,"action":"install","input":{}}
+	in := strings.NewReader(`{"protocol_version":1,"action":"install","input":{"node":"pve2","source_profile":"lab","install_defaults":["var_vlan=10","var_ssh_authorized_key=[redacted]"]}}
 {"type":"host_response","id":"mode","result":"Search All Scripts"}
 {"type":"host_response","id":"script","result":"1. Alpine [ct/alpine.sh]"}
 {"type":"host_response","id":"install-choice","result":"Install"}
@@ -101,11 +101,14 @@ func TestInteractiveInstallUsesExactFallbackReference(t *testing.T) {
 	var out bytes.Buffer
 	err := report(in, &out, func() ([]communityscripts.Script, error) {
 		return []communityscripts.Script{
-			{Name: "Alpine", Slug: "alpine", ScriptPath: "ct/alpine.sh", DiscoveryOnly: true},
+			{Name: "Alpine", Slug: "alpine", Type: "ct", ScriptPath: "ct/alpine.sh", DiscoveryOnly: true},
 		}, nil
 	}, unchangedDetails)
 	if err != nil || !strings.Contains(out.String(), `"operation":"community-scripts.install","profile_defaults":false,"reference":"ct/alpine.sh"`) ||
-		!strings.Contains(out.String(), "Installation completed successfully.") {
+		!strings.Contains(out.String(), "Installation completed successfully.") ||
+		!strings.Contains(out.String(), "Target node: pve2") ||
+		!strings.Contains(out.String(), "Install with profile defaults") ||
+		!strings.Contains(out.String(), "var_ssh_authorized_key=[redacted]") {
 		t.Fatalf("unexpected installation response: %s, %v", &out, err)
 	}
 }
@@ -126,5 +129,20 @@ func TestDefaultsActionSelectsProfileAndSavesForm(t *testing.T) {
 		if err != nil || !strings.Contains(out.String(), want) {
 			t.Fatalf("expected %s in %s, %v", want, &out, err)
 		}
+	}
+}
+
+func TestUpdateConfirmsTaggedLXCWithoutFetchingCatalog(t *testing.T) {
+	in := strings.NewReader(`{"protocol_version":1,"action":"install-guest","input":{"node":"pve2","guest":{"id":123,"name":"demo","type":"lxc","status":"running","tags":"test;community-script"}}}
+{"type":"host_response","id":"mode","result":"Update"}
+{"type":"host_response","id":"update-choice","result":"Run update"}
+{"type":"host_response","id":"update","result":true}
+`)
+	var out bytes.Buffer
+	err := report(in, &out, nil, nil)
+	if err != nil || !strings.Contains(out.String(), "Target LXC: demo (ID 123)") ||
+		!strings.Contains(out.String(), `"operation":"community-scripts.update"`) ||
+		!strings.Contains(out.String(), "Update command finished") {
+		t.Fatalf("unexpected update flow: %s, %v", &out, err)
 	}
 }

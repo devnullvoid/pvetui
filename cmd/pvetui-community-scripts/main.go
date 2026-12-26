@@ -61,7 +61,7 @@ func report(in io.Reader, out io.Writer, fetch func() ([]communityscripts.Script
 	path := strings.TrimSpace(input.Values["path"])
 	interactive := query == "" && path == ""
 	if interactive {
-		return browse(decoder, encoder, guest, fetch, enrich, failure)
+		return browse(decoder, encoder, input, fetch, enrich, failure)
 	}
 	if path != "" {
 		script, err := communityscripts.ParseRepositoryScript(strings.TrimSpace(path))
@@ -107,13 +107,19 @@ func catalogMatches(scripts []communityscripts.Script, query, category string, g
 }
 
 var errInstalled = errors.New("installation completed")
+var errUpdated = errors.New("update command finished")
 
-func browse(decoder *json.Decoder, encoder *json.Encoder, guest bool, fetch func() ([]communityscripts.Script, error), enrich func(communityscripts.Script) communityscripts.Script, failure func(error) error) (result error) {
+func browse(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input, fetch func() ([]communityscripts.Script, error), enrich func(communityscripts.Script) communityscripts.Script, failure func(error) error) (result error) {
 	defer func() {
 		if errors.Is(result, errInstalled) {
 			result = encoder.Encode(extensions.Table{
 				Title: "Community Scripts", Columns: []string{"Status"},
 				Rows: [][]string{{"Installation completed successfully."}}, OutputView: true,
+			})
+		} else if errors.Is(result, errUpdated) {
+			result = encoder.Encode(extensions.Table{
+				Title: "Community Scripts", Columns: []string{"Status"},
+				Rows: [][]string{{"Update command finished. The upstream output shows whether an update was applied."}}, OutputView: true,
 			})
 		} else if result != nil {
 			result = failure(result)
@@ -122,7 +128,11 @@ func browse(decoder *json.Decoder, encoder *json.Encoder, guest bool, fetch func
 
 	var catalog []communityscripts.Script
 	loaded := false
+	guest := input.Guest != nil
 	modes := browseModes(guest)
+	if target := input.Guest; target != nil && communityscripts.CanUpdateLXC(target.ID, target.Type, target.Status, target.Tags, target.Template) {
+		modes = append([]string{"Update"}, modes...)
+	}
 	for {
 		mode, err := prompt(decoder, encoder, "mode", modes, false, false, "")
 		if err != nil {
@@ -131,8 +141,14 @@ func browse(decoder *json.Decoder, encoder *json.Encoder, guest bool, fetch func
 		if !slices.Contains(modes, mode) {
 			return fmt.Errorf("unknown catalog category")
 		}
+		if mode == "Update" {
+			if err := previewUpdate(decoder, encoder, input); err != nil {
+				return err
+			}
+			continue
+		}
 		if mode == "Install by path" {
-			if err := browsePath(decoder, encoder, guest, enrich); err != nil {
+			if err := browsePath(decoder, encoder, input, enrich); err != nil {
 				return err
 			}
 			continue
@@ -150,20 +166,20 @@ func browse(decoder *json.Decoder, encoder *json.Encoder, guest bool, fetch func
 			}
 			loaded = true
 		}
-		if err := browseMatches(decoder, encoder, catalogMatches(catalog, "", category, guest), enrich, guest); err != nil {
+		if err := browseMatches(decoder, encoder, catalogMatches(catalog, "", category, guest), enrich, input); err != nil {
 			return err
 		}
 	}
 }
 
-func browsePath(decoder *json.Decoder, encoder *json.Encoder, guest bool, enrich func(communityscripts.Script) communityscripts.Script) error {
+func browsePath(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input, enrich func(communityscripts.Script) communityscripts.Script) error {
 	for {
 		path, err := prompt(decoder, encoder, "path", nil, true, false, "")
 		if err != nil || path == "" {
 			return err
 		}
 		script, err := communityscripts.ParseRepositoryScript(strings.TrimSpace(path))
-		if err == nil && guest && !script.SupportsGuestInstall() {
+		if err == nil && input.Guest != nil && !script.SupportsGuestInstall() {
 			err = fmt.Errorf("only tools/addon scripts can run inside an existing LXC")
 		}
 		if err != nil {
@@ -172,13 +188,13 @@ func browsePath(decoder *json.Decoder, encoder *json.Encoder, guest bool, enrich
 			}
 			continue
 		}
-		if err := previewScript(decoder, encoder, enrich(script), guest); err != nil {
+		if err := previewScript(decoder, encoder, enrich(script), input); err != nil {
 			return err
 		}
 	}
 }
 
-func browseMatches(decoder *json.Decoder, encoder *json.Encoder, matches []communityscripts.Script, enrich func(communityscripts.Script) communityscripts.Script, guest bool) error {
+func browseMatches(decoder *json.Decoder, encoder *json.Encoder, matches []communityscripts.Script, enrich func(communityscripts.Script) communityscripts.Script, input extensions.Input) error {
 	if len(matches) == 0 {
 		_, err := prompt(decoder, encoder, "script", nil, true, false, "No matching scripts")
 		return err
@@ -197,23 +213,43 @@ func browseMatches(decoder *json.Decoder, encoder *json.Encoder, matches []commu
 		if index < 0 {
 			return fmt.Errorf("script selection is outside the search results")
 		}
-		if err := previewScript(decoder, encoder, enrich(matches[index]), guest); err != nil {
+		if err := previewScript(decoder, encoder, enrich(matches[index]), input); err != nil {
 			return err
 		}
 	}
 }
 
-func previewScript(decoder *json.Decoder, encoder *json.Encoder, script communityscripts.Script, guest bool) error {
+func previewScript(decoder *json.Decoder, encoder *json.Encoder, script communityscripts.Script, input extensions.Input) error {
 	var text strings.Builder
 	fmt.Fprintln(&text, script.Name)
 	for _, row := range detailRows(script) {
 		fmt.Fprintf(&text, "%s: %s\n", row[0], row[1])
 	}
+	if input.Node != "" {
+		fmt.Fprintf(&text, "\nTarget node: %s\n", input.Node)
+	}
+	if input.Guest != nil {
+		fmt.Fprintf(&text, "Target LXC: %s (ID %d)\n", input.Guest.Name, input.Guest.ID)
+	}
+	if input.SourceProfile != "" {
+		fmt.Fprintf(&text, "Connection profile: %s\n", input.SourceProfile)
+	}
+	guest := input.Guest != nil
 	var actions []string
 	if !script.IsDisabled && !script.IsDeleted && script.ScriptPath != "" && (!guest || script.SupportsGuestInstall()) {
 		actions = append(actions, "Install")
 		if !guest && communityscripts.UnattendedPreset(script, false) == "generated" {
-			actions = append(actions, "Install with profile defaults")
+			switch {
+			case len(input.InstallDefaults) > 0:
+				actions = append(actions, "Install with profile defaults")
+				fmt.Fprintln(&text, "\nSettings applied by Install with profile defaults:")
+				for _, value := range input.InstallDefaults {
+					fmt.Fprintf(&text, "  %s\n", value)
+				}
+				fmt.Fprintln(&text, "The installer may prompt for storage that you leave unset.")
+			case input.InstallDefaultsError != "":
+				fmt.Fprintf(&text, "\nProfile defaults unavailable: %s\n", input.InstallDefaultsError)
+			}
 		}
 	}
 	choice, err := prompt(decoder, encoder, "install-choice", actions, true, false, text.String())
@@ -227,11 +263,46 @@ func previewScript(decoder *json.Decoder, encoder *json.Encoder, script communit
 	if script.IsDev {
 		reference = "dev:" + reference
 	}
-	if err := encoder.Encode(map[string]any{
-		"type": "host_request", "id": "install", "operation": extensions.CommunityScriptInstallOperation,
-		"reference": reference, "profile_defaults": choice == "Install with profile defaults",
-	}); err != nil {
-		return fmt.Errorf("request script installation: %w", err)
+	failure, err := runScriptOperation(decoder, encoder, "install", extensions.CommunityScriptInstallOperation, reference, choice == "Install with profile defaults")
+	if err != nil {
+		return err
+	}
+	if failure == "" {
+		return errInstalled
+	}
+	_, err = prompt(decoder, encoder, "install-choice", nil, true, false, "Installation failed\n\n"+failure)
+	return err
+}
+
+func previewUpdate(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input) error {
+	guest := input.Guest
+	preview := fmt.Sprintf("Target LXC: %s (ID %d)\nTarget node: %s\nConnection profile: %s\n\nRun the updater already installed in this container. Review any prompts and advisories in the SSH session.", guest.Name, guest.ID, input.Node, input.SourceProfile)
+	choice, err := prompt(decoder, encoder, "update-choice", []string{"Run update"}, true, false, preview)
+	if err != nil || choice == "" {
+		return err
+	}
+	if choice != "Run update" {
+		return fmt.Errorf("invalid update choice")
+	}
+	failure, err := runScriptOperation(decoder, encoder, "update", extensions.CommunityScriptUpdateOperation, "", false)
+	if err != nil {
+		return err
+	}
+	if failure == "" {
+		return errUpdated
+	}
+	_, err = prompt(decoder, encoder, "update-choice", nil, true, false, "Update command failed\n\n"+failure)
+	return err
+}
+
+func runScriptOperation(decoder *json.Decoder, encoder *json.Encoder, id, operation, reference string, defaults bool) (string, error) {
+	request := map[string]any{"type": "host_request", "id": id, "operation": operation}
+	if reference != "" {
+		request["reference"] = reference
+		request["profile_defaults"] = defaults
+	}
+	if err := encoder.Encode(request); err != nil {
+		return "", fmt.Errorf("request Community Scripts operation: %w", err)
 	}
 	var reply struct {
 		Type   string `json:"type"`
@@ -240,19 +311,12 @@ func previewScript(decoder *json.Decoder, encoder *json.Encoder, script communit
 		Result bool   `json:"result"`
 	}
 	if err := decoder.Decode(&reply); err != nil {
-		return fmt.Errorf("read installer response: %w", err)
+		return "", fmt.Errorf("read Community Scripts response: %w", err)
 	}
-	if reply.Type != "host_response" || reply.ID != "install" {
-		return fmt.Errorf("unexpected installer response")
+	if reply.Type != "host_response" || reply.ID != id || !reply.Result && reply.Error == "" {
+		return "", fmt.Errorf("unexpected Community Scripts response")
 	}
-	if reply.Result && reply.Error == "" {
-		return errInstalled
-	}
-	if reply.Error == "" {
-		return fmt.Errorf("installer did not report a result")
-	}
-	_, err = prompt(decoder, encoder, "install-choice", nil, true, false, "Installation failed\n\n"+reply.Error)
-	return err
+	return reply.Error, nil
 }
 
 func browseModes(guest bool) []string {

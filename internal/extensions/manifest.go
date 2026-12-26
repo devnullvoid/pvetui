@@ -75,6 +75,9 @@ type FormField struct {
 // CommunityScriptInstallOperation requests a terminal install on the resolved target.
 const CommunityScriptInstallOperation = "community-scripts.install"
 
+// CommunityScriptUpdateOperation runs the guest's existing updater.
+const CommunityScriptUpdateOperation = "community-scripts.update"
+
 // PromptsForValues reports whether the action can ask for its declared fields during execution.
 func (a Action) PromptsForValues() bool {
 	return slices.Contains(a.HostOperations, promptOperation)
@@ -178,6 +181,12 @@ func ReadManifest(dir string) (Manifest, error) {
 			}
 			if operation == CommunityScriptDefaultsOperation {
 				if manifest.ID != "community-scripts" || action.Scope != "global" || !action.Profiles {
+					return Manifest{}, fmt.Errorf("invalid scope or package for %s", operation)
+				}
+				continue
+			}
+			if operation == CommunityScriptUpdateOperation {
+				if manifest.ID != "community-scripts" || action.Scope != "guest" || action.GuestType != "lxc" {
 					return Manifest{}, fmt.Errorf("invalid scope or package for %s", operation)
 				}
 				continue

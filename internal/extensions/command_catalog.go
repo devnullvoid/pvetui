@@ -75,6 +75,7 @@ type CommandHost struct {
 	Config                  *config.Config
 	Address                 string
 	CommunityScriptDefaults func(string, string, bool) (config.CommunityScriptDefaults, error)
+	UpdateCommunityScript   func(context.Context) error
 	InstallCommunityScript  func(context.Context, string, bool) error
 }
 

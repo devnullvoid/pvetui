@@ -948,11 +948,18 @@ func InstallScriptInLXCWithOptions(ctx context.Context, opts InstallOptions, vmi
 	}
 
 	getScriptsLogger().Debug("Installing script %s in LXC %d on %s", opts.Script.ScriptPath, vmid, opts.Host)
+	exitCode, err := runLXCSSH(ctx, opts, remoteCmd)
+	if err != nil {
+		return exitCode, fmt.Errorf("script installation failed: %w", err)
+	}
+	return exitCode, nil
+}
 
+func runLXCSSH(ctx context.Context, opts InstallOptions, remoteCmd string) (int, error) {
 	sshArgs := ssh.BuildSSHArgs(opts.User, opts.Host, opts.JumpHost)
 	args := make([]string, 0, len(sshArgs)+4)
 	if opts.Keyfile != "" {
-		args = append(args, "-i", opts.Keyfile)
+		args = append(args, "-i", opts.Keyfile, "-o", "IdentitiesOnly=yes")
 	}
 	if opts.NonInteractive {
 		args = append(args, "-T")
@@ -962,14 +969,14 @@ func InstallScriptInLXCWithOptions(ctx context.Context, opts InstallOptions, vmi
 	args = append(args, sshArgs...)
 	args = append(args, remoteCmd)
 
-	// #nosec G204 -- command arguments are constructed from validated node metadata, script path, and vmid.
+	// #nosec G204 -- callers construct the command from validated target metadata.
 	sshCmd := exec.CommandContext(ctx, "ssh", args...)
 	sshCmd.Stdin = opts.Stdin
 	sshCmd.Stdout = opts.Stdout
 	sshCmd.Stderr = opts.Stderr
 	sshCmd.Env = append(os.Environ(), "TERM=xterm-256color")
 
-	err = sshCmd.Run()
+	err := sshCmd.Run()
 	exitCode := 0
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
@@ -979,11 +986,7 @@ func InstallScriptInLXCWithOptions(ctx context.Context, opts InstallOptions, vmi
 		}
 	}
 
-	if err != nil {
-		return exitCode, fmt.Errorf("script installation failed: %w", err)
-	}
-
-	return exitCode, nil
+	return exitCode, err
 }
 
 // ValidateConnection checks if SSH connection to the node is possible.

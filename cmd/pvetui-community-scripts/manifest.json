@@ -37,12 +37,13 @@
     },
     {
       "id": "install-guest",
-      "label": "Install Community Script",
+      "label": "Community Scripts",
       "scope": "guest",
       "shortcut": "i",
       "host_operations": [
         "ui.prompt",
-        "community-scripts.install"
+        "community-scripts.install",
+        "community-scripts.update"
       ],
       "fields": [
         {
@@ -64,6 +65,10 @@
         {
           "id": "path",
           "label": "Script path"
+        },
+        {
+          "id": "update-choice",
+          "label": "Update Community Scripts guest"
         }
       ],
       "guest_type": "lxc"

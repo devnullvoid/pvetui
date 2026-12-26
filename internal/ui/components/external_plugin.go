@@ -154,18 +154,31 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 		defer cancel()
 		input.ReadGuestAgentStatuses(runCtx, client, action)
 		promptStates := make(map[string]*externalPromptState)
-		installed := false
+		changed := false
 		host := extensions.CommandHost{Client: client, Config: app.Config(), Address: address}
 		if slices.Contains(action.HostOperations, extensions.CommunityScriptDefaultsOperation) {
 			host.CommunityScriptDefaults = app.externalCommunityScriptDefaults
 		}
+		if slices.Contains(action.HostOperations, extensions.CommunityScriptUpdateOperation) {
+			host.UpdateCommunityScript = func(ctx context.Context) error {
+				if changed {
+					return fmt.Errorf("this session already ran a Community Scripts operation")
+				}
+				err := app.updateExternalCommunityScript(ctx, input, address)
+				changed = err == nil
+				return err
+			}
+		}
 		if slices.Contains(action.HostOperations, extensions.CommunityScriptInstallOperation) {
+			if input.Guest == nil {
+				app.previewCommunityScriptDefaults(&input)
+			}
 			host.InstallCommunityScript = func(ctx context.Context, reference string, defaults bool) error {
-				if installed {
+				if changed {
 					return fmt.Errorf("this action already installed a script")
 				}
 				err := app.installExternalCommunityScript(ctx, input, address, reference, defaults)
-				installed = err == nil
+				changed = err == nil
 				return err
 			}
 		}
@@ -195,7 +208,7 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 			}
 			return value, err
 		})
-		if installed {
+		if changed {
 			app.ClearAPICache()
 			go app.ManualRefresh()
 		}
