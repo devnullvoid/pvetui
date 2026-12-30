@@ -51,7 +51,7 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 	if err != nil {
 		return err
 	}
-	if declared.Scope != action.Scope || declared.Profiles != action.Profiles || declared.StructuredResult != action.StructuredResult || declared.GuestType != action.GuestType || declared.NodeGuests != action.NodeGuests || declared.GuestAgentStatus != action.GuestAgentStatus || !slices.Equal(declared.Fields, action.Fields) || !slices.Equal(declared.HostOperations, action.HostOperations) {
+	if declared.Scope != action.Scope || declared.CommandLibrary != action.CommandLibrary || declared.Profiles != action.Profiles || declared.StructuredResult != action.StructuredResult || declared.GuestType != action.GuestType || declared.NodeGuests != action.NodeGuests || declared.GuestAgentStatus != action.GuestAgentStatus || !slices.Equal(declared.Fields, action.Fields) || !slices.Equal(declared.HostOperations, action.HostOperations) {
 		return fmt.Errorf("action %q changed since plugin discovery", action.ID)
 	}
 
@@ -150,21 +150,22 @@ func pluginExecutable(dir, id string) (string, error) {
 }
 
 type pluginEvent struct {
-	Type       string          `json:"type"`
-	Message    string          `json:"message"`
-	ID         string          `json:"id"`
-	Operation  string          `json:"operation"`
-	Field      string          `json:"field"`
-	Unattended bool            `json:"unattended"`
-	Command    string          `json:"command"`
-	Form       []FormField     `json:"form"`
-	Title      string          `json:"title"`
-	Selected   string          `json:"selected"`
-	Preview    string          `json:"preview"`
-	Filter     bool            `json:"filter"`
-	AllowBack  bool            `json:"allow_back"`
-	Choices    []string        `json:"choices"`
-	Result     json.RawMessage `json:"result"`
+	Type         string            `json:"type"`
+	Message      string            `json:"message"`
+	ID           string            `json:"id"`
+	Operation    string            `json:"operation"`
+	Field        string            `json:"field"`
+	Unattended   bool              `json:"unattended"`
+	Command      string            `json:"command"`
+	Form         []FormField       `json:"form"`
+	Title        string            `json:"title"`
+	Selected     string            `json:"selected"`
+	Preview      string            `json:"preview"`
+	Filter       bool              `json:"filter"`
+	AllowBack    bool              `json:"allow_back"`
+	Descriptions map[string]string `json:"descriptions"`
+	Choices      []string          `json:"choices"`
+	Result       json.RawMessage   `json:"result"`
 }
 
 type hostResponse struct {

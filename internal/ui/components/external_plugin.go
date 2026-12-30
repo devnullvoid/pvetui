@@ -206,7 +206,7 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 			}
 		}, host, func(promptCtx context.Context, field extensions.Field, choices []extensions.PromptChoice, allowBack bool) (string, error) {
 			selected := ""
-			if action.RunsCommand() && field.ID == "command" {
+			if action.CommandLibrary && field.ID == "command" {
 				selected = selectedCommand
 			}
 			state := promptStates[field.ID]
@@ -221,7 +221,7 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 				cancel()
 				app.closeExternalPage(externalProgressPage, previous)
 			})
-			if err == nil && action.RunsCommand() && field.ID == "command" {
+			if err == nil && action.CommandLibrary && field.ID == "command" {
 				selectedCommand = value
 			}
 			return value, err

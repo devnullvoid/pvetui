@@ -16,7 +16,7 @@ func savedCommandDir(dir string, input Input, scope string) string {
 	}
 	switch target {
 	case "node", "lxc", "qemu":
-		return filepath.Join(filepath.Dir(filepath.Dir(dir)), "plugin-data", "command-runner", target)
+		return filepath.Join(filepath.Dir(filepath.Dir(dir)), "plugin-data", filepath.Base(dir), target)
 	default:
 		return ""
 	}
@@ -68,7 +68,7 @@ func loadSavedCommands(dir string) (map[string]string, error) {
 
 func saveCommand(dir, command string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create Command Runner storage: %w", err)
+		return fmt.Errorf("create saved command storage: %w", err)
 	}
 	file, err := os.CreateTemp(dir, ".command-*")
 	if err != nil {

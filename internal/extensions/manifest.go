@@ -28,6 +28,7 @@ type Manifest struct {
 
 // Action declares a named operation and the target required to run it.
 type Action struct {
+	CommandLibrary   bool     `json:"command_library,omitempty"`
 	ID               string   `json:"id"`
 	Label            string   `json:"label"`
 	Scope            string   `json:"scope"`
@@ -165,6 +166,9 @@ func ReadManifest(dir string) (Manifest, error) {
 				return Manifest{}, fmt.Errorf("invalid menu shortcut for action %q", action.ID)
 			}
 		}
+		if action.CommandLibrary && (!action.PromptsForValues() || !slices.Contains(action.HostOperations, targetExecOperation)) {
+			return Manifest{}, fmt.Errorf("command_library requires ui.prompt and target.exec")
+		}
 		if action.NeedsNodeGuests() && action.Scope != "node" {
 			return Manifest{}, fmt.Errorf("node_guests requires node scope for action %q", action.ID)
 		}
@@ -172,7 +176,7 @@ func ReadManifest(dir string) (Manifest, error) {
 			return Manifest{}, fmt.Errorf("guest_agent_status requires node guest inventory")
 		}
 		for _, operation := range action.HostOperations {
-			if (operation == commandRunOperation || operation == targetExecOperation) && action.Scope == "global" {
+			if operation == targetExecOperation && action.Scope == "global" {
 				return Manifest{}, fmt.Errorf("%s requires node or guest scope", operation)
 			}
 			if operation == CLISSHOperation {
@@ -189,7 +193,7 @@ func ReadManifest(dir string) (Manifest, error) {
 				continue
 			}
 
-			if operation != "node.guests" && operation != commandRunOperation && operation != targetExecOperation && operation != promptOperation {
+			if operation != "node.guests" && operation != targetExecOperation && operation != promptOperation {
 				return Manifest{}, fmt.Errorf("unsupported host operation %q", operation)
 			}
 		}

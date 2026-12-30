@@ -4,22 +4,56 @@
   "name": "Command Runner",
   "actions": [
     {
-      "id": "run-node", "label": "Run Command", "scope": "node", "shortcut": "C",
-      "host_operations": ["ui.prompt", "commands.run"],
+      "id": "run-node",
+      "label": "Run Command",
+      "scope": "node",
+      "shortcut": "C",
+      "host_operations": [
+        "ui.prompt",
+        "target.exec"
+      ],
       "fields": [
-        {"id": "command", "label": "Approved command", "required": true},
-        {"id": "parameter", "label": "Parameter, if required"},
-        {"id": "custom-command", "label": "Custom command line"}
-      ]
+        {
+          "id": "command",
+          "label": "Approved command",
+          "required": true
+        },
+        {
+          "id": "parameter",
+          "label": "Parameter, if required"
+        },
+        {
+          "id": "custom-command",
+          "label": "Custom command line"
+        }
+      ],
+      "command_library": true
     },
     {
-      "id": "run-guest", "label": "Run Command", "scope": "guest", "shortcut": "C",
-      "host_operations": ["ui.prompt", "commands.run"],
+      "id": "run-guest",
+      "label": "Run Command",
+      "scope": "guest",
+      "shortcut": "C",
+      "host_operations": [
+        "ui.prompt",
+        "target.exec"
+      ],
       "fields": [
-        {"id": "command", "label": "Approved command", "required": true},
-        {"id": "parameter", "label": "Parameter, if required"},
-        {"id": "custom-command", "label": "Custom command line"}
-      ]
+        {
+          "id": "command",
+          "label": "Approved command",
+          "required": true
+        },
+        {
+          "id": "parameter",
+          "label": "Parameter, if required"
+        },
+        {
+          "id": "custom-command",
+          "label": "Custom command line"
+        }
+      ],
+      "command_library": true
     }
   ]
 }

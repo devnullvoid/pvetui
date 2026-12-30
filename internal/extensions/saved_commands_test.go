@@ -20,11 +20,8 @@ func TestSavedCommandsPersistAndKeepTargetScope(t *testing.T) {
 	if err != nil || len(saved) != 1 {
 		t.Fatalf("loaded %v, %v", saved, err)
 	}
-	input.savedCommands = saved
-	input.Values = map[string]string{"command": savedCommandID(command)}
-	got, custom, err := selectedCommand(input, "guest")
-	if err != nil || !custom || got != command {
-		t.Fatalf("selected command = %q, %v, %v", got, custom, err)
+	if saved[savedCommandID(command)] != command {
+		t.Fatalf("saved command missing: %v", saved)
 	}
 	saved, err = loadSavedCommands(savedCommandDir(packageDir, Input{Node: "pve"}, "node"))
 	if err != nil || len(saved) != 0 {

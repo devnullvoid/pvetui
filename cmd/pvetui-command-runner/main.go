@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	commandrunner "github.com/devnullvoid/pvetui/internal/plugins/command-runner"
@@ -33,8 +35,9 @@ func report(in io.Reader, out io.Writer) error {
 		return fmt.Errorf("decode command runner input: %w", err)
 	}
 
-	host := func(id, operation, field string, result any) error {
+	host := func(id, operation, field string, fields map[string]any, result any) error {
 		request := map[string]any{"type": "host_request", "id": id, "operation": operation}
+		maps.Copy(request, fields)
 		if field != "" {
 			request["field"] = field
 			if field == "parameter" || field == "custom-command" {
@@ -67,35 +70,61 @@ func report(in io.Reader, out io.Writer) error {
 
 	switch request.Action {
 	case "run-node", "run-guest":
+		scope := "node"
+		if request.Action == "run-guest" {
+			scope = "guest"
+		}
 		command := input.Values["command"]
 		interactive := command == ""
-		for command == "" {
-			if err := host("select-command", "ui.prompt", "command", &command); err != nil {
+		if interactive {
+			names, err := commandNames(input, scope)
+			if err != nil {
 				return failure(err)
 			}
-			if command == extensions.CustomCommandChoice {
-				var custom string
-				if err := host("enter-custom", "ui.prompt", "custom-command", &custom); err != nil {
+			choices := slices.Concat([]string{extensions.CustomCommandChoice}, slices.Sorted(maps.Keys(input.SavedCommands)), names)
+			descriptions := map[string]string{extensions.CustomCommandChoice: "Type and run a non-interactive command"}
+			for _, name := range names {
+				descriptions[name] = commandrunner.GetCommandDescription(name)
+			}
+			for id := range input.SavedCommands {
+				descriptions[id] = "Saved custom command"
+			}
+			input.Values = make(map[string]string)
+			for command == "" {
+				if err := host("select-command", "ui.prompt", "command", map[string]any{"choices": choices, "descriptions": descriptions}, &command); err != nil {
 					return failure(err)
 				}
-				if custom == "" {
-					command = ""
-				}
-			} else if len(commandrunner.ParseTemplate(command).Parameters) > 0 {
-				var parameter string
-				if err := host("enter-parameter", "ui.prompt", "parameter", &parameter); err != nil {
-					return failure(err)
-				}
-				if parameter == "" {
-					command = ""
+				if command == extensions.CustomCommandChoice {
+					var custom string
+					if err := host("enter-custom", "ui.prompt", "custom-command", nil, &custom); err != nil {
+						return failure(err)
+					}
+					input.Values["custom-command"] = custom
+					if custom == "" {
+						command = ""
+					}
+				} else if _, saved := input.SavedCommands[command]; !saved && len(commandrunner.ParseTemplate(command).Parameters) > 0 {
+					var parameter string
+					if err := host("enter-parameter", "ui.prompt", "parameter", nil, &parameter); err != nil {
+						return failure(err)
+					}
+					input.Values["parameter"] = parameter
+					if parameter == "" {
+						command = ""
+					}
 				}
 			}
+			input.Values["command"] = command
+		}
+		prepared, _, err := selectedCommand(input, scope)
+		if err != nil {
+			return failure(err)
 		}
 		if err := encoder.Encode(map[string]string{"type": "progress", "message": "Running command"}); err != nil {
 			return err
 		}
 		var rows [][]string
-		if err := host("command", "commands.run", "", &rows); err != nil {
+		if err := host("command", "target.exec", "", map[string]any{"command": prepared}, &rows); err != nil {
 			if !interactive {
 				return failure(err)
 			}

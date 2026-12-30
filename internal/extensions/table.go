@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,7 +17,7 @@ import (
 
 // Input describes the resolved target and any inventory requested by the action.
 type Input struct {
-	savedCommands  map[string]string
+	SavedCommands  map[string]string          `json:"saved_commands,omitempty"`
 	Values         map[string]string          `json:"values,omitempty"`
 	ConfigDir      string                     `json:"config_dir,omitempty"`
 	SSHUser        string                     `json:"ssh_user,omitempty"`
@@ -195,10 +194,10 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 	}
 	var storage string
 	var save func() error
-	if filepath.Base(dir) == "command-runner" && action.RunsCommand() {
+	if action.CommandLibrary {
 		storage = savedCommandDir(dir, input, action.Scope)
 		var err error
-		input.savedCommands, err = loadSavedCommands(storage)
+		input.SavedCommands, err = loadSavedCommands(storage)
 		if err != nil {
 			return Table{}, err
 		}
@@ -242,28 +241,14 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 				return nil, fmt.Errorf("command execution is limited to one request per action")
 			}
 			commandRequested = true
-			return runTargetCommand(ctx, input, action.Scope, commandHost, event.Command, true)
-		}
-		if operation == commandRunOperation {
-			if err := action.ValidateValues(input.Values); err != nil {
-				return nil, err
-			}
-			if commandRequested {
-				return nil, fmt.Errorf("command execution is limited to one request per action")
-			}
-			commandRequested = true
-			if input.Values["custom-command"] != "" && filepath.Base(dir) != "command-runner" {
-				return nil, fmt.Errorf("custom commands require the Command Runner package")
-			}
-			rows, err := runSelectedCommand(ctx, input, action.Scope, commandHost)
+			rows, err := runTargetCommand(ctx, input, action.Scope, commandHost, event.Command)
 			if err == nil {
 				commandFailed = !slices.Equal(rows[2], []string{"Exit code", "0"}) ||
 					slices.ContainsFunc(rows, func(row []string) bool { return row[0] == "Error" })
 			}
-			if err == nil && storage != "" && prompt != nil && input.Values["command"] == CustomCommandChoice &&
-				!commandFailed {
-				command := input.Values["custom-command"]
-				save = func() error { return saveCommand(storage, command) }
+			if err == nil && !commandFailed && storage != "" && prompt != nil &&
+				input.Values["command"] == CustomCommandChoice && input.Values["custom-command"] == event.Command {
+				save = func() error { return saveCommand(storage, event.Command) }
 			}
 			return rows, err
 		}
@@ -300,11 +285,11 @@ func promptValue(ctx context.Context, action Action, input *Input, event pluginE
 	field := action.Fields[index]
 	choices := event.Choices
 	field.Selected = event.Selected
-	if event.Title != "" && len(event.Title) <= 128 && !action.RunsCommand() {
+	if event.Title != "" && len(event.Title) <= 128 && !action.CommandLibrary {
 		field.Label = PlainText(event.Title)
 	}
 	if len(event.Form) != 0 {
-		if len(choices) != 0 || event.Preview != "" || len(event.Form) > 16 || action.RunsCommand() {
+		if len(choices) != 0 || event.Preview != "" || len(event.Form) > 16 || action.CommandLibrary {
 			return "", fmt.Errorf("invalid prompt form")
 		}
 		seen := make(map[string]bool)
@@ -324,7 +309,7 @@ func promptValue(ctx context.Context, action Action, input *Input, event pluginE
 		}
 		field.Form = &event.Form
 	}
-	if action.RunsCommand() && field.ID == "custom-command" {
+	if action.CommandLibrary && field.ID == "custom-command" {
 		if !customAllowed || input.Values["command"] != CustomCommandChoice {
 			return "", fmt.Errorf("select Custom Command before entering command text")
 		}
@@ -334,22 +319,18 @@ func promptValue(ctx context.Context, action Action, input *Input, event pluginE
 		}
 		choices = nil
 	}
-	if action.RunsCommand() && field.ID == "command" {
+	if action.CommandLibrary && field.ID == "command" {
 		field.Label = "Approved command on " + input.Node
 		if input.Guest != nil {
 			field.Label = fmt.Sprintf("Approved command on guest %d (%s)", input.Guest.ID, input.Node)
 		}
-		choices = CommandOptions(*input, action.Scope)
-		if len(choices) == 0 {
-			return "", fmt.Errorf("no approved commands for this target")
-		}
-		if customAllowed && slices.ContainsFunc(action.Fields, func(f Field) bool { return f.ID == "custom-command" && !f.CLIOnly }) {
-			saved := slices.Sorted(maps.Keys(input.savedCommands))
-			choices = slices.Concat([]string{CustomCommandChoice}, saved, choices)
-		}
+		choices = slices.DeleteFunc(slices.Clone(choices), func(choice string) bool {
+			_, exists := input.SavedCommands[choice]
+			return strings.HasPrefix(choice, "saved:") && !exists
+		})
 	}
 	limit := 256
-	if event.Filter && !action.RunsCommand() {
+	if event.Filter && !action.CommandLibrary {
 		field.Filter = true
 		limit = 2048
 	}
@@ -373,21 +354,18 @@ func promptValue(ctx context.Context, action Action, input *Input, event pluginE
 	}
 	options := make([]PromptChoice, 0, len(choices))
 	for _, choice := range choices {
-		option := PromptChoice{Value: choice}
-		if command, ok := input.savedCommands[choice]; ok {
+		option := PromptChoice{Value: choice, Description: PlainText(event.Descriptions[choice])}
+		if command, ok := input.SavedCommands[choice]; ok {
 			option.Label = command
 			option.Delete = func() error {
 				if err := deleteSavedCommand(storage, command); err != nil {
 					return err
 				}
-				delete(input.savedCommands, choice)
+				delete(input.SavedCommands, choice)
 				return nil
 			}
 		}
 		options = append(options, option)
-	}
-	if action.RunsCommand() && field.ID == "command" {
-		describeCommandOptions(options)
 	}
 	allowBack := event.AllowBack
 	value, err := prompt(ctx, field, options, allowBack)
@@ -401,7 +379,7 @@ func promptValue(ctx context.Context, action Action, input *Input, event pluginE
 	if len(value) > 4096 || (field.Required && value == "") || (len(choices) != 0 && !slices.Contains(choices, value)) {
 		return "", fmt.Errorf("invalid prompt value")
 	}
-	if action.RunsCommand() && field.ID == "command" {
+	if action.CommandLibrary && field.ID == "command" {
 		delete(input.Values, "custom-command")
 		delete(input.Values, "parameter")
 	}
