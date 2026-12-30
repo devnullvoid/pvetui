@@ -330,6 +330,8 @@ Run `make build-plugins` to build package directories under `bin/plugins/<GOOS>-
 
 Run `make package-plugins` with Info-ZIP `zip` installed to build a first-party bundle and one ZIP per plugin under `dist/plugins/`. Set `GOOS` and `GOARCH` to the target platform when cross-compiling, for example `make package-plugins GOOS=windows GOARCH=amd64`. Extract the matching ZIP into the plugin directory. The archive already contains the plugin ID directories. On Linux and macOS, use `unzip` to preserve executable permissions.
 
+To install a single-plugin ZIP using pvetui, obtain its SHA-256 digest from the publisher through a trusted source. Use `pvetui plugin install ID --file PACKAGE.zip --sha256 DIGEST`. The installer checks the digest and validates the manifest and native executable header. Installation requires a new package ID in the plugin directory. Enable it in `plugins.enabled` and restart any open TUI session to load it. `pvetui plugin remove ID` removes the installed package directory and preserves its plugin data and existing enablement setting.
+
 ### Target execution
 
 A node or guest action can declare `target.exec` and send a host request with a single-line `command` string. The action may run one command against its resolved target. The host uses SSH for nodes and LXCs or the QEMU guest agent for QEMU guests. The response uses the command result rows (command, duration, exit code, and optional error and output rows). The plugin cannot supply a replacement target or obtain connection credentials through this operation. Request this capability only for actions that intentionally execute commands on managed systems.

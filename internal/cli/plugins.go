@@ -17,7 +17,7 @@ import (
 )
 
 func newPluginCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "plugin", Short: "Inspect installed external plugins"}
+	cmd := &cobra.Command{Use: "plugin", Short: "Manage and run external plugins"}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "list",
 		Short: "List installed external plugin manifests",
@@ -42,7 +42,7 @@ func newPluginCmd() *cobra.Command {
 			return nil
 		},
 	})
-	cmd.AddCommand(newPluginRunCmd())
+	cmd.AddCommand(newPluginRunCmd(), newPluginInstallCmd(), newPluginRemoveCmd())
 	return cmd
 }
 

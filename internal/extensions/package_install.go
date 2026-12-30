@@ -1,0 +1,178 @@
+package extensions
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+const maxPackageBytes = 128 << 20
+
+// InstallPackage verifies a single-plugin ZIP against a trusted SHA-256 digest,
+// validates its manifest and native executable, and publishes it in root.
+func InstallPackage(root, id string, archive io.Reader, digest string) (Manifest, error) {
+	if !identifier.MatchString(id) || !filepath.IsLocal(id) {
+		return Manifest{}, fmt.Errorf("invalid plugin ID %q", id)
+	}
+	decoded, err := hex.DecodeString(digest)
+	if err != nil || len(decoded) != sha256.Size {
+		return Manifest{}, fmt.Errorf("plugin checksum must be a 64-digit SHA-256 hex digest")
+	}
+
+	dest := filepath.Join(root, id)
+	switch _, err := os.Lstat(dest); {
+	case err == nil:
+		return Manifest{}, fmt.Errorf("plugin %q is already installed", id)
+	case !os.IsNotExist(err):
+		return Manifest{}, fmt.Errorf("inspect plugin installation: %w", err)
+	}
+
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return Manifest{}, fmt.Errorf("create plugin directory: %w", err)
+	}
+	stage, err := os.MkdirTemp(root, ".install-")
+	if err != nil {
+		return Manifest{}, fmt.Errorf("stage plugin package: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(stage) }()
+
+	file, err := os.CreateTemp(stage, "archive-*.zip")
+	if err != nil {
+		return Manifest{}, fmt.Errorf("create staged archive: %w", err)
+	}
+	defer func() { _ = file.Close() }()
+
+	hash := sha256.New()
+	size, err := io.Copy(io.MultiWriter(file, hash), io.LimitReader(archive, maxPackageBytes+1))
+	if err != nil {
+		return Manifest{}, fmt.Errorf("copy plugin archive: %w", err)
+	}
+	if size > maxPackageBytes {
+		return Manifest{}, fmt.Errorf("plugin archive exceeds %d bytes", maxPackageBytes)
+	}
+	if !bytes.Equal(hash.Sum(nil), decoded) {
+		return Manifest{}, fmt.Errorf("plugin archive SHA-256 checksum mismatch")
+	}
+	pkg, err := zip.NewReader(file, size)
+	if err != nil {
+		return Manifest{}, fmt.Errorf("open plugin ZIP: %w", err)
+	}
+
+	dir := filepath.Join(stage, id)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return Manifest{}, fmt.Errorf("create staged plugin directory: %w", err)
+	}
+	if err := unpackPackage(pkg, dir, id); err != nil {
+		return Manifest{}, err
+	}
+	manifest, err := ReadManifest(dir)
+	if err != nil {
+		return Manifest{}, err
+	}
+	if err := verifyPackageExecutable(dir, executableName("pvetui-plugin-"+id)); err != nil {
+		return Manifest{}, err
+	}
+	if err := os.Rename(dir, dest); err != nil {
+		return Manifest{}, fmt.Errorf("activate plugin %q: %w", id, err)
+	}
+	return manifest, nil
+}
+
+func unpackPackage(archive *zip.Reader, dir, id string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("open staged plugin directory: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+
+	seen := make(map[string]bool, 3)
+	executable := executableName("pvetui-plugin-" + id)
+	for _, entry := range archive.File {
+		if seen[entry.Name] {
+			return fmt.Errorf("duplicate entry in plugin ZIP: %q", entry.Name)
+		}
+		seen[entry.Name] = true
+		if entry.Name == id+"/" && entry.Mode().IsDir() {
+			continue
+		}
+		switch entry.Name {
+		case id + "/manifest.json":
+			if err := copyPackageEntry(entry, root, "manifest.json", 0o600, maxManifestBytes); err != nil {
+				return err
+			}
+		case id + "/" + executable:
+			if err := copyPackageEntry(entry, root, executable, 0o700, maxPackageBytes); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("unexpected entry in plugin ZIP: %q", entry.Name)
+		}
+	}
+	if !seen[id+"/manifest.json"] || !seen[id+"/"+executable] {
+		return fmt.Errorf("plugin ZIP must contain the manifest and %s in its %q directory", executable, id)
+	}
+	return nil
+}
+
+func copyPackageEntry(entry *zip.File, root *os.Root, name string, mode fs.FileMode, limit uint32) error {
+	if !entry.Mode().IsRegular() || entry.UncompressedSize64 > uint64(limit) {
+		return fmt.Errorf("invalid file or size in plugin ZIP: %q", entry.Name)
+	}
+	source, err := entry.Open()
+	if err != nil {
+		return fmt.Errorf("open plugin ZIP entry %q: %w", entry.Name, err)
+	}
+	defer func() { _ = source.Close() }()
+
+	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return fmt.Errorf("create plugin file %q: %w", entry.Name, err)
+	}
+	written, copyErr := io.Copy(file, io.LimitReader(source, int64(limit)+1))
+	closeErr := file.Close()
+	if copyErr != nil {
+		return fmt.Errorf("read plugin ZIP entry %q: %w", entry.Name, copyErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("close plugin file %q: %w", entry.Name, closeErr)
+	}
+	if written > int64(limit) {
+		return fmt.Errorf("plugin ZIP entry %q exceeds %d bytes", entry.Name, limit)
+	}
+	return nil
+}
+
+// RemovePackage removes the package directory for id. Plugin data lives
+// alongside root and is preserved for a subsequent installation.
+func RemovePackage(root, id string) error {
+	if !identifier.MatchString(id) || !filepath.IsLocal(id) {
+		return fmt.Errorf("invalid plugin ID %q", id)
+	}
+	path := filepath.Join(root, id)
+	info, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("inspect installed plugin %q: %w", id, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("installed plugin %q must be a directory", id)
+	}
+
+	stage, err := os.MkdirTemp(root, ".remove-")
+	if err != nil {
+		return fmt.Errorf("stage plugin removal: %w", err)
+	}
+	if err := os.Rename(path, filepath.Join(stage, id)); err != nil {
+		_ = os.Remove(stage)
+		return fmt.Errorf("deactivate plugin %q: %w", id, err)
+	}
+	if err := os.RemoveAll(stage); err != nil {
+		return fmt.Errorf("plugin %q was deactivated but cleanup of %q failed: %w", id, stage, err)
+	}
+	return nil
+}

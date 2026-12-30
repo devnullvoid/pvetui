@@ -151,18 +151,21 @@ func pluginDataDir(dir string) string {
 	return filepath.Join(filepath.Dir(filepath.Dir(dir)), "plugin-data", filepath.Base(dir))
 }
 
-func pluginExecutable(dir, id string) (string, error) {
-	suffix := ""
+func executableName(name string) string {
 	if runtime.GOOS == "windows" {
-		suffix = ".exe"
+		return name + ".exe"
 	}
-	path, err := filepath.Abs(filepath.Join(dir, "pvetui-plugin-"+id+suffix))
+	return name
+}
+
+func pluginExecutable(dir, id string) (string, error) {
+	path, err := filepath.Abs(filepath.Join(dir, executableName("pvetui-plugin-"+id)))
 	if err != nil {
 		return "", fmt.Errorf("resolve plugin executable: %w", err)
 	}
 	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
-		path = filepath.Join(filepath.Dir(path), "plugin"+suffix)
+		path = filepath.Join(filepath.Dir(path), executableName("plugin"))
 		info, err = os.Lstat(path)
 	}
 	if err != nil {
