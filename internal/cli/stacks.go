@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/stacks"
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
@@ -125,7 +126,9 @@ func runStacks(cmd *cobra.Command, args []string) error {
 					return printError(err)
 				}
 			}
-			if err := validateStackScriptVars(service.ScriptVars); err != nil {
+			var validated extensions.StackResult
+			request := extensions.StackRequest{ValidateOnly: true, Overrides: service.ScriptVars}
+			if err := extensions.Run(cmd.Context(), provider.dir, provider.action, request, &validated); err != nil {
 				return printError(fmt.Errorf("service %s: %w", name, err))
 			}
 		}

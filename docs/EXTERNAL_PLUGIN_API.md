@@ -187,6 +187,8 @@ A stack installer advertises a structured global action in
 source is `community_script`. The host requires exactly one enabled provider.
 The action receives the source reference during preflight and returns opaque
 metadata. To apply, the host sends that metadata, the SSH username, and
-installer overrides back to the same provider. The provider returns an
-unattended SSH command. The host checks VMID availability immediately before
+typed guest identity, storage and network settings, and user overrides back to
+the same provider. The provider validates overrides and converts the guest
+settings into installer-specific variables before returning an unattended SSH
+command. A validation-only request checks user overrides during stack planning. The host checks VMID availability immediately before
 execution and retains inventory refresh, validation, and guest adoption.

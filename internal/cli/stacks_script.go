@@ -4,16 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
-	core "github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 	"github.com/devnullvoid/pvetui/internal/ssh"
 	"github.com/devnullvoid/pvetui/internal/stacks"
 	"github.com/devnullvoid/pvetui/pkg/api"
@@ -84,12 +80,14 @@ func (b stackBackend) InstallStackScript(ctx context.Context, m stacks.Manifest,
 		return fmt.Errorf("community script was not preflighted")
 	}
 	pending := stacks.ScriptPendingTag(owner)
-	overrides := make(map[string]string)
-	for _, item := range stackScriptEnv(m, a, pending) {
-		overrides[item.Name] = item.Value
-	}
+	service := m.Services[a.Service]
 	req := extensions.StackRequest{Reference: a.Script, Prepared: install.prepared, SSHUser: install.user,
-		HostDefaults: m.Services[a.Service].ScriptHostDefaults, Overrides: overrides}
+		HostDefaults: service.ScriptHostDefaults, Overrides: service.ScriptVars, Guest: &extensions.StackGuest{
+			VMID: a.VMID, Hostname: a.Hostname, PendingTag: pending, RootStorage: m.RootStorage,
+			ImageStorage: m.ImageStorage, Bridge: service.Bridge, IPv4: service.Network.IPv4,
+			Gateway: service.Network.Gateway, VLAN: service.Network.VLAN, Cores: service.Cores,
+			MemoryMB: service.MemoryMB, RootSizeGB: service.RootSizeGB,
+		}}
 	var result extensions.StackResult
 	if err := extensions.Run(ctx, install.provider.dir, install.provider.action, req, &result); err != nil {
 		return fmt.Errorf("prepare stack installer: %w", err)
@@ -140,61 +138,9 @@ func (b stackBackend) InstallStackScript(ctx context.Context, m stacks.Manifest,
 	return b.SetTags(ctx, a.VMID, cfg.Digest, strings.Join(append(tags, sourceTag), ";"))
 }
 
-func validateStackScriptVars(vars map[string]string) error {
-	for _, name := range slices.Sorted(maps.Keys(vars)) {
-		switch name {
-		case "var_ctid", "var_hostname", "var_tags", "var_unprivileged", "var_protection",
-			"var_container_storage", "var_template_storage", "var_storage",
-			"var_brg", "var_bridge", "var_sdn_vnet", "var_net", "var_gateway", "var_vlan",
-			"var_cpu", "var_ram", "var_disk", "var_unattended", "var_external_installer", "var_post_install":
-			return fmt.Errorf("installer variable %q is reserved by stacks", name)
-		}
-		if err := core.ValidateEnvOverride(core.EnvOverride{Name: name, Value: vars[name]}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func matchesStackScriptGuest(cfg api.LXCVolumeConfig, hostname, pending, storage string) bool {
 	return cfg.Digest != "" && cfg.Hostname == hostname && cfg.Unprivileged && !cfg.Locked && !cfg.Protected &&
 		strings.HasPrefix(cfg.RootFS, storage+":") && len(cfg.Mounts) == 0 &&
 		strings.Contains(";"+cfg.Tags+";", ";"+pending+";") &&
 		!strings.Contains(";"+cfg.Tags, ";pvetui-stack-") && !strings.Contains(";"+cfg.Tags, ";pvetui-image-")
-}
-
-func stackScriptEnv(m stacks.Manifest, a stacks.Action, pending string) []core.EnvOverride {
-	s := m.Services[a.Service]
-	bridge, ip := s.Bridge, s.Network.IPv4
-	if bridge == "" {
-		bridge = "vmbr0"
-	}
-	if ip == "" {
-		ip = "dhcp"
-	}
-	env := []core.EnvOverride{
-		{Name: "var_ctid", Value: strconv.Itoa(a.VMID)},
-		{Name: "var_hostname", Value: a.Hostname},
-		{Name: "var_tags", Value: pending},
-		{Name: "var_unprivileged", Value: "1"},
-		{Name: "var_container_storage", Value: m.RootStorage},
-		{Name: "var_template_storage", Value: m.ImageStorage},
-		{Name: "var_brg", Value: bridge},
-		{Name: "var_net", Value: ip},
-	}
-	for _, option := range []struct {
-		name  string
-		value int
-	}{{"var_cpu", s.Cores}, {"var_ram", s.MemoryMB}, {"var_disk", s.RootSizeGB}, {"var_vlan", s.Network.VLAN}} {
-		if option.value != 0 {
-			env = append(env, core.EnvOverride{Name: option.name, Value: strconv.Itoa(option.value)})
-		}
-	}
-	if s.Network.Gateway != "" {
-		env = append(env, core.EnvOverride{Name: "var_gateway", Value: s.Network.Gateway})
-	}
-	for _, name := range slices.Sorted(maps.Keys(s.ScriptVars)) {
-		env = append(env, core.EnvOverride{Name: name, Value: s.ScriptVars[name]})
-	}
-	return env
 }
