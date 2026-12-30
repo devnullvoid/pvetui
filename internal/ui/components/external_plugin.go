@@ -90,6 +90,9 @@ func (p *externalPlugin) Initialize(ctx context.Context, app *App, registrar Plu
 
 func (p *externalPlugin) run(ctx context.Context, app *App, action extensions.Action, node *api.Node, vm *api.VM) {
 	input := extensions.TargetInput(app.Config().ActiveProfile, node, vm, action)
+	if action.ClusterInventory {
+		input.Inventory = extensions.ProjectInventory(app.Config(), app.NodeList().GetNodes(), app.VMList().GetVMs())
+	}
 	if action.Profiles {
 		input.Profiles = slices.Sorted(maps.Keys(app.Config().Profiles))
 	}

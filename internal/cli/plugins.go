@@ -221,7 +221,19 @@ func pluginInput(ctx context.Context, cmd *cobra.Command, session *cliSession, a
 		if name != "" || guest != "" || cmd.Flags().Changed("type") {
 			return extensions.Input{}, fmt.Errorf("global action does not accept a target")
 		}
-		return extensions.TargetInput(profile, nil, nil, action), nil
+		input := extensions.TargetInput(profile, nil, nil, action)
+		if action.ClusterInventory {
+			nodes, err := session.getNodes(ctx)
+			if err != nil {
+				return extensions.Input{}, fmt.Errorf("read plugin node inventory: %w", err)
+			}
+			guests, err := session.getVMs(ctx)
+			if err != nil {
+				return extensions.Input{}, fmt.Errorf("read plugin guest inventory: %w", err)
+			}
+			input.Inventory = extensions.ProjectInventory(session.cfg, nodes, guests)
+		}
+		return input, nil
 	case "guest":
 		if guest == "" {
 			return extensions.Input{}, fmt.Errorf("--guest is required for a guest action")

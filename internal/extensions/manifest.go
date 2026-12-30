@@ -38,6 +38,7 @@ type Action struct {
 	StructuredResult bool     `json:"structured_result,omitempty"`
 	GuestType        string   `json:"guest_type,omitempty"`
 	Shortcut         string   `json:"shortcut,omitempty"`
+	ClusterInventory bool     `json:"cluster_inventory,omitempty"`
 	NodeGuests       bool     `json:"node_guests,omitempty"`
 	GuestAgentStatus bool     `json:"guest_agent_status,omitempty"`
 	Fields           []Field  `json:"fields,omitempty"`
@@ -170,6 +171,9 @@ func ReadManifest(dir string) (Manifest, error) {
 		}
 		if action.LegacyProfileKey != "" && !profileSettingKey.MatchString(action.LegacyProfileKey) {
 			return Manifest{}, fmt.Errorf("invalid legacy profile key for action %q", action.ID)
+		}
+		if action.ClusterInventory && (action.Scope != "global" || action.StructuredResult) {
+			return Manifest{}, fmt.Errorf("cluster_inventory requires a global table action")
 		}
 		if action.NeedsNodeGuests() && action.Scope != "node" {
 			return Manifest{}, fmt.Errorf("node_guests requires node scope for action %q", action.ID)

@@ -80,6 +80,7 @@ Manifests use one JSON object up to 64 KiB. Unknown fields are rejected. Package
 | `fields` | Optional list of up to 16 text inputs with unique `id`, a `label`, and optional `required` or `cli_only`. A CLI-only input must be optional |
 | `host_operations` | Optional list of host operations the action may request. Operations include `node.guests`, `target.exec`, and `ui.prompt` |
 | `legacy_profile_key` | Optional legacy YAML mapping to import from the selected connection profile |
+| `cluster_inventory` | Optional boolean for a global table action to receive the active connection’s node and guest snapshot |
 | `node_guests` | Optional boolean that supplies the node inventory directly in the first message |
 | `guest_agent_status` | Optional boolean that augments node inventory with bounded, read-only QEMU agent checks |
 
@@ -118,6 +119,27 @@ the profiles it requested with `profiles: true`. A registered CLI command
 with a resolved target receives only that profile’s mapping in
 `input.target.legacy_profile`. Use existing settings in `data_dir` when
 present. The plugin owns validation, import, and updates.
+
+### Cluster inventory
+
+A global table action with `cluster_inventory: true` receives a read-only
+snapshot in `input.inventory`. It contains `nodes`, `guests`,
+`node_ssh_user`, and `guest_ssh_user`. Node entries include `name`,
+`online`, and available `ip` and `source_profile`. Guest entries use the
+existing guest projection and also include `node` and available
+`source_profile`. Keep the source profile with resource identifiers in
+aggregate connections. The TUI supplies the current application snapshot.
+The CLI loads inventory for the current connection. API and SSH secrets are
+excluded from this snapshot.
+
+[The Ansible Toolkit executable](../cmd/pvetui-ansible/) uses this capability
+to generate static inventory. In a development installation, use
+`pvetui plugin run ansible toolkit --set mode=preview` or pass
+`--set mode=save --set path=/absolute/inventory.yml` to export it. The
+executable defaults to compact YAML. It reads `settings.yml` in its
+`data_dir` for optional settings such as `inventory_format` (`yaml` or
+`ini`), `inventory_style` (`compact` or `expanded`), and `default_user`.
+The TUI still selects the built-in Ansible Toolkit during the port.
 
 ## Community Scripts development preview
 

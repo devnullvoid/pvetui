@@ -414,19 +414,31 @@ func mergeEnvMap(base []string, extra map[string]string) []string {
 
 // SaveInventory writes inventory text to a user-selected path.
 func SaveInventory(path, content string) error {
-	cleanPath := filepath.Clean(strings.TrimSpace(path))
-	if cleanPath == "" {
+	path = strings.TrimSpace(path)
+	if path == "" {
 		return fmt.Errorf("path is required")
 	}
-
+	cleanPath := filepath.Clean(path)
 	dir := filepath.Dir(cleanPath)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create directory %q: %w", dir, err)
 	}
 
-	if err := os.WriteFile(cleanPath, []byte(content), 0o600); err != nil {
-		return fmt.Errorf("write inventory %q: %w", cleanPath, err)
+	file, err := os.CreateTemp(dir, ".inventory-*")
+	if err != nil {
+		return fmt.Errorf("create inventory in %q: %w", dir, err)
 	}
-
+	defer func() { _ = os.Remove(file.Name()) }()
+	_, writeErr := file.WriteString(content)
+	closeErr := file.Close()
+	if writeErr != nil {
+		return fmt.Errorf("write inventory %q: %w", cleanPath, writeErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("close inventory %q: %w", cleanPath, closeErr)
+	}
+	if err := os.Rename(file.Name(), cleanPath); err != nil {
+		return fmt.Errorf("publish inventory %q: %w", cleanPath, err)
+	}
 	return nil
 }

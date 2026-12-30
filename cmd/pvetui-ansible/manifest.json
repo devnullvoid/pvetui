@@ -1,0 +1,18 @@
+{
+  "protocol_version": 1,
+  "id": "ansible",
+  "name": "Ansible Toolkit",
+  "actions": [
+    {
+      "id": "toolkit",
+      "label": "Ansible Toolkit",
+      "scope": "global",
+      "cluster_inventory": true,
+      "host_operations": ["ui.prompt"],
+      "fields": [
+        {"id": "mode", "label": "Ansible Toolkit", "required": true},
+        {"id": "path", "label": "Save Inventory"}
+      ]
+    }
+  ]
+}

@@ -17,6 +17,7 @@ import (
 
 // Input describes the resolved target and any inventory requested by the action.
 type Input struct {
+	Inventory      *Inventory        `json:"inventory,omitempty"`
 	Values         map[string]string `json:"values,omitempty"`
 	SSHUser        string            `json:"ssh_user,omitempty"`
 	LegacyProfiles map[string]string `json:"legacy_profiles,omitempty"`
@@ -29,19 +30,21 @@ type Input struct {
 
 // Guest is the read-only inventory projection exposed to plugins.
 type Guest struct {
-	ID          int     `json:"id"`
-	Name        string  `json:"name"`
-	Type        string  `json:"type"`
-	Status      string  `json:"status"`
-	Template    bool    `json:"template,omitempty"`
-	CPU         float64 `json:"cpu,omitempty"`
-	Mem         int64   `json:"mem,omitempty"`
-	MaxMem      int64   `json:"max_mem,omitempty"`
-	Uptime      int64   `json:"uptime,omitempty"`
-	IP          string  `json:"ip,omitempty"`
-	Tags        string  `json:"tags,omitempty"`
-	OSType      string  `json:"os_type,omitempty"`
-	AgentStatus string  `json:"agent_status,omitempty"`
+	Node          string  `json:"node,omitempty"`
+	SourceProfile string  `json:"source_profile,omitempty"`
+	ID            int     `json:"id"`
+	Name          string  `json:"name"`
+	Type          string  `json:"type"`
+	Status        string  `json:"status"`
+	Template      bool    `json:"template,omitempty"`
+	CPU           float64 `json:"cpu,omitempty"`
+	Mem           int64   `json:"mem,omitempty"`
+	MaxMem        int64   `json:"max_mem,omitempty"`
+	Uptime        int64   `json:"uptime,omitempty"`
+	IP            string  `json:"ip,omitempty"`
+	Tags          string  `json:"tags,omitempty"`
+	OSType        string  `json:"os_type,omitempty"`
+	AgentStatus   string  `json:"agent_status,omitempty"`
 }
 
 // Table is a plugin-defined title, column headers and rows of plain text.
@@ -152,7 +155,7 @@ func TargetInput(profile string, node *api.Node, guest *api.VM, action Action) I
 }
 
 func projectGuest(vm *api.VM) Guest {
-	return Guest{ID: vm.ID, Name: vm.Name, Type: vm.Type, Status: vm.Status, Template: vm.Template, CPU: vm.CPU, Mem: vm.Mem, MaxMem: vm.MaxMem, Uptime: vm.Uptime, IP: vm.IP, Tags: vm.Tags, OSType: vm.OSType}
+	return Guest{Node: vm.Node, SourceProfile: vm.SourceProfile, ID: vm.ID, Name: vm.Name, Type: vm.Type, Status: vm.Status, Template: vm.Template, CPU: vm.CPU, Mem: vm.Mem, MaxMem: vm.MaxMem, Uptime: vm.Uptime, IP: vm.IP, Tags: vm.Tags, OSType: vm.OSType}
 }
 
 // ReadGuestAgentStatuses augments a node snapshot through its resolved host client.
@@ -193,6 +196,9 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 		}
 	}
 	wire := input
+	if !action.ClusterInventory {
+		wire.Inventory = nil
+	}
 	if !action.NodeGuests {
 		wire.Guests = nil
 	}
