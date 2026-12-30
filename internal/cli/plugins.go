@@ -47,16 +47,49 @@ func newPluginCmd() *cobra.Command {
 
 func newPluginRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "run PLUGIN ACTION",
-		Short: "Run an installed plugin action",
-		Args:  cobra.ExactArgs(2),
-		RunE:  runPluginAction,
+		Use:               "run PLUGIN ACTION",
+		Short:             "Run an installed plugin action",
+		Args:              cobra.ExactArgs(2),
+		RunE:              runPluginAction,
+		ValidArgsFunction: completePluginRun,
 	}
 	cmd.Flags().String("node", "", "Proxmox node for a node action or guest lookup")
 	cmd.Flags().String("guest", "", "Guest ID or exact name for a guest action")
 	cmd.Flags().String("type", "", "Limit guest selection to qemu or lxc")
 	cmd.Flags().StringArray("set", nil, "Plugin input as key=value (repeatable)")
 	return cmd
+}
+
+func completePluginRun(_ *cobra.Command, args []string, prefix string) ([]string, cobra.ShellCompDirective) {
+	const directive = cobra.ShellCompDirectiveNoFileComp
+	var values []string
+	switch len(args) {
+	case 0:
+		manifests, _, err := extensions.Discover(extensions.Directory())
+		if err != nil {
+			return nil, directive
+		}
+		for _, manifest := range manifests {
+			if strings.HasPrefix(manifest.ID, prefix) {
+				values = append(values, manifest.ID+"\t"+extensions.PlainText(manifest.Name))
+			}
+		}
+	case 1:
+		dir, err := extensions.PackageDir(args[0])
+		if err != nil {
+			return nil, directive
+		}
+		manifest, err := extensions.ReadManifest(dir)
+		if err != nil {
+			return nil, directive
+		}
+		for _, action := range manifest.Actions {
+			if !action.StructuredResult && strings.HasPrefix(action.ID, prefix) {
+				values = append(values, action.ID+"\t"+extensions.PlainText(action.Label))
+			}
+		}
+	}
+	return values, directive
 }
 
 func runPluginAction(cmd *cobra.Command, args []string) error {
