@@ -116,6 +116,15 @@
       "label": "Stack installer",
       "scope": "global",
       "structured_result": true
+    },
+    {
+      "id": "cli-install",
+      "label": "Community Scripts CLI installer",
+      "scope": "global",
+      "structured_result": true,
+      "host_operations": [
+        "cli.ssh"
+      ]
     }
   ],
   "cli": {
@@ -201,7 +210,7 @@
         "arguments": [
           "slug-or-name-or-path"
         ],
-        "action": "cli",
+        "action": "cli-install",
         "complete": true,
         "flags": [
           {
@@ -248,7 +257,8 @@
         ],
         "aliases": [
           "deploy"
-        ]
+        ],
+        "target_guest_type": "lxc"
       }
     ]
   },

@@ -42,13 +42,16 @@ func report(in io.Reader, out io.Writer, fetch func() ([]communityscripts.Script
 		}
 		return encoder.Encode(map[string]any{"type": "result", "result": result})
 	}
-	if request.ProtocolVersion == 1 && request.Action == "cli" {
+	if request.ProtocolVersion == 1 && (request.Action == "cli" || request.Action == "cli-install") {
 		var input extensions.CLIRequest
 		if err := json.Unmarshal(request.Input, &input); err != nil {
 			return fmt.Errorf("decode CLI request: %w", err)
 		}
 		encoder := json.NewEncoder(out)
-		result, err := runCatalogCLI(input)
+		if !input.Complete && (input.Command == "install") != (request.Action == "cli-install") {
+			return encoder.Encode(map[string]string{"type": "error", "message": "invalid CLI action binding"})
+		}
+		result, err := runCatalogCLI(decoder, encoder, input)
 		if err != nil {
 			return encoder.Encode(map[string]string{"type": "error", "message": err.Error()})
 		}

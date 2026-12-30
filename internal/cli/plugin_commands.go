@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/internal/ssh"
 	"github.com/devnullvoid/pvetui/pkg/api"
 	"github.com/spf13/cobra"
 )
@@ -33,13 +35,6 @@ func registerPluginCommands(root *cobra.Command, cfg *config.Config, dir string)
 		for _, sub := range spec.Commands {
 			action, _ := manifest.FindAction(sub.Action)
 			cmd := pluginCLICommand(filepath.Join(dir, manifest.ID), sub, action, cfg)
-			// Temporary execution adapters until deploy workflows can use host operations.
-			if manifest.ID == communityScriptsPluginID && sub.Action == "cli" {
-				switch sub.Name {
-				case "install":
-					cmd.RunE = runCommunityScriptsInstall
-				}
-			}
 			namespace.AddCommand(cmd)
 		}
 		root.AddCommand(namespace)
@@ -82,8 +77,9 @@ func pluginCLICommand(dir string, spec extensions.CLICommand, action extensions.
 					request.Flags[flag.Name] = []string{cmd.Flags().Lookup(flag.Name).Value.String()}
 				}
 			}
+			var execute cliSSHExecutor
 			if spec.TargetGuestType != "" {
-				target, err := resolvePluginCLITarget(cmd, spec.TargetGuestType, filepath.Base(dir))
+				target, err := resolvePluginCLITarget(cmd, spec.TargetGuestType, filepath.Base(dir), &execute)
 				if err != nil {
 					return printError(err)
 				}
@@ -92,18 +88,29 @@ func pluginCLICommand(dir string, spec extensions.CLICommand, action extensions.
 				}
 				request.Target = target
 			}
-			err := extensions.Run(cmd.Context(), dir, action, request, &result)
+			err := extensions.RunCLI(cmd.Context(), dir, action, request, &result, func(message string) {
+				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), extensions.PlainText(message))
+			}, execute)
 			if err != nil {
 				return printError(err)
 			}
 			if getOutputFormat(cmd) != outputTable {
-				return writeJSON(cmd.OutOrStdout(), result.JSON, "  ")
+				if err := writeJSON(cmd.OutOrStdout(), result.JSON, "  "); err != nil {
+					return err
+				}
+				if result.Failure != "" {
+					return printError(fmt.Errorf("%s", extensions.PlainText(result.Failure)))
+				}
+				return nil
 			}
 			if result.Message != "" {
 				_, err := fmt.Fprintln(cmd.OutOrStdout(), extensions.PlainText(result.Message))
 				return err
 			}
 			printTable(result.Columns, result.Rows)
+			if result.Failure != "" {
+				return printError(fmt.Errorf("%s", extensions.PlainText(result.Failure)))
+			}
 			return nil
 		},
 	}
@@ -193,7 +200,9 @@ func completeCommandAliases(cmd *cobra.Command, args []string, prefix string) ([
 	return names, cobra.ShellCompDirectiveNoFileComp
 }
 
-func resolvePluginCLITarget(cmd *cobra.Command, guestType, packageID string) (*extensions.CLITarget, error) {
+type cliSSHExecutor func(context.Context, string, bool) (extensions.CLISSHResult, error)
+
+func resolvePluginCLITarget(cmd *cobra.Command, guestType, packageID string, execute *cliSSHExecutor) (*extensions.CLITarget, error) {
 	session, err := initCLISession(cmd)
 	if err != nil || session == nil {
 		return nil, err
@@ -214,9 +223,11 @@ func resolvePluginCLITarget(cmd *cobra.Command, guestType, packageID string) (*e
 	if target.Profile == "" {
 		target.Profile = session.cfg.ActiveProfile
 	}
-	target.SSHUser, _ = session.resolveNodeSSHCreds(node)
+	user, jump := session.resolveNodeSSHCreds(node)
+	keyfile := session.resolveNodeSSHKeyfile(node)
+	target.SSHUser = user
 	if guest != nil {
-		target.SSHUser, _, _ = session.resolveSSHCreds(guest)
+		target.SSHUser, keyfile, jump = session.resolveSSHCreds(guest)
 		target.GuestID, target.GuestName, target.GuestType = guest.ID, guest.Name, guest.Type
 		target.Guest, err = json.Marshal(guestOut)
 		if err != nil {
@@ -228,8 +239,37 @@ func resolvePluginCLITarget(cmd *cobra.Command, guestType, packageID string) (*e
 		return nil, err
 	}
 	// Legacy defaults stay scoped to the plugin that owns their migration.
-	if packageID == communityScriptsPluginID {
+	if packageID == "community-scripts" {
 		target.LegacyDefaults, err = json.Marshal(session.cfg.ResolveCommunityScriptDefaults(target.Profile))
+	}
+	*execute = func(ctx context.Context, command string, unattended bool) (extensions.CLISSHResult, error) {
+		if guest != nil && guest.Type != api.VMTypeLXC {
+			return extensions.CLISSHResult{}, fmt.Errorf("CLI SSH requires a node or LXC target")
+		}
+		var result extensions.CLISSHResult
+		before, beforeErr := session.getVMs(ctx)
+		if beforeErr != nil {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("could not snapshot guests before install: %v", beforeErr))
+		}
+		code, err := ssh.RunTargetSSH(ctx, ssh.NewDefaultExecutor(), target.SSHUser, target.Host, jump, keyfile, target.GuestID, command, unattended, cmd.ErrOrStderr(), os.Stderr)
+		result.ExitCode = code
+		if err != nil {
+			result.Failure = err.Error()
+		} else if beforeErr == nil && guest == nil {
+			if err := session.clearNodeInventoryCache(ctx, node.Name); err != nil {
+				result.Warnings = append(result.Warnings, fmt.Sprintf("could not clear guest inventory cache after install: %v", err))
+			}
+			after, err := session.getVMs(ctx)
+			if err != nil {
+				result.Warnings = append(result.Warnings, fmt.Sprintf("could not refresh guests after install: %v", err))
+			} else if created := detectCreatedGuests(before, after, node.Name); len(created) > 0 {
+				result.CreatedGuests, err = json.Marshal(created)
+				if err != nil {
+					return result, err
+				}
+			}
+		}
+		return result, nil
 	}
 	return target, err
 }
@@ -281,4 +321,46 @@ func resolvePluginNodeOrGuest(ctx context.Context, session *cliSession, nodeName
 	}
 
 	return node, guest, guestOut, nil
+}
+
+func detectCreatedGuests(before, after []*api.VM, nodeName string) []guestOutput {
+	beforeGuests := map[guestIdentity]struct{}{}
+	for _, vm := range before {
+		if vm != nil {
+			beforeGuests[guestIdentityFromVM(vm)] = struct{}{}
+		}
+	}
+
+	var created []guestOutput
+	for _, vm := range after {
+		if vm == nil || vm.Node != nodeName {
+			continue
+		}
+		if _, existed := beforeGuests[guestIdentityFromVM(vm)]; existed {
+			continue
+		}
+		created = append(created, vmToGuestOutput(vm))
+	}
+
+	return created
+}
+
+type guestIdentity struct {
+	id            int
+	node          string
+	guestType     string
+	sourceProfile string
+}
+
+func guestIdentityFromVM(vm *api.VM) guestIdentity {
+	if vm == nil {
+		return guestIdentity{}
+	}
+
+	return guestIdentity{
+		id:            vm.ID,
+		node:          vm.Node,
+		guestType:     vm.Type,
+		sourceProfile: vm.SourceProfile,
+	}
 }

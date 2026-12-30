@@ -427,14 +427,23 @@ func shellQuote(s string) string {
 
 // ExecuteTargetTerminal runs a command on a node or, with a nonzero guest ID, inside its LXC.
 func ExecuteTargetTerminal(ctx context.Context, execer CommandExecutor, user, address string, jump config.SSHJumpHost, keyfile string, guestID int, command string, output io.Writer) error {
+	_, err := RunTargetSSH(ctx, execer, user, address, jump, keyfile, guestID, command, false, output, os.Stderr)
+	return err
+}
+
+// RunTargetSSH wraps a guest command using the host-resolved LXC ID.
+func RunTargetSSH(ctx context.Context, execer CommandExecutor, user, address string, jump config.SSHJumpHost, keyfile string, guestID int, command string, unattended bool, output, stderr io.Writer) (int, error) {
 	if guestID > 0 {
 		command = fmt.Sprintf("pct exec %d --keep-env 0 -- /bin/sh -c %s", guestID, shellQuote(command))
 		if !strings.EqualFold(user, "root") {
-			command = "sudo " + command
+			if unattended {
+				command = "sudo -n " + command
+			} else {
+				command = "sudo " + command
+			}
 		}
 	}
-	_, err := RunNodeCommand(ctx, execer, user, address, jump, keyfile, command, false, output, os.Stderr)
-	return err
+	return RunNodeCommand(ctx, execer, user, address, jump, keyfile, command, unattended, output, stderr)
 }
 
 // RunNodeCommand runs a prepared command on the resolved node with optional terminal I/O.

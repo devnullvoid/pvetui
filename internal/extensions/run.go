@@ -76,7 +76,7 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 	if action.PromptsForValues() && host != nil {
 		timeout = 5 * time.Minute
 	}
-	if host != nil && (slices.Contains(action.HostOperations, CommunityScriptInstallOperation) || action.OpensTargetTerminal()) {
+	if host != nil && (slices.Contains(action.HostOperations, CommunityScriptInstallOperation) || action.OpensTargetTerminal() || slices.Contains(action.HostOperations, CLISSHOperation)) {
 		timeout = 30 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -150,23 +150,24 @@ func pluginExecutable(dir, id string) (string, error) {
 }
 
 type pluginEvent struct {
-	Type      string          `json:"type"`
-	Message   string          `json:"message"`
-	ID        string          `json:"id"`
-	Operation string          `json:"operation"`
-	Field     string          `json:"field"`
-	Command   string          `json:"command"`
-	Reference string          `json:"reference"`
-	Defaults  bool            `json:"profile_defaults"`
-	Form      []FormField     `json:"form"`
-	Title     string          `json:"title"`
-	Selected  string          `json:"selected"`
-	Save      bool            `json:"save"`
-	Preview   string          `json:"preview"`
-	Filter    bool            `json:"filter"`
-	AllowBack bool            `json:"allow_back"`
-	Choices   []string        `json:"choices"`
-	Result    json.RawMessage `json:"result"`
+	Type       string          `json:"type"`
+	Message    string          `json:"message"`
+	ID         string          `json:"id"`
+	Operation  string          `json:"operation"`
+	Field      string          `json:"field"`
+	Unattended bool            `json:"unattended"`
+	Command    string          `json:"command"`
+	Reference  string          `json:"reference"`
+	Defaults   bool            `json:"profile_defaults"`
+	Form       []FormField     `json:"form"`
+	Title      string          `json:"title"`
+	Selected   string          `json:"selected"`
+	Save       bool            `json:"save"`
+	Preview    string          `json:"preview"`
+	Filter     bool            `json:"filter"`
+	AllowBack  bool            `json:"allow_back"`
+	Choices    []string        `json:"choices"`
+	Result     json.RawMessage `json:"result"`
 }
 
 type hostResponse struct {

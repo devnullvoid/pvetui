@@ -6,34 +6,17 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 
-	"github.com/devnullvoid/pvetui/internal/config"
 	core "github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
-
-func TestCommunityScriptsCatalogRequiresExternalPackage(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("APPDATA", dir)
-	_, err := runCommunityScriptCatalog(t.Context(), core.CatalogRequest{Mode: "search"})
-	require.ErrorContains(t, err, "community-scripts plugin is not installed")
-}
 
 func TestExplicitCommunityScriptCannotSkipVerification(t *testing.T) {
 	_, err := core.ResolveCatalogInstall("ct/netalertx", true)
 	require.ErrorContains(t, err, "require URL verification")
 }
 
-func TestEnsureCommunityScriptsEnabled(t *testing.T) {
-	session := &cliSession{cfg: &config.Config{}}
-	require.ErrorContains(t, ensureCommunityScriptsEnabled(session), "not enabled")
-
-	session.cfg.Plugins.Enabled = []string{"ansible", communityScriptsPluginID}
-	require.NoError(t, ensureCommunityScriptsEnabled(session))
-}
-
 func TestCommunityScriptToOutput(t *testing.T) {
-	out := communityScriptToOutput(core.Script{
+	out := core.DescribeScript(core.Script{
 		Name:          "AFFiNE",
 		Slug:          "affine",
 		Description:   "Docs",
@@ -57,7 +40,7 @@ func TestCommunityScriptToOutput(t *testing.T) {
 }
 
 func TestRedactCommunityScriptEnv(t *testing.T) {
-	env := redactCommunityScriptEnv([]core.EnvOverride{
+	env := core.RedactEnvOverrides([]core.EnvOverride{
 		{Name: "var_hostname", Value: "grafana"},
 		{Name: "var_pw", Value: "secret"},
 		{Name: "var_github_token", Value: "ghp_secret"},
@@ -89,7 +72,7 @@ func TestDetectCreatedGuests(t *testing.T) {
 func newCommunityScriptsCmd() *cobra.Command {
 	root := &cobra.Command{Use: "community-scripts"}
 	for _, name := range []string{"plan", "install"} {
-		cmd := &cobra.Command{Use: name, RunE: runCommunityScriptsInstall}
+		cmd := &cobra.Command{Use: name, RunE: func(*cobra.Command, []string) error { return nil }}
 		addCommunityScriptDeployFlags(cmd)
 		root.AddCommand(cmd)
 	}

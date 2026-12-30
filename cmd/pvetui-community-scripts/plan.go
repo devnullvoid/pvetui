@@ -10,14 +10,23 @@ import (
 	cs "github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 )
 
-func planInstaller(req extensions.CLIRequest) (extensions.CLIResult, error) {
+func runInstallerCLI(decoder *json.Decoder, encoder *json.Encoder, req extensions.CLIRequest) (extensions.CLIResult, error) {
 	var result extensions.CLIResult
 	target := req.Target
 	if target == nil || target.SSHUser == "" {
 		return result, fmt.Errorf("SSH user not configured; set ssh_user in config or use --ssh-user")
 	}
 	ref := req.Args[0]
-	script, err := cs.ResolveCatalogInstall(ref, !cs.IsScriptPath(ref))
+	flag := func(name string) bool {
+		values := req.Flags[name]
+		return len(values) == 1 && values[0] == "true"
+	}
+	install := req.Command == "install"
+	skipCheck := !cs.IsScriptPath(ref)
+	if install {
+		skipCheck = flag("skip-url-check")
+	}
+	script, err := cs.ResolveCatalogInstall(ref, skipCheck)
 	if err != nil {
 		return result, err
 	}
@@ -26,10 +35,6 @@ func planInstaller(req extensions.CLIRequest) (extensions.CLIResult, error) {
 		if err := json.Unmarshal(target.LegacyDefaults, &legacy); err != nil {
 			return result, err
 		}
-	}
-	flag := func(name string) bool {
-		values := req.Flags[name]
-		return len(values) == 1 && values[0] == "true"
 	}
 	unattended := flag("yes") || flag("non-interactive")
 	resolved, err := cs.QueryCatalog(cs.CatalogRequest{Mode: "settings", Settings: &cs.InstallerSettingsRequest{
@@ -41,14 +46,42 @@ func planInstaller(req extensions.CLIRequest) (extensions.CLIResult, error) {
 		return result, err
 	}
 	env := cs.RedactEnvOverrides(resolved.Settings.Env)
-	plan, err := cs.QueryCatalog(cs.CatalogRequest{Mode: "plan", Plan: &cs.CatalogPlan{
-		User: target.SSHUser, GuestID: target.GuestID, Script: script, Env: env,
-		Preset: resolved.Settings.Preset, NonInteractive: unattended,
-	}})
+	mode := "plan"
+	commandEnv := env
+	if install {
+		mode = "prepare"
+		commandEnv = resolved.Settings.Env
+	}
+	var plan cs.CatalogResult
+	if install && target.GuestID != 0 {
+		if !script.SupportsGuestInstall() {
+			return result, fmt.Errorf("only addon scripts can run in an existing LXC")
+		}
+		preset := resolved.Settings.Preset
+		if unattended && preset == "" {
+			preset = "default"
+		}
+		var inner string
+		inner, err = cs.BuildInstallScriptCommandWithEnvAndPreset(cs.RawScriptURL(script), commandEnv, preset)
+		plan.RemoteCommand = "/bin/bash -lc " + cs.ShellQuote(inner)
+	} else {
+		plan, err = cs.QueryCatalog(cs.CatalogRequest{Mode: mode, Plan: &cs.CatalogPlan{
+			User: target.SSHUser, GuestID: target.GuestID, Script: script, Env: commandEnv,
+			Preset: resolved.Settings.Preset, NonInteractive: unattended,
+		}})
+	}
 	if err != nil {
 		return result, err
 	}
 	info := cs.DescribeScript(script)
+	if install {
+		if cs.IsScriptPath(ref) {
+			if err := encoder.Encode(map[string]string{"type": "progress", "message": "Explicit script path: file exists, but upstream install status was not checked."}); err != nil {
+				return result, err
+			}
+		}
+		return executeInstallerCLI(decoder, encoder, target, info, env, plan.RemoteCommand, unattended)
+	}
 	result.JSON, err = json.Marshal(struct {
 		Node           string           `json:"node"`
 		Host           string           `json:"host"`

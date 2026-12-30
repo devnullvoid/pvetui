@@ -181,6 +181,12 @@ func ReadManifest(dir string) (Manifest, error) {
 			if (operation == commandRunOperation || operation == targetExecOperation) && action.Scope == "global" {
 				return Manifest{}, fmt.Errorf("%s requires node or guest scope", operation)
 			}
+			if operation == CLISSHOperation {
+				if action.Scope != "global" || !action.StructuredResult {
+					return Manifest{}, fmt.Errorf("invalid action for %s", operation)
+				}
+				continue
+			}
 			if operation == CommunityScriptDefaultsOperation {
 				if manifest.ID != "community-scripts" || action.Scope != "global" || !action.Profiles {
 					return Manifest{}, fmt.Errorf("invalid scope or package for %s", operation)

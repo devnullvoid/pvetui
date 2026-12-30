@@ -1,8 +1,10 @@
 package extensions
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 )
 
 // CLIRegistration declares a command namespace and its runnable subcommands.
@@ -59,6 +61,7 @@ type CLITarget struct {
 
 // CLIResult supplies structured output, a table, or completion candidates.
 type CLIResult struct {
+	Failure    string          `json:"failure,omitempty"`
 	JSON       json.RawMessage `json:"json,omitempty"`
 	Columns    []string        `json:"columns,omitempty"`
 	Rows       [][]string      `json:"rows,omitempty"`
@@ -111,9 +114,35 @@ func (m Manifest) validateCLI() error {
 			}
 		}
 		action, err := m.FindAction(command.Action)
-		if err != nil || !action.StructuredResult || action.Scope != "global" || len(action.HostOperations) != 0 {
+		if err != nil || !action.StructuredResult || action.Scope != "global" || slices.ContainsFunc(action.HostOperations, func(op string) bool { return op != CLISSHOperation || command.TargetGuestType == "" }) {
 			return fmt.Errorf("CLI command %q requires a structured global action", command.Name)
 		}
 	}
 	return nil
+}
+
+// CLISSHOperation requests one streamed SSH command against the resolved CLI node.
+const CLISSHOperation = "cli.ssh"
+
+// CLISSHResult records the remote exit status and inventory delta.
+type CLISSHResult struct {
+	ExitCode      int             `json:"exit_code"`
+	Failure       string          `json:"failure,omitempty"`
+	CreatedGuests json.RawMessage `json:"created_guests,omitempty"`
+	Warnings      []string        `json:"warnings,omitempty"`
+}
+
+// RunCLI executes a structured CLI action with its declared target operations.
+func RunCLI(ctx context.Context, dir string, action Action, request CLIRequest, result *CLIResult, progress func(string), ssh func(context.Context, string, bool) (CLISSHResult, error)) error {
+	called := false
+	return run(ctx, dir, action, request, result, progress, func(ctx context.Context, event pluginEvent) (any, error) {
+		if event.Operation != CLISSHOperation || !slices.Contains(action.HostOperations, CLISSHOperation) || ssh == nil || request.Complete {
+			return nil, fmt.Errorf("CLI host operation unavailable")
+		}
+		if called {
+			return nil, fmt.Errorf("CLI action may run only one SSH command")
+		}
+		called = true
+		return ssh(ctx, event.Command, event.Unattended)
+	})
 }
