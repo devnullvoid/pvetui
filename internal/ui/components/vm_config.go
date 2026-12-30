@@ -93,8 +93,6 @@ func NewVMConfigPage(app *App, vm *api.VM, config *api.VMConfig, saveFn func(*ap
 			initialName = config.Name
 		}
 		form.AddInputField("Name", initialName, 20, func(textToCheck string, lastChar rune) bool {
-			// Validate hostname characters: letters, digits, hyphens only
-			// Hostnames cannot start or end with hyphens, and cannot contain underscores
 			return isValidHostnameChar(lastChar)
 		}, func(text string) {
 			page.config.Name = text
@@ -109,8 +107,6 @@ func NewVMConfigPage(app *App, vm *api.VM, config *api.VMConfig, saveFn func(*ap
 			initialHostname = config.Hostname
 		}
 		form.AddInputField("Hostname", initialHostname, 20, func(textToCheck string, lastChar rune) bool {
-			// Validate hostname characters: letters, digits, hyphens only
-			// Hostnames cannot start or end with hyphens, and cannot contain underscores
 			return isValidHostnameChar(lastChar)
 		}, func(text string) {
 			page.config.Hostname = text
@@ -202,11 +198,11 @@ func NewVMConfigPage(app *App, vm *api.VM, config *api.VMConfig, saveFn func(*ap
 		// Validate hostname format before saving
 		var validationError string
 		if vm.Type == api.VMTypeQemu && page.config.Name != "" {
-			if !isValidHostname(page.config.Name) {
+			if !isValidDomainName(page.config.Name) {
 				validationError = fmt.Sprintf("Invalid VM name: %s", page.config.Name)
 			}
 		} else if vm.Type == api.VMTypeLXC && page.config.Hostname != "" {
-			if !isValidHostname(page.config.Hostname) {
+			if !isValidDomainName(page.config.Hostname) {
 				validationError = fmt.Sprintf("Invalid hostname: %s", page.config.Hostname)
 			}
 		}
@@ -277,8 +273,8 @@ func NewVMConfigPage(app *App, vm *api.VM, config *api.VMConfig, saveFn func(*ap
 }
 
 // isValidHostnameChar validates if a character is allowed in a hostname.
-// Hostnames can only contain letters (a-z, A-Z), digits (0-9), and hyphens (-).
-// They cannot start or end with hyphens, and cannot contain underscores or other special characters.
+// Hostnames can only contain letters (a-z, A-Z), digits (0-9), hyphens (-), and dots (.) between labels.
+// isValidDomainName checks the position of hyphens and dots on save.
 func isValidHostnameChar(char rune) bool {
 	// Allow letters (a-z, A-Z)
 	if (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') {
@@ -288,47 +284,12 @@ func isValidHostnameChar(char rune) bool {
 	if char >= '0' && char <= '9' {
 		return true
 	}
-	// Allow hyphens (-)
-	if char == '-' {
+	// Allow hyphens (-) and dots (.)
+	if char == '-' || char == '.' {
 		return true
 	}
 	// Reject all other characters including underscores, spaces, etc.
 	return false
-}
-
-// isValidHostname validates if a complete hostname string is valid.
-// This checks the overall format, not just individual characters.
-func isValidHostname(hostname string) bool {
-	if hostname == "" {
-		return false
-	}
-
-	// Check length (RFC 1035: max 63 characters)
-	if len(hostname) > 63 {
-		return false
-	}
-
-	// Check minimum length (at least 1 character)
-	if len(hostname) < 1 {
-		return false
-	}
-
-	// Check that it doesn't start or end with a hyphen
-	if hostname[0] == '-' || hostname[len(hostname)-1] == '-' {
-		return false
-	}
-
-	// Check that it contains at least one letter or digit
-	hasValidChar := false
-	for _, char := range hostname {
-		if isValidHostnameChar(char) {
-			hasValidChar = true
-		} else {
-			return false // Invalid character found
-		}
-	}
-
-	return hasValidChar
 }
 
 func normalizeTags(raw string) string {
@@ -957,7 +918,7 @@ func validateSearchDomain(value string) error {
 }
 
 func isValidDomainName(domain string) bool {
-	if domain == "" || len(domain) > 253 {
+	if len(domain) > 253 {
 		return false
 	}
 	labels := strings.Split(domain, ".")
@@ -969,10 +930,9 @@ func isValidDomainName(domain string) bool {
 			return false
 		}
 		for _, ch := range label {
-			if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' {
-				continue
+			if !isValidHostnameChar(ch) {
+				return false
 			}
-			return false
 		}
 	}
 	return true
