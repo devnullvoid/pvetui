@@ -181,3 +181,12 @@ target. The host sends that command directly to its SSH runner and keeps it
 out of plan output and host logs. CLI installs and stack provisioning use
 `prepare`. Stack provisioning still verifies the VMID and pending ownership
 tag and adopts the guest in pvetui.
+
+A stack installer advertises a structured global action in
+`stack_installers`, keyed by the stack manifest's source field. The current
+source is `community_script`. The host requires exactly one enabled provider.
+The action receives the source reference during preflight and returns opaque
+metadata. To apply, the host sends that metadata, the SSH username, and
+installer overrides back to the same provider. The provider returns an
+unattended SSH command. The host checks VMID availability immediately before
+execution and retains inventory refresh, validation, and guest adoption.

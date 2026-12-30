@@ -2,38 +2,80 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/devnullvoid/pvetui/internal/config"
+	"github.com/devnullvoid/pvetui/internal/extensions"
 	core "github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
+	"github.com/devnullvoid/pvetui/internal/ssh"
 	"github.com/devnullvoid/pvetui/internal/stacks"
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
 
-func prepareStackScript(ctx context.Context, session *cliSession, node *api.Node, ref string) (*core.InstallOptions, error) {
-	script, err := communityScriptCatalogLookup(ctx, "resolve", ref, false)
+type stackInstaller struct {
+	dir    string
+	action extensions.Action
+}
+
+type stackScriptInstall struct {
+	provider            stackInstaller
+	prepared            json.RawMessage
+	user, host, keyfile string
+	jump                config.SSHJumpHost
+}
+
+func findStackInstaller(cfg *config.Config, source string) (stackInstaller, error) {
+	root := extensions.Directory()
+	manifests, _, err := extensions.Discover(root)
 	if err != nil {
+		return stackInstaller{}, err
+	}
+	var provider stackInstaller
+	for _, manifest := range manifests {
+		id := manifest.StackInstallers[source]
+		if id == "" || !extensions.Enabled(cfg.Plugins.Enabled, manifest.ID) {
+			continue
+		}
+		if provider.dir != "" {
+			return stackInstaller{}, fmt.Errorf("multiple enabled plugins provide stack installer %q", source)
+		}
+		action, err := manifest.FindAction(id)
+		if err != nil {
+			return stackInstaller{}, err
+		}
+		provider = stackInstaller{dir: filepath.Join(root, manifest.ID), action: action}
+	}
+	if provider.dir == "" {
+		return stackInstaller{}, fmt.Errorf("install and enable a plugin providing stack installer %q", source)
+	}
+	return provider, nil
+}
+
+func prepareStackScript(ctx context.Context, session *cliSession, node *api.Node, provider stackInstaller, ref string) (*stackScriptInstall, error) {
+	var result extensions.StackResult
+	if err := extensions.Run(ctx, provider.dir, provider.action, extensions.StackRequest{Reference: ref}, &result); err != nil {
 		return nil, err
 	}
-	if script.IsDev && !strings.HasPrefix(ref, "dev:") {
-		return nil, fmt.Errorf("development script %q requires an explicit dev:ct/ path", ref)
-	}
-	if (!core.IsScriptPath(ref) && script.Slug != ref) || script.Type != "ct" || script.Privileged || script.SupportsGuestInstall() {
-		return nil, fmt.Errorf("script %q is not a supported unprivileged LXC installer", ref)
+	if len(result.Prepared) == 0 || string(result.Prepared) == "null" {
+		return nil, fmt.Errorf("stack installer returned no preflight data")
 	}
 	user, jump := session.resolveNodeSSHCreds(node)
 	if user == "" {
-		return nil, fmt.Errorf("SSH user not configured for Community Script installation")
+		return nil, fmt.Errorf("SSH user not configured for stack installation")
 	}
 	host := node.IP
 	if host == "" {
 		host = node.Name
 	}
-	return &core.InstallOptions{User: user, Host: host, JumpHost: jump, Keyfile: session.resolveNodeSSHKeyfile(node),
-		Script: script, NonInteractive: true}, nil
+	return &stackScriptInstall{provider: provider, prepared: result.Prepared, user: user, host: host,
+		jump: jump, keyfile: session.resolveNodeSSHKeyfile(node)}, nil
 }
 
 func (b stackBackend) InstallStackScript(ctx context.Context, m stacks.Manifest, a stacks.Action, owner, sourceTag string) error {
@@ -41,15 +83,23 @@ func (b stackBackend) InstallStackScript(ctx context.Context, m stacks.Manifest,
 	if install == nil {
 		return fmt.Errorf("community script was not preflighted")
 	}
+	pending := stacks.ScriptPendingTag(owner)
+	overrides := make(map[string]string)
+	for _, item := range stackScriptEnv(m, a, pending) {
+		overrides[item.Name] = item.Value
+	}
+	req := extensions.StackRequest{Reference: a.Script, Prepared: install.prepared, SSHUser: install.user,
+		HostDefaults: m.Services[a.Service].ScriptHostDefaults, Overrides: overrides}
+	var result extensions.StackResult
+	if err := extensions.Run(ctx, install.provider.dir, install.provider.action, req, &result); err != nil {
+		return fmt.Errorf("prepare stack installer: %w", err)
+	}
 	if err := b.CheckID(a.VMID); err != nil {
 		return fmt.Errorf("installer VMID is no longer available: %w", err)
 	}
-	opts := *install
-	opts.Preset = core.UnattendedPreset(opts.Script, m.Services[a.Service].ScriptHostDefaults)
-	pending := stacks.ScriptPendingTag(owner)
-	opts.Env = stackScriptEnv(m, a, pending)
-	if _, err := executePluginInstaller(ctx, opts, 0); err != nil {
-		return fmt.Errorf("community script did not complete; inspect VMID %d and tag %s before retrying: %w", a.VMID, pending, err)
+	if _, err := ssh.RunNodeCommand(ctx, ssh.NewDefaultExecutor(), install.user, install.host, install.jump, install.keyfile,
+		result.Command, true, os.Stderr, os.Stderr); err != nil {
+		return fmt.Errorf("stack installer did not complete; inspect VMID %d and tag %s before retrying: %w", a.VMID, pending, err)
 	}
 	guests, err := b.ListGuests(ctx)
 	if err != nil {

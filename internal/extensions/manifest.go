@@ -18,11 +18,12 @@ var identifier = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 
 // Manifest declares the actions offered by an installed plugin package.
 type Manifest struct {
-	ProtocolVersion int              `json:"protocol_version"`
-	ID              string           `json:"id"`
-	Name            string           `json:"name"`
-	CLI             *CLIRegistration `json:"cli,omitempty"`
-	Actions         []Action         `json:"actions"`
+	ProtocolVersion int               `json:"protocol_version"`
+	ID              string            `json:"id"`
+	Name            string            `json:"name"`
+	StackInstallers map[string]string `json:"stack_installers,omitempty"`
+	CLI             *CLIRegistration  `json:"cli,omitempty"`
+	Actions         []Action          `json:"actions"`
 }
 
 // Action declares a named operation and the target required to run it.
@@ -215,6 +216,12 @@ func ReadManifest(dir string) (Manifest, error) {
 		seen[action.ID] = true
 	}
 
+	for source, id := range manifest.StackInstallers {
+		action, err := manifest.FindAction(id)
+		if source != "community_script" || err != nil || action.Scope != "global" || !action.StructuredResult || len(action.HostOperations) != 0 {
+			return Manifest{}, fmt.Errorf("invalid stack installer declaration for %q", source)
+		}
+	}
 	if err := manifest.validateCLI(); err != nil {
 		return Manifest{}, err
 	}

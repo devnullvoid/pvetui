@@ -110,6 +110,12 @@
       "label": "Community Scripts CLI",
       "scope": "global",
       "structured_result": true
+    },
+    {
+      "id": "stack-installer",
+      "label": "Stack installer",
+      "scope": "global",
+      "structured_result": true
     }
   ],
   "cli": {
@@ -244,5 +250,8 @@
         ]
       }
     ]
+  },
+  "stack_installers": {
+    "community_script": "stack-installer"
   }
 }
