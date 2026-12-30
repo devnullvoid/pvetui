@@ -108,18 +108,34 @@ type CatalogResult struct {
 // QueryCatalog processes CLI search, completion, inspection, and installer resolution.
 func QueryCatalog(req CatalogRequest) (CatalogResult, error) {
 	switch req.Mode {
-	case "plan":
+	case "plan", "prepare":
 		if req.Plan == nil {
 			return CatalogResult{}, fmt.Errorf("installer plan inputs are required")
 		}
 		plan := req.Plan
-		env := RedactEnvOverrides(plan.Env)
+		env := plan.Env
+		if req.Mode == "plan" {
+			env = RedactEnvOverrides(env)
+		}
+		preset := plan.Preset
+		if plan.NonInteractive && strings.TrimSpace(preset) == "" {
+			preset = "default"
+			if plan.GuestID == 0 {
+				preset = UnattendedPreset(plan.Script, false)
+			}
+		}
+		if err := ValidateCatalogInstall(plan.Script); err != nil {
+			return CatalogResult{}, err
+		}
+		if plan.GuestID != 0 && !plan.Script.SupportsGuestInstall() {
+			return CatalogResult{}, fmt.Errorf("only addon scripts can run in an existing LXC")
+		}
 		var command string
 		var err error
 		if plan.GuestID != 0 {
-			command, err = BuildRemoteInstallInLXCCommandWithEnv(plan.User, plan.GuestID, plan.Script, env, plan.Preset, plan.NonInteractive)
+			command, err = BuildRemoteInstallInLXCCommandWithEnv(plan.User, plan.GuestID, plan.Script, env, preset, plan.NonInteractive)
 		} else {
-			command, err = BuildRemoteInstallCommandWithMode(plan.User, plan.Script, env, plan.Preset, plan.NonInteractive)
+			command, err = BuildRemoteInstallCommandWithMode(plan.User, plan.Script, env, preset, plan.NonInteractive)
 		}
 		return CatalogResult{RemoteCommand: command}, err
 	case "show":

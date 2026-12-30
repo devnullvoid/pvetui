@@ -7,9 +7,11 @@ package ssh
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 
 	"github.com/devnullvoid/pvetui/internal/config"
@@ -431,9 +433,31 @@ func ExecuteTargetTerminal(ctx context.Context, execer CommandExecutor, user, ad
 			command = "sudo " + command
 		}
 	}
-	args := append([]string{"-t"}, buildSSHArgsWithKeyfile(user, address, jump, keyfile)...)
+	_, err := RunNodeCommand(ctx, execer, user, address, jump, keyfile, command, false, output, os.Stderr)
+	return err
+}
+
+// RunNodeCommand runs a prepared command on the resolved node with optional terminal I/O.
+func RunNodeCommand(ctx context.Context, execer CommandExecutor, user, address string, jump config.SSHJumpHost, keyfile, command string, unattended bool, output, stderr io.Writer) (int, error) {
+	if user == "" || address == "" || strings.TrimSpace(command) == "" || strings.ContainsRune(command, 0) {
+		return -1, fmt.Errorf("SSH execution requires a user, address, and valid command")
+	}
+	tty := "-t"
+	var stdin io.Reader = os.Stdin
+	if unattended {
+		tty = "-T"
+		stdin = strings.NewReader("")
+	}
+	args := append([]string{tty}, buildSSHArgsWithKeyfile(user, address, jump, keyfile)...)
 	cmd := execer.CommandContext(ctx, "ssh", append(args, command)...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, output, os.Stderr
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, output, stderr
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
-	return cmd.Run()
+	if err := cmd.Run(); err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return exitErr.ExitCode(), err
+		}
+		return -1, err
+	}
+	return 0, nil
 }

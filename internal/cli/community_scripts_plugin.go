@@ -8,6 +8,7 @@ import (
 
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	core "github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
+	"github.com/devnullvoid/pvetui/internal/ssh"
 )
 
 func runCommunityScriptCatalog(ctx context.Context, request core.CatalogRequest) (core.CatalogResult, error) {
@@ -33,4 +34,14 @@ func runCommunityScriptCatalog(ctx context.Context, request core.CatalogRequest)
 func communityScriptCatalogLookup(ctx context.Context, mode, reference string, skipURLCheck bool) (core.Script, error) {
 	result, err := runCommunityScriptCatalog(ctx, core.CatalogRequest{Mode: mode, Reference: reference, SkipURLCheck: skipURLCheck})
 	return result.Script, err
+}
+
+func executePluginInstaller(ctx context.Context, opts core.InstallOptions, guestID int) (int, error) {
+	plan := core.CatalogPlan{User: opts.User, GuestID: guestID, Script: opts.Script, Env: opts.Env, Preset: opts.Preset, NonInteractive: opts.NonInteractive}
+	result, err := runCommunityScriptCatalog(ctx, core.CatalogRequest{Mode: "prepare", Plan: &plan})
+	if err != nil {
+		return -1, err
+	}
+	return ssh.RunNodeCommand(ctx, ssh.NewDefaultExecutor(), opts.User, opts.Host, opts.JumpHost, opts.Keyfile,
+		result.RemoteCommand, opts.NonInteractive, os.Stderr, os.Stderr)
 }

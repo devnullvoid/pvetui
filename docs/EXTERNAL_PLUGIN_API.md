@@ -173,3 +173,11 @@ A TUI or CLI action may also declare `target.terminal` for a node or LXC target.
 An installed, enabled package may declare a `cli` namespace with a `name`, optional `aliases`, a `summary`, and a list of `commands`. Each command declares its `name`, `summary`, positional `arguments`, and a structured global `action`. A command with `complete: true` receives completion requests containing the typed prefix. pvetui registers the declarations with Cobra and skips names that collide. The manifest can also declare subcommand aliases and local flags of type `string`, `strings` (repeatable), or `boolean`. Changed flag values are sent to the action as a map of string arrays.
 
 Community Scripts declares the full command namespace, aliases, subcommands, and flags. Its existing host execution adapters still handle `plan` and `install` while those workflows migrate. Stack preflight asks the installed package to resolve installer references and keeps applying the host's LXC and adoption checks.
+
+The Community Scripts catalog action distinguishes `plan` from `prepare`.
+The former returns a display command with sensitive installer overrides
+redacted. The latter builds the execution command for an already resolved
+target. The host sends that command directly to its SSH runner and keeps it
+out of plan output and host logs. CLI installs and stack provisioning use
+`prepare`. Stack provisioning still verifies the VMID and pending ownership
+tag and adopts the guest in pvetui.

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,7 +33,7 @@ func prepareStackScript(ctx context.Context, session *cliSession, node *api.Node
 		host = node.Name
 	}
 	return &core.InstallOptions{User: user, Host: host, JumpHost: jump, Keyfile: session.resolveNodeSSHKeyfile(node),
-		Script: script, NonInteractive: true, Stdout: os.Stderr, Stderr: os.Stderr}, nil
+		Script: script, NonInteractive: true}, nil
 }
 
 func (b stackBackend) InstallStackScript(ctx context.Context, m stacks.Manifest, a stacks.Action, owner, sourceTag string) error {
@@ -49,7 +48,7 @@ func (b stackBackend) InstallStackScript(ctx context.Context, m stacks.Manifest,
 	opts.Preset = core.UnattendedPreset(opts.Script, m.Services[a.Service].ScriptHostDefaults)
 	pending := stacks.ScriptPendingTag(owner)
 	opts.Env = stackScriptEnv(m, a, pending)
-	if _, err := core.InstallScriptWithOptions(ctx, opts); err != nil {
+	if _, err := executePluginInstaller(ctx, opts, 0); err != nil {
 		return fmt.Errorf("community script did not complete; inspect VMID %d and tag %s before retrying: %w", a.VMID, pending, err)
 	}
 	guests, err := b.ListGuests(ctx)

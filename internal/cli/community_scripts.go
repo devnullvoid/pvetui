@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 
@@ -91,7 +90,7 @@ func runCommunityScriptsInstall(cmd *cobra.Command, args []string) error {
 		fmt.Fprintln(os.Stderr, "Explicit script path: file exists, but upstream install status was not checked.")
 	}
 
-	ctx := context.Background()
+	ctx := cmd.Context()
 	node, guest, guestOut, err := resolveCommunityScriptTarget(ctx, session, nodeName, guestTarget)
 	if err != nil {
 		return printError(err)
@@ -131,30 +130,15 @@ func runCommunityScriptsInstall(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(os.Stderr, "Installing %s on node %s (%s) as %s...\n", script.Slug, node.Name, host, sshUser)
 	}
 
-	var installStdin io.Reader = os.Stdin
-	if nonInteractive {
-		installStdin = nil
-	}
-
 	installOptions := core.InstallOptions{
-		User:           sshUser,
-		Host:           host,
-		Keyfile:        sshKeyfile,
-		JumpHost:       jumpHost,
-		Script:         script,
-		Env:            env,
-		NonInteractive: nonInteractive,
-		Preset:         preset,
-		Stdin:          installStdin,
-		Stdout:         os.Stderr,
-		Stderr:         os.Stderr,
+		User: sshUser, Host: host, Keyfile: sshKeyfile, JumpHost: jumpHost,
+		Script: script, Env: env, NonInteractive: nonInteractive, Preset: preset,
 	}
-	var exitCode int
+	guestID := 0
 	if guest != nil {
-		exitCode, err = core.InstallScriptInLXCWithOptions(ctx, installOptions, guest.ID)
-	} else {
-		exitCode, err = core.InstallScriptWithOptions(ctx, installOptions)
+		guestID = guest.ID
 	}
+	exitCode, err := executePluginInstaller(ctx, installOptions, guestID)
 
 	createdGuests := []guestOutput(nil)
 	if err == nil && beforeErr == nil && guest == nil {
@@ -221,7 +205,7 @@ func buildCommunityScriptPlan(cmd *cobra.Command, nameOrSlug string) (*community
 		return nil, fmt.Errorf("script %q is not a tools/addon script and cannot be installed into an existing LXC", script.Slug)
 	}
 
-	ctx := context.Background()
+	ctx := cmd.Context()
 	node, guest, guestOut, err := resolveCommunityScriptTarget(ctx, session, nodeName, guestTarget)
 	if err != nil {
 		return nil, err
