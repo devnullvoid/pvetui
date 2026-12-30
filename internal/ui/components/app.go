@@ -541,11 +541,6 @@ func (a *App) Config() *config.Config {
 	return &a.config
 }
 
-// Client exposes the underlying API client for plugin use.
-func (a *App) Client() *api.Client {
-	return a.client
-}
-
 // TaskManager returns the application task manager.
 func (a *App) TaskManager() *taskmanager.TaskManager {
 	return a.taskManager

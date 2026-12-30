@@ -289,10 +289,12 @@ Guest Insights requires the external package. Use `guest-insights` in `plugins.e
 
 Command Runner requires the external package. Existing `command-runner` enablement still applies after you [build and install it](docs/EXTERNAL_PLUGIN_API.md#process-and-message-lifecycle).
 
-#### Built-in Plugins
+#### External Ansible Toolkit and Community Scripts
 
-- **`ansible`**: Global-menu Ansible toolkit with pvetui YAML/INI inventory generation, optional `community.proxmox.proxmox` dynamic inventory support, ad-hoc module execution, playbook execution, and SSH setup guidance
-- **`community-scripts`**: Adds the popular Community Scripts installer to node context menus and CLI mode
+Install the packages with `make install-plugins` from a source checkout.
+Ansible Toolkit keeps the `ansible` ID and the `A` shortcut in Global Actions.
+Community Scripts keeps the `community-scripts` ID, context menu entries, and
+CLI commands. See the [plugin guide](docs/PLUGINS.md).
 
 #### Enabling Plugins
 
@@ -318,8 +320,8 @@ plugins:
     - "guest-insights"     # Guest Insights plugin
 ```
 
-The Ansible plugin defaults to pvetui's generated inventory. Advanced users can set
-`plugins.ansible.inventory_source: community_proxmox` to generate a temporary
+The Ansible plugin defaults to pvetui's generated inventory. Choose
+`community_proxmox` under **General Settings** to generate a temporary
 `.proxmox.yml` source for the `community.proxmox.proxmox` inventory plugin. pvetui
 derives non-secret connection fields (`url`, `user`, `token_id`) and password/token
 secret environment variables from the active profile when possible, so saved

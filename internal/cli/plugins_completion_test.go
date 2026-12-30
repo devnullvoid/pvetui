@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/devnullvoid/pvetui/internal/config"
@@ -19,6 +20,7 @@ func TestPluginRunCompletesManifestIDs(t *testing.T) {
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(`{"protocol_version":1,"id":"sample-plugin","name":"Sample","actions":[{"id":"show","label":"Show","scope":"global"},{"id":"catalog","label":"Catalog","scope":"global","structured_result":true}]}`), 0o600))
 
+	writeCompletionExecutable(t, dir)
 	values, directive := completePluginRun(nil, nil, "sam")
 	require.Equal(t, []string{"sample-plugin\tSample"}, values)
 	require.Equal(t, cobra.ShellCompDirectiveNoFileComp, directive)
@@ -35,6 +37,7 @@ func TestRegisterPluginCommandsUsesManifestAndEnablement(t *testing.T) {
 		"actions":[{"id":"cli","label":"CLI","scope":"global","structured_result":true}],
 		"cli":{"name":"sample","aliases":["example"],"summary":"Sample command","commands":[{"name":"show","summary":"Show sample","arguments":["name"],"action":"cli","complete":true}]}
 	}`), 0o600))
+	writeCompletionExecutable(t, path)
 	root := &cobra.Command{Use: "pvetui"}
 	cfg := config.NewConfig()
 	registerPluginCommands(root, cfg, dir)
@@ -50,4 +53,14 @@ func TestRegisterPluginCommandsUsesManifestAndEnablement(t *testing.T) {
 	require.Equal(t, []string{"example\tSample command"}, aliases)
 	registerPluginCommands(root, cfg, dir)
 	require.Len(t, root.Commands(), 1)
+}
+
+func writeCompletionExecutable(t *testing.T, dir string) {
+	t.Helper()
+	name := "plugin"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	// #nosec G306 -- Discovery checks executable permissions on this test fixture.
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name), nil, 0o700))
 }

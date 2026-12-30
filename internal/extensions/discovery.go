@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 )
 
-// Discover reads manifests in immediate package directories. Missing roots are
+// Discover validates packages in immediate subdirectories. Missing roots are
 // empty catalogs. Invalid packages are reported separately from valid metadata.
 func Discover(dir string) ([]Manifest, []error, error) {
 	manifests := make([]Manifest, 0)
@@ -27,6 +27,10 @@ func Discover(dir string) ([]Manifest, []error, error) {
 		}
 		manifest, err := ReadManifest(filepath.Join(dir, entry.Name()))
 		if err != nil {
+			invalid = append(invalid, fmt.Errorf("plugin %q: %w", entry.Name(), err))
+			continue
+		}
+		if _, err := pluginExecutable(filepath.Join(dir, entry.Name()), manifest.ID); err != nil {
 			invalid = append(invalid, fmt.Errorf("plugin %q: %w", entry.Name(), err))
 			continue
 		}

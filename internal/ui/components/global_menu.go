@@ -15,11 +15,6 @@ func (a *App) ShowGlobalContextMenu() {
 	// Store last focused primitive
 	a.lastFocus = a.GetFocus()
 
-	ansibleEnabled := false
-	if plugin, ok := a.plugins["ansible"]; ok && plugin != nil {
-		_, ansibleEnabled = plugin.(GlobalActionPlugin)
-	}
-
 	// Create menu items for global actions
 	menuItems := []string{
 		"Connection Profiles",
@@ -27,11 +22,6 @@ func (a *App) ShowGlobalContextMenu() {
 		"Manage Plugins",
 	}
 	shortcuts := []rune{'p', 's', 'm'}
-
-	if ansibleEnabled {
-		menuItems = append(menuItems, "Ansible Toolkit")
-		shortcuts = append(shortcuts, 'A')
-	}
 
 	menuItems = append(menuItems,
 		"Refresh All Data",
@@ -70,20 +60,6 @@ func (a *App) ShowGlobalContextMenu() {
 			a.showApplicationSettingsDialog()
 		case "Manage Plugins":
 			a.showManagePluginsDialog()
-		case "Ansible Toolkit":
-			plugin, ok := a.plugins["ansible"]
-			if !ok || plugin == nil {
-				a.showMessageSafe("Ansible plugin is not enabled.")
-				return
-			}
-			globalAction, ok := plugin.(GlobalActionPlugin)
-			if !ok {
-				a.showMessageSafe("Ansible plugin does not support global actions.")
-				return
-			}
-			if err := globalAction.OpenGlobal(a.ctx, a); err != nil {
-				a.showMessageSafe("Ansible Toolkit failed: " + err.Error())
-			}
 		case "Refresh All Data":
 			// * Check if there are any pending operations
 			if models.GlobalState.HasPendingOperations() {
@@ -130,7 +106,7 @@ func (a *App) ShowGlobalContextMenu() {
 // Built-in actions retain their shortcuts regardless of position or visibility.
 func globalPluginShortcut(key rune, assigned []rune) rune {
 	switch key {
-	case '?', 'i', 'q', 'A', 'h', 'j', 'k', 'l':
+	case '?', 'i', 'q', 'h', 'j', 'k', 'l':
 		return 0
 	}
 	if slices.Contains(assigned, key) {

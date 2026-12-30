@@ -30,20 +30,20 @@ const (
 )
 
 type inventorySettings struct {
-	InventorySource   string                        `yaml:"inventory_source"`
-	CommunityProxmox  config.CommunityProxmoxConfig `yaml:"community_proxmox"`
-	InventoryFormat   string                        `yaml:"inventory_format"`
-	InventoryStyle    string                        `yaml:"inventory_style"`
-	InventoryVars     map[string]string             `yaml:"inventory_vars"`
-	DefaultUser       string                        `yaml:"default_user"`
-	DefaultPassword   string                        `yaml:"default_password"`
-	SSHPrivateKeyFile string                        `yaml:"ssh_private_key_file"`
-	DefaultLimitMode  string                        `yaml:"default_limit_mode"`
-	AskPass           bool                          `yaml:"ask_pass"`
-	AskBecomePass     bool                          `yaml:"ask_become_pass"`
-	ExtraArgs         []string                      `yaml:"extra_args"`
-	Env               map[string]string             `yaml:"env"`
-	Bootstrap         config.AnsibleBootstrapConfig `yaml:"bootstrap"`
+	InventorySource   string                         `yaml:"inventory_source"`
+	CommunityProxmox  ansible.CommunityProxmoxConfig `yaml:"community_proxmox"`
+	InventoryFormat   string                         `yaml:"inventory_format"`
+	InventoryStyle    string                         `yaml:"inventory_style"`
+	InventoryVars     map[string]string              `yaml:"inventory_vars"`
+	DefaultUser       string                         `yaml:"default_user"`
+	DefaultPassword   string                         `yaml:"default_password"`
+	SSHPrivateKeyFile string                         `yaml:"ssh_private_key_file"`
+	DefaultLimitMode  string                         `yaml:"default_limit_mode"`
+	AskPass           bool                           `yaml:"ask_pass"`
+	AskBecomePass     bool                           `yaml:"ask_become_pass"`
+	ExtraArgs         []string                       `yaml:"extra_args"`
+	Env               map[string]string              `yaml:"env"`
+	Bootstrap         ansible.BootstrapConfig        `yaml:"bootstrap"`
 }
 
 func main() {

@@ -243,7 +243,7 @@ func ReadManifest(dir string) (Manifest, error) {
 				return Manifest{}, fmt.Errorf("unsupported host operation %q", operation)
 			}
 		}
-		if len(action.Fields) > 16 {
+		if len(action.Fields) > 20 {
 			return Manifest{}, fmt.Errorf("too many action inputs")
 		}
 		fields := make(map[string]bool, len(action.Fields))

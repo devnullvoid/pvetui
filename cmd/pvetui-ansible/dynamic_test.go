@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/internal/plugins/ansible"
 )
 
 func TestDynamicInventoryCredentialsStayScoped(t *testing.T) {
@@ -31,7 +31,7 @@ func TestDynamicInventoryCredentialsStayScoped(t *testing.T) {
 			var out bytes.Buffer
 			in := json.NewDecoder(strings.NewReader(metadata + "\n" + auth))
 			inventory, err := resolveDynamicInventory(in, json.NewEncoder(&out), &extensions.Inventory{},
-				inventorySettings{CommunityProxmox: config.CommunityProxmoxConfig{URL: tc.url}, Env: tc.env}, tc.execute)
+				inventorySettings{CommunityProxmox: ansible.CommunityProxmoxConfig{URL: tc.url}, Env: tc.env}, tc.execute)
 			if err != nil {
 				t.Fatal(err)
 			}

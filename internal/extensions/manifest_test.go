@@ -3,6 +3,7 @@ package extensions
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -51,6 +52,7 @@ func TestDiscoverSkipsInvalidPackages(t *testing.T) {
 	for id, content := range map[string]string{
 		"guest-insights": `{"protocol_version":1,"id":"guest-insights","name":"Guest Insights","actions":[{"id":"list","label":"List","scope":"node"}]}`,
 		"broken":         `{}`,
+		"incomplete":     `{"protocol_version":1,"id":"incomplete","name":"Incomplete","actions":[{"id":"show","label":"Show","scope":"global"}]}`,
 	} {
 		pkg := filepath.Join(dir, id)
 		if err := os.Mkdir(pkg, 0o700); err != nil {
@@ -60,8 +62,15 @@ func TestDiscoverSkipsInvalidPackages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	executable := "plugin"
+	if runtime.GOOS == "windows" {
+		executable += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(dir, "guest-insights", executable), nil, 0o700); err != nil { // #nosec G306 -- Test executable.
+		t.Fatal(err)
+	}
 	manifests, invalid, err := Discover(dir)
-	if err != nil || len(invalid) != 1 || len(manifests) != 1 || manifests[0].ID != "guest-insights" {
+	if err != nil || len(invalid) != 2 || len(manifests) != 1 || manifests[0].ID != "guest-insights" {
 		t.Fatalf("Discover returned %+v, %v, %v", manifests, invalid, err)
 	}
 	manifests, invalid, err = Discover(filepath.Join(dir, "absent"))

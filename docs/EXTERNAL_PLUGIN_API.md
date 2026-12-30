@@ -77,7 +77,7 @@ Manifests use one JSON object up to 64 KiB. Unknown fields are rejected. Package
 | `id`, `label` | Required action identifier and menu label |
 | `scope` | Required. `global`, `node`, or `guest` places the action in the corresponding menu and controls its CLI target |
 | `shortcut` | Optional case-sensitive ASCII letter other than lowercase `h`. Existing menu entries take precedence on conflicts |
-| `fields` | Optional list of up to 16 text inputs with unique `id`, a `label`, and optional `required` or `cli_only`. A CLI-only input must be optional |
+| `fields` | Optional list of up to 20 text inputs with unique `id`, a `label`, and optional `required` or `cli_only`. A CLI-only input must be optional |
 | `host_operations` | Optional list of host operations the action may request. Operations include `node.guests`, `target.exec`, and `ui.prompt` |
 | `legacy_profile_key` | Optional legacy YAML mapping to import from the selected connection profile |
 | `local_tools` | Optional boolean that runs an action in the caller’s working directory with a restricted environment for invoking local tools |
@@ -249,7 +249,7 @@ Pass `--set check=false` to apply changes. Direct bootstrap can fall back
 to guest SSH during dry run. During apply it only attempts fallback when
 the guest agent is unavailable before execution, which avoids replaying a
 possibly partial change.
-The TUI still selects the built-in Ansible Toolkit during the port.
+Install and enable the `ansible` package to open **Ansible Toolkit** with `A` in Global Actions.
 
 ## Community Scripts development preview
 

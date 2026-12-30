@@ -46,6 +46,9 @@ func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input extension
 		}
 	}
 
+	if err := chooseInventoryTarget(decoder, encoder, values, inventory.Hosts); err != nil {
+		return extensions.Table{}, err
+	}
 	limit, err := runLimit(values)
 	if err != nil {
 		return extensions.Table{}, err
@@ -205,6 +208,9 @@ func automationForm(title string, hosts []ansible.InventoryHost, limit string) [
 			extensions.FormField{ID: "module-args", Label: "Module Args"})
 	}
 	targets := []string{"Custom limit or scope"}
+	if len(hosts) != 0 {
+		targets = append(targets, searchInventoryTarget)
+	}
 	for _, host := range hosts {
 		if len(targets) == 32 {
 			break
@@ -221,6 +227,49 @@ func automationForm(title string, hosts []ansible.InventoryHost, limit string) [
 		extensions.FormField{ID: "timeout", Label: "Timeout", Value: timeout},
 		extensions.FormField{ID: "terminal", Label: "Terminal", Value: "auto", Choices: []string{"auto", "true", "false"}},
 	)
+}
+
+const searchInventoryTarget = "Find a host or group…"
+
+func chooseInventoryTarget(decoder *json.Decoder, encoder *json.Encoder, values map[string]string, hosts []ansible.InventoryHost) error {
+	if values["target"] != searchInventoryTarget {
+		return nil
+	}
+	targets := make(map[string]struct{}, len(hosts))
+	for _, host := range hosts {
+		targets[host.Alias] = struct{}{}
+		for _, group := range host.GroupNames {
+			targets[group] = struct{}{}
+		}
+	}
+	choices := slices.Sorted(maps.Keys(targets))
+	if len(choices) > 2048 {
+		query, err := toolkitPrompt(decoder, encoder, "target-search", map[string]any{"title": "Filter hosts or groups", "allow_back": true})
+		if err != nil {
+			return err
+		}
+		query = strings.ToLower(strings.TrimSpace(query))
+		if query == "" {
+			return errBack
+		}
+		choices = slices.DeleteFunc(choices, func(choice string) bool {
+			return !strings.Contains(strings.ToLower(choice), query)
+		})
+	}
+	if len(choices) == 0 || len(choices) > 2048 {
+		return fmt.Errorf("no selectable targets for this search; refine the search or enter a limit")
+	}
+	selected, err := toolkitPrompt(decoder, encoder, "target-choice", map[string]any{
+		"title": "Choose a host or group", "choices": choices, "filter": true, "allow_back": true,
+	})
+	if err != nil {
+		return err
+	}
+	if selected == "" {
+		return errBack
+	}
+	values["target"] = selected
+	return nil
 }
 
 func runLimit(values map[string]string) (string, error) {

@@ -58,6 +58,9 @@ func runBootstrap(decoder *json.Decoder, encoder *json.Encoder, input extensions
 		}
 		direct = values["method"] == "Direct"
 	}
+	if err := chooseInventoryTarget(decoder, encoder, values, inventory.Hosts); err != nil {
+		return extensions.Table{}, err
+	}
 	limit, err := runLimit(values)
 	if err != nil {
 		return extensions.Table{}, err

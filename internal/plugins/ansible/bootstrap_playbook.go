@@ -6,12 +6,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
 
 // BuildBootstrapPlaybook renders the managed access-bootstrap tasks.
-func BuildBootstrapPlaybook(cfg config.AnsibleBootstrapConfig) (string, error) {
+func BuildBootstrapPlaybook(cfg BootstrapConfig) (string, error) {
 	username := strings.TrimSpace(cfg.Username)
 	if username == "" {
 		return "", fmt.Errorf("bootstrap username is required")
@@ -136,7 +135,7 @@ func BuildBootstrapPlaybook(cfg config.AnsibleBootstrapConfig) (string, error) {
 }
 
 // BootstrapPublicKey reads the configured public key when installation is enabled.
-func BootstrapPublicKey(cfg config.AnsibleBootstrapConfig) (string, error) {
+func BootstrapPublicKey(cfg BootstrapConfig) (string, error) {
 	var keyContent string
 	if cfg.InstallAuthorizedKey {
 		keyPath := strings.TrimSpace(cfg.SSHPublicKeyFile)

@@ -4,29 +4,29 @@ This guide explains how to work with the pvetui plugin system, including enablin
 
 ## Overview
 
-- Built-in plugins ship with pvetui. External plugins are discovered from installed manifests. See the [External plugin API](EXTERNAL_PLUGIN_API.md) to build and install one.
+- pvetui discovers separately installed plugin packages from their manifests. See the [External plugin API](EXTERNAL_PLUGIN_API.md) to build and install one.
 - At startup pvetui loads the plugin identifiers listed under `plugins.enabled` in your configuration file.
 - When `plugins.enabled` is omitted or empty, no optional functionality is activated.
 
-## Enabling Built-in Plugins
+## Enabling Plugins
 
-The repository currently ships with the following built-in plugins:
-
-- `community-scripts`: exposes the community script installer from the node context menu
-- `ansible`: generate inventory from current nodes/guests and run Ansible workflows
+Run `make install-plugins` from a source checkout to install the four
+first-party packages. Enable the package IDs you use in `plugins.enabled`.
 
 ```yaml
 plugins:
   enabled:
     - "ansible"
     - "community-scripts"
+    - "command-runner"
+    - "guest-insights"
 ```
 
 Restart pvetui after editing the configuration to apply the change. If an unknown plugin ID is listed, the application prints a warning similar to `⚠️ Unavailable plugins: my-plugin` during startup.
 
 ## Ansible Toolkit Plugin
 
-The `ansible` plugin adds an **Ansible Toolkit** entry to the global actions menu when enabled.
+The `ansible` package adds **Ansible Toolkit** (`A`) to Global Actions when installed and enabled.
 
 ### Features
 
@@ -49,7 +49,7 @@ The `ansible` plugin adds an **Ansible Toolkit** entry to the global actions men
 - **Bootstrap diagnostics**:
   - dry-run plan markers (`would_*`, `plan_*`)
   - apply markers (`applied_*`)
-  - pre/post SSH reachability hints in report (`before/after` on port 22 for IP targets).
+  - per-target transport and status
 - **SSH Setup Guide**: Shows practical key-based setup examples.
 - **Settings UI**: General settings and bootstrap-specific settings are editable from the toolkit.
 - **Safe defaults**: Commands run without shell interpolation; temporary files are created with `0600` permissions.
@@ -62,57 +62,22 @@ The `ansible` plugin adds an **Ansible Toolkit** entry to the global actions men
 
 ### Configuration
 
-The plugin reads optional settings from `plugins.ansible`:
+Use **General Settings** and **Bootstrap Settings** from the toolkit. The
+plugin stores those settings in `plugin-data/ansible/settings.yml` inside
+the pvetui configuration directory. Passwords and mappings entered in the
+settings editors are protected in storage. Existing `plugins.ansible`
+settings are imported into an encrypted snapshot on first use. Entries
+in the plugin’s settings file override the imported defaults.
 
-```yaml
-plugins:
-  enabled:
-    - "ansible"
-  ansible:
-    inventory_format: "yaml"            # yaml|ini
-    inventory_style: "compact"          # compact|expanded
-    inventory_vars:                     # optional vars merged into each host/all vars
-      ansible_python_interpreter: /usr/bin/python3
-    default_user: "ubuntu"              # optional ansible_user override
-    # default_password: "secret"        # optional sensitive field
-    ssh_private_key_file: "~/.ssh/id_ed25519"
-    default_limit_mode: "selection"     # selection|all|none
-    ask_pass: false
-    ask_become_pass: false
-    extra_args: []                      # appended to ansible and ansible-playbook
-    env: {}                             # extra environment variables for all ansible commands
-      # ANSIBLE_CONFIG: "/path/to/ansible.cfg"
-      # ANSIBLE_ROLES_PATH: "/path/to/roles"
-      # ANSIBLE_HOST_KEY_CHECKING: "False"
-    bootstrap:
-      enabled: true
-      username: "ansible"
-      uid: 1001                         # optional fixed UID for the bootstrap user
-      shell: "/bin/bash"
-      create_home: true
-      exclude_windows_guests: true      # skip Windows guests in direct mode
-      ssh_public_key_file: "~/.ssh/id_ed25519.pub"
-      install_authorized_key: true
-      set_password: false               # if true, password below is required
-      # password: "secret"              # optional sensitive field
-      grant_sudo_nopasswd: true
-      sudoers_file_mode: "0440"
-      dry_run_default: true
-      parallelism: 10
-      timeout: "2m"
-      fail_fast: false
-```
-
-Notes:
-- `default_password` and `bootstrap.password` are treated as sensitive fields and follow the same encryption/decryption handling as other secrets.
-- `default_limit_mode: selection` keeps node/guest selection behavior for prefilled form limits.
-- `env` vars are merged on top of the process environment, so existing `PATH` and other variables are preserved.
-- Bootstrap settings are edited in **Bootstrap Settings** from the toolkit.
+The CLI can run the same inventory and automation workflows through
+`pvetui plugin run ansible toolkit`. See the
+[external plugin API](EXTERNAL_PLUGIN_API.md#cluster-inventory) for modes and
+options.
 
 ### Notes
 
 - The plugin uses nodes/guests currently loaded in the UI to build inventory.
-- Cancelling a running command from the plugin cancels the underlying process context.
+- Canceling stops the local wait. A remote command already dispatched may finish.
 - Direct bootstrap prepares user/key/sudo access; it does not guarantee SSH daemon/network reachability on guest targets.
 
 ## Command Runner Plugin
@@ -191,19 +156,8 @@ Guest Insights is an external package. Follow the [installation instructions](..
 
 When enabled, Guest Insights adds an `I` shortcut (and node context menu entry) to launch a modal that shows live metrics for every guest on the selected node. The table supports filtering (`/`), sorting (`n/c/m/u/i`), toggling stopped guests (`a`), and jump-to-guest navigation (`enter`/`g`). Refresh with `r` to pull fresh CPU/memory stats, and press `enter` or `g` on a row to close the modal, switch to the Guests page, and focus the highlighted VM.
 
-## Extending a Built-in Plugin
+## Developing Plugins
 
-1. Implement the `components.Plugin` interface (see `internal/ui/components/plugins.go`):
-   - `ID() string` must return a stable identifier used in configuration files.
-   - `Name()` and `Description()` provide user-facing metadata.
-   - `Initialize(ctx, app, registrar)` is called once at startup. Register UI contributions (for example node actions) through the provided `registrar`.
-   - `Shutdown(ctx)` should release resources acquired during initialization.
-2. Place the implementation in `internal/ui/plugins/<yourplugin>/` and expose a constructor (for example `func New() components.Plugin`).
-3. Register the plugin in `internal/ui/plugins/loader.go` by adding an entry to the `registry` map.
-4. Add unit tests in `internal/ui/plugins` that cover registration logic and any behaviour that can be exercised without the full TUI runtime.
-
-Plugins may use the `components.App` helper methods passed to `Initialize` to access configuration, API clients, and UI primitives. Keep long-running work cancellable by respecting the provided `context.Context`.
-
-## Testing Plugins
-
-Run `go test ./internal/ui/plugins/...` to execute plugin-level unit tests. For end-to-end validation launch pvetui with a configuration that enables your plugin and verify the contributed UI pieces (such as context menu entries) appear and behave as expected.
+Use the shared [external plugin API](EXTERNAL_PLUGIN_API.md) to declare
+actions, request host operations, and return output. Install the package in
+a test plugin directory and verify its declared actions from the CLI and TUI.

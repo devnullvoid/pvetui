@@ -176,7 +176,7 @@ The following conventions must be followed for any changes in this repository.
   - `nodes.go` - Node list/show/shell
   - `tasks.go` - Task list
   - `storage.go` - Storage list/show, content list/delete, download (url/template/oci), restore
-  - `community_scripts.go` - Community Scripts search/show/plan/install/deploy CLI commands, gated by `plugins.enabled: ["community-scripts"]`
+  - `plugin_commands.go` - Manifest-declared CLI command registration and completion
   - All subcommands work with single-profile and aggregate group profiles transparently
 
 - **`internal/stacks/`** - Manifest validation, planning, and lifecycle logic for the built-in LXC stacks CLI. This package is not part of plugin loading or enablement.
@@ -238,30 +238,13 @@ Comprehensive code review resulted in these fixes (Oct 2025):
 
 ### Plugin Architecture
 
-- Recently added pluggable architecture for UI extensions
-- Plugins disabled by default, opt-in via `plugins.enabled` config
-- Community Scripts extracted to plugin
-- Community Scripts uses the upstream public script index and the public ProxmoxVE GitHub tree for fallback discovery. Do not query PocketBase. Explicit paths bypass catalog lookup; in the TUI, selecting a fallback entry also uses its exact path. Require a URL existence check before execution. URL existence is not an upstream status check. Keep DevScripts opt-in via `dev:` and stacks limited to LXC installers.
-- Ansible Toolkit plugin (`ansible`) provides inventory generation + playbook execution flows from node/guest context menus
-- Namespaced cache support for plugin isolation
+- First-party packages build from `cmd/pvetui-*/` and run as independent processes discovered from their manifests.
+- Enable installed packages with `plugins.enabled`. Use the shared [external plugin API](docs/EXTERNAL_PLUGIN_API.md) for TUI actions, CLI commands, and host operations.
+- Community Scripts uses the upstream public script index and public ProxmoxVE GitHub tree for fallback discovery. Explicit paths bypass catalog lookup. Require a URL existence check before execution. Keep DevScripts opt-in via `dev:` and stacks limited to LXC installers.
 
 ### Plugin Development Guidelines
 
-When developing new plugins:
-
-1. **Location**: Place plugins in `internal/plugins/<plugin-name>/` (core logic) and `internal/ui/plugins/<plugin-name>/` (UI integration)
-2. **Interface**: Implement the plugin interface defined in `internal/ui/components/plugins.go`
-3. **Registration**: Register plugin in `internal/ui/plugins/loader.go` factory map
-4. **Caching**: Use namespaced cache: `cache.GetNamespaced("plugin:<plugin-name>")`
-5. **Documentation**: Document plugin configuration in `README.md` and `.env.example`
-6. **Testing**: Test plugin independently with mocked dependencies
-7. **Graceful degradation**: Plugins must gracefully handle being disabled
-8. **Configuration**: All plugin settings should have reasonable defaults
-9. **Error handling**: Return errors rather than panicking; let the host handle display
-10. **Modal Pages**: Implement `ModalPageNames() []string` to declare plugin modal pages for proper keyboard event handling
-11. **UI Display**: Use color tags for keyboard shortcuts in UI text: `[primary]ESC[-]` not `[[ESC]]`
-12. **Input Handling**: Set `SetInputCapture()` on the focused element (not container) to properly consume events
-13. **Global Actions**: For plugin entries in the Global Menu, implement `components.GlobalActionPlugin` and keep core menu code plugin-agnostic.
+Keep plugin workflows and settings in the package. Declare menu actions, CLI commands, and host capabilities in the manifest. Reuse pvetui for inventory projection, credentials, and transport through the shared API. Verify each package with mocks and exercise the same entry points users invoke.
 
 ### Architectural Decision Log
 
@@ -275,7 +258,7 @@ Key architectural decisions and rationale:
 - **Namespaced plugin caching**: Prevents cache key collisions and allows per-plugin cache management
 - **Plugin modal page registration**: Plugins declare modal pages via `ModalPageNames()` method instead of modifying core keyboard handler; maintains separation of concerns and enables self-contained plugins
 - **CLI subcommands via `cliSession`**: Non-interactive CLI shares all auth/config/group logic with the TUI through a `cliSession` struct that wraps either `*api.Client` (single profile) or `*api.GroupClientManager` (group/aggregate). Subcommand handlers call methods on `cliSession` without knowing which mode they're in. `BootstrapOptions.Quiet = true` suppresses TUI banners; `SilenceUsage: true` on the Cobra root prevents runtime errors from printing the full help menu.
-- **LXC exec via SSH + pct exec**: LXC containers have no API exec equivalent (unlike QEMU guest agent). Use `SSHClientImpl.ExecuteContainerCommandDetailed` from the command-runner package to run `pct exec <ctid> -- <cmd>` over SSH to the Proxmox node. SSH credentials are resolved per-VM via `vm.SourceProfile` → global config fallback.
+- **LXC exec via SSH + pct exec**: LXC containers have no API exec equivalent (unlike QEMU guest agent). Use `SSHClientImpl.ExecuteContainerCommandDetailed` from the shared SSH package to run `pct exec <ctid> -- <cmd>` over SSH to the Proxmox node. SSH credentials are resolved per-VM via `vm.SourceProfile` → global config fallback.
 - **Agent skill packaging**: Skills for the skills.sh ecosystem live in `skills/<skill-name>/SKILL.md` at the repo root. Install via `npx skills add owner/repo`. The `skills/` path is auto-discovered; `docs/skills/` is not.
 - **Cloudsmith DEB/RPM publishing**: GitHub release workflows publish nfpm-generated `.deb` and `.rpm` artifacts through `scripts/publish-cloudsmith.sh` to `devnullvoid/pvetui`. CI authentication uses the `CLOUDSMITH_API_KEY` repository secret; local seeding can use an authenticated Cloudsmith CLI. Keep the README Cloudsmith attribution and link in place to satisfy the OSS hosting policy.
 - **Nix dependency validation**: Keep the explicit Go toolchain in `flake.nix` aligned with `.go-version` and `go.mod`, including the development shell. Refresh the pinned `nixpkgs` input when the required compiler is unavailable, preserving all advertised systems: the 26.05 stable branch retains Intel macOS support removed in 26.11 unstable. Run `nix flake check --all-systems --no-build` and `bash scripts/update-nix-hash.sh` after dependency changes; the helper repairs only pvetui Go-module hash mismatches and verifies the rebuilt binary before emitting `updated=true`. Fork PRs use `--check` and must commit their own hash updates. Never suppress unexpected Nix errors or commit an unverified hash. Helper regression tests live in `internal/tools/nixhash` and run with `make test`; ordinary PR CI must cover both `master` and `develop`.
@@ -306,7 +289,7 @@ Key architectural decisions and rationale:
 - Use context.WithTimeout() for all external calls, not context.Background()
 - **Proxmox API responses**: Boolean-like fields return as integers (0/1), not JSON booleans - parse as `float64` and convert to `bool`
 - **Proxmox task completion**: Use the `EndTime` field to detect completion (EndTime > 0 means done), not status string matching - status can be empty while running
-- **Plugin modals**: Always implement `ModalPageNames()` in plugins to prevent global keybindings from firing in plugin modals
+- **Plugin modals**: Route external forms, pickers, and output through the shared host renderer so it owns focus and keyboard capture
 - **Keyboard events**: Use `SetInputCapture()` on focused elements (e.g., input fields, text views) not flex containers to properly consume events
 - **UI text**: Use tview color tags `[primary]text[-]` for colored text; brackets need escaping as `[[` or use color tags instead
 - **Form label readability**: Use `newStandardForm()` (in `internal/ui/components/form_helpers.go`) instead of raw `tview.NewForm()` so form labels consistently use `theme.Colors.HeaderText`; avoid relying on default secondary text for labels. For plugin code outside `internal/ui/components`, use `components.NewStandardForm()` (exported wrapper).
@@ -329,10 +312,10 @@ Key architectural decisions and rationale:
 - **Cobra `SilenceUsage`**: Set `SilenceUsage: true` on the root command so runtime errors (API failures, not-found, wrong guest type) don't print the full help menu. Without it, any `RunE` error dumps usage, which is confusing for CLI consumers.
 - **CLI group mode detection**: Check `result.InitialGroup != ""` (from `bootstrap.Bootstrap`) to determine group mode; build a `GroupClientManager` with one `api.Client` per profile using `cfg.GetProfileNamesInGroup()`. Don't rely on single-client code paths when group mode is active — they only see one node's data.
 - **CLI guest name targeting**: Resolve exact names through `resolveGuestTarget` using lightweight inventory, rejecting duplicates and incomplete group inventory. Numeric targets remain IDs; preserve discovery-free numeric lifecycle/resize paths. Name-based `--node` lookup infers type unless explicitly filtered, and must retain `SourceProfile` for subsequent API and SSH credential selection. Completion allows 30 seconds and caches suggestions for one minute, scoped to profile/API identity and node; never use that advisory cache for target resolution.
-- **CLI SSH credential resolution**: For operations that need SSH to a node (e.g., LXC exec), resolve credentials with: source profile from `vm.SourceProfile` → active profile → global config `SSHUser`/`SSHJumpHost`. The same pattern is in `internal/ui/plugins/commandrunner/plugin.go:resolveSSHUser`.
+- **CLI SSH credential resolution**: For operations that need SSH to a node (e.g., LXC exec), resolve credentials with: source profile from `vm.SourceProfile` → active profile → global config `SSHUser`/`SSHJumpHost`.
 - **SSH keyfile precedence**: Treat explicit `ssh_keyfile` / `vm_ssh_keyfile` configuration as higher priority than SSH agent or default key paths in both CLI and TUI paths. OpenSSH-based shell helpers should pass `-i <keyfile> -o IdentitiesOnly=yes` when a keyfile is configured.
 - **SSH agent signer lifetime**: Agent-backed signers make signing requests over the original agent socket. Return a cleanup function with signers/configuration, keep the socket open through target and jump-host authentication, and close it on every handshake success/failure path. Tests must actually sign data or complete a local SSH handshake; listing public keys alone misses premature socket closure.
-- **Community Scripts core package**: Shared Community Scripts metadata/search/install logic lives in `internal/plugins/communityscripts`. CLI code should depend on the core package, not the TUI wrapper. Use `community-scripts plan` before `deploy --yes`, and pass only allowlisted overrides. Unattended LXC installers use upstream generated mode, or use existing node defaults when explicitly requested. Neither mode should seed `default.vars`; retain the restore-or-remove workaround for legacy modes. Set both storage overrides to avoid a storage picker. Stack manifests must not override installer identity or storage variables. Keep host-update prompts suppressed and clear guest inventory cache after external installs before detecting new guests.
+- **Community Scripts core package**: Shared Community Scripts metadata/search/install logic lives in `internal/plugins/communityscripts`. The executable uses the shared CLI registration and host-operation API. Use `community-scripts plan` before `deploy --yes`, and pass only allowlisted overrides. Unattended LXC installers use upstream generated mode, or use existing node defaults when explicitly requested. Neither mode should seed `default.vars`; retain the restore-or-remove workaround for legacy modes. Set both storage overrides to avoid a storage picker. Stack manifests must not override installer identity or storage variables. Keep host-update prompts suppressed and clear guest inventory cache after external installs before detecting new guests.
 - **Shell quoting for pct exec**: When building `pct exec <ctid> -- <cmd>` as a shell string for `session.Run()`, shell-quote each argument with single quotes and escape embedded single quotes as `'\''`. Passing unquoted arguments silently mis-parses commands with spaces or special characters.
 - **Degraded cluster recovery**: During node/storage outages, cluster-wide guest discovery can hang even when node-local APIs still work. Prefer `pvetui guests list --node <node>` for emergency inventory; it uses node-local listing by default. Use direct targeting (`--node <node> --type qemu|lxc`) for show, exec, lifecycle, and resize operations when the guest's location is already known. Pass `--cluster-scan` only when enriched cluster-wide inventory is explicitly needed.
 

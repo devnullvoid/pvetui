@@ -171,6 +171,9 @@ func pluginExecutable(dir, id string) (string, error) {
 	if !info.Mode().IsRegular() {
 		return "", fmt.Errorf("plugin executable must be a regular file")
 	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
+		return "", fmt.Errorf("plugin executable has no execute permission")
+	}
 	return path, nil
 }
 

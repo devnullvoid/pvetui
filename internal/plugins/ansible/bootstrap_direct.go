@@ -5,14 +5,12 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-
-	"github.com/devnullvoid/pvetui/internal/config"
 )
 
 var bootstrapUsername = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_.-]*\$?$`)
 
 // BuildDirectBootstrapScript renders the direct bootstrap shell workflow.
-func BuildDirectBootstrapScript(cfg config.AnsibleBootstrapConfig, keyContent string, dryRun bool) (string, error) {
+func BuildDirectBootstrapScript(cfg BootstrapConfig, keyContent string, dryRun bool) (string, error) {
 	if !bootstrapUsername.MatchString(strings.TrimSpace(cfg.Username)) || cfg.UID < 0 {
 		return "", fmt.Errorf("invalid bootstrap username or UID")
 	}
@@ -33,7 +31,7 @@ func quoteDirectArg(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }
 
-func directBootstrapScript(cfg config.AnsibleBootstrapConfig, keyContent string, dryRun bool) string {
+func directBootstrapScript(cfg BootstrapConfig, keyContent string, dryRun bool) string {
 	userQuoted := quoteDirectArg(strings.TrimSpace(cfg.Username))
 	uid := ""
 	if cfg.UID > 0 {

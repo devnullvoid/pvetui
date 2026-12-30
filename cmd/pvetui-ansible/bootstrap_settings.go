@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/internal/plugins/ansible"
 )
 
-func editBootstrapSettings(decoder *json.Decoder, encoder *json.Encoder, dir string, settings config.AnsibleBootstrapConfig) (bool, error) {
+func editBootstrapSettings(decoder *json.Decoder, encoder *json.Encoder, dir string, settings ansible.BootstrapConfig) (bool, error) {
 	uid := ""
 	if settings.UID > 0 {
 		uid = strconv.Itoa(settings.UID)

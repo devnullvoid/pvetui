@@ -17,13 +17,14 @@ import (
 )
 
 func readInventorySettings(dir, legacy string) (inventorySettings, error) {
-	settings := inventorySettings{
+	defaults := inventorySettings{
 		InventoryFormat: ansible.InventoryFormatYAML,
-		Bootstrap: config.AnsibleBootstrapConfig{
+		Bootstrap: ansible.BootstrapConfig{
 			Username: "ansible", Shell: "/bin/bash", SudoersFileMode: "0440", Parallelism: 10, Timeout: "2m",
 			CreateHome: true, ExcludeWindowsGuests: true, InstallAuthorizedKey: true, DryRunDefault: true,
 		},
 	}
+	settings := defaults
 	if !filepath.IsAbs(dir) {
 		return settings, fmt.Errorf("plugin data directory must be absolute")
 	}
@@ -54,6 +55,24 @@ func readInventorySettings(dir, legacy string) (inventorySettings, error) {
 	}
 	if err := yaml.Unmarshal(data, &settings); err != nil {
 		return settings, fmt.Errorf("invalid toolkit settings")
+	}
+	if settings.InventoryFormat == "" {
+		settings.InventoryFormat = defaults.InventoryFormat
+	}
+	if settings.Bootstrap.Username == "" {
+		settings.Bootstrap.Username = defaults.Bootstrap.Username
+	}
+	if settings.Bootstrap.Shell == "" {
+		settings.Bootstrap.Shell = defaults.Bootstrap.Shell
+	}
+	if settings.Bootstrap.SudoersFileMode == "" {
+		settings.Bootstrap.SudoersFileMode = defaults.Bootstrap.SudoersFileMode
+	}
+	if settings.Bootstrap.Timeout == "" {
+		settings.Bootstrap.Timeout = defaults.Bootstrap.Timeout
+	}
+	if settings.Bootstrap.Parallelism <= 0 {
+		settings.Bootstrap.Parallelism = defaults.Bootstrap.Parallelism
 	}
 	settings.SSHPrivateKeyFile = config.ExpandHomePath(strings.TrimSpace(settings.SSHPrivateKeyFile))
 	settings.Bootstrap.SSHPublicKeyFile = config.ExpandHomePath(strings.TrimSpace(settings.Bootstrap.SSHPublicKeyFile))

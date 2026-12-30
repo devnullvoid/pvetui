@@ -113,7 +113,7 @@ func TestPluginExecutablePrefersNamedBinary(t *testing.T) {
 	legacy := filepath.Join(dir, "plugin"+suffix)
 	named := filepath.Join(dir, "pvetui-plugin-example"+suffix)
 	for _, want := range []string{legacy, named} {
-		if err := os.WriteFile(want, nil, 0o600); err != nil {
+		if err := os.WriteFile(want, nil, 0o700); err != nil { // #nosec G306 -- Test executable.
 			t.Fatal(err)
 		}
 		got, err := pluginExecutable(dir, "example")

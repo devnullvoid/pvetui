@@ -7,102 +7,39 @@ import (
 	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/ui/components"
-	"github.com/devnullvoid/pvetui/internal/ui/plugins/ansible"
 )
 
-type factory func() components.Plugin
-
-var registry = map[string]factory{
-	ansible.PluginID: func() components.Plugin { return ansible.New() },
-}
-
-// EnabledFromConfig resolves the builtin plugins enabled by the configuration.
-func EnabledFromConfig(cfg *config.Config) ([]components.Plugin, []string) {
-	return resolveWithInstalled(cfg.Plugins.Enabled, nil)
-}
-
-// WithInstalled resolves builtin and installed plugins and returns settings metadata.
-func WithInstalled(cfg *config.Config, manifests []extensions.Manifest) ([]components.Plugin, []string, []Info) {
-	external := make(map[string]components.Plugin)
-	metadata := AvailableMetadata()
-	for _, manifest := range manifests {
-		if _, builtIn := registry[manifest.ID]; builtIn {
-			continue
-		}
-		instance := components.NewExternalPlugin(manifest, filepath.Join(extensions.Directory(), manifest.ID))
-		external[manifest.ID] = instance
-		metadata = append(metadata, Info{ID: manifest.ID, Name: instance.Name(), Description: instance.Description()})
-	}
-	sort.Slice(metadata, func(i, j int) bool { return metadata[i].Name < metadata[j].Name })
-	instances, missing := resolveWithInstalled(cfg.Plugins.Enabled, external)
-	return instances, missing, metadata
-}
-
-func resolveWithInstalled(ids []string, external map[string]components.Plugin) ([]components.Plugin, []string) {
-	seen := make(map[string]struct{})
-	plugins := make([]components.Plugin, 0, len(ids))
-	var missing []string
-
-	for _, id := range ids {
-		if id == "" {
-			continue
-		}
-
-		if _, exists := seen[id]; exists {
-			continue
-		}
-
-		if instance := external[id]; instance != nil {
-			plugins = append(plugins, instance)
-			seen[id] = struct{}{}
-			continue
-		}
-
-		factory, ok := registry[id]
-		if !ok {
-			missing = append(missing, id)
-			continue
-		}
-
-		plugins = append(plugins, factory())
-		seen[id] = struct{}{}
-	}
-
-	return plugins, missing
-}
-
-// AvailableIDs returns the list of registered plugin identifiers.
-func AvailableIDs() []string {
-	ids := make([]string, 0, len(registry))
-	for id := range registry {
-		ids = append(ids, id)
-	}
-
-	return ids
-}
-
-// Info describes a plugin's identity and user-facing metadata.
+// Info describes an installed package's identity and user-facing metadata.
 type Info struct {
 	ID          string
 	Name        string
 	Description string
 }
 
-// AvailableMetadata returns metadata for all registered plugins sorted by name.
-func AvailableMetadata() []Info {
-	infos := make([]Info, 0, len(registry))
-	for id, factory := range registry {
-		instance := factory()
-		infos = append(infos, Info{
-			ID:          id,
-			Name:        instance.Name(),
-			Description: instance.Description(),
-		})
+// WithInstalled loads enabled external packages and returns the installed catalog.
+func WithInstalled(cfg *config.Config, manifests []extensions.Manifest) ([]components.Plugin, []string, []Info) {
+	installed := make(map[string]components.Plugin, len(manifests))
+	metadata := make([]Info, 0, len(manifests))
+	for _, manifest := range manifests {
+		instance := components.NewExternalPlugin(manifest, filepath.Join(extensions.Directory(), manifest.ID))
+		installed[manifest.ID] = instance
+		metadata = append(metadata, Info{ID: manifest.ID, Name: instance.Name(), Description: instance.Description()})
 	}
+	sort.Slice(metadata, func(i, j int) bool { return metadata[i].Name < metadata[j].Name })
 
-	sort.Slice(infos, func(i, j int) bool {
-		return infos[i].Name < infos[j].Name
-	})
-
-	return infos
+	instances := make([]components.Plugin, 0, len(cfg.Plugins.Enabled))
+	var missing []string
+	seen := make(map[string]bool, len(cfg.Plugins.Enabled))
+	for _, id := range cfg.Plugins.Enabled {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if instance := installed[id]; instance != nil {
+			instances = append(instances, instance)
+		} else {
+			missing = append(missing, id)
+		}
+	}
+	return instances, missing, metadata
 }

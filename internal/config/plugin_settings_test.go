@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestImportLegacyPluginSettingsIsSealedAndConfigScoped(t *testing.T) {
@@ -28,6 +30,14 @@ func TestImportLegacyPluginSettingsIsSealedAndConfigScoped(t *testing.T) {
 		}
 	}
 	write(path, "plugins:\n  example:\n    password: "+sealed+"\n    options:\n      enabled: false\n  other:\n    value: unrelated\n")
+	saved, err := yaml.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(saved), sealed) || strings.Contains(string(saved), "example-secret") {
+		t.Fatal("round trip did not retain opaque ciphertext")
+	}
+	write(path, string(saved))
 	packageDir := filepath.Join(dir, "example")
 	get := func() string {
 		t.Helper()

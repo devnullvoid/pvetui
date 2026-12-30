@@ -1,6 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/devnullvoid/pvetui/internal/extensions"
@@ -20,5 +24,22 @@ func TestDefaultLimitResolvesDuplicateGuestAcrossProfiles(t *testing.T) {
 	}
 	if got, err := runLimit(map[string]string{"scope": "nodes", "limit": "guest_b"}); err != nil || got != "proxmox_nodes" {
 		t.Fatalf("explicit scope = %q (%v), want proxmox_nodes", got, err)
+	}
+}
+
+func TestInventoryTargetPickerFindsHostsBeyondQuickChoices(t *testing.T) {
+	hosts := make([]ansible.InventoryHost, 40)
+	for i := range hosts {
+		hosts[i] = ansible.InventoryHost{Alias: fmt.Sprintf("node_%02d", i), GroupNames: []string{"proxmox_nodes"}}
+	}
+	values := map[string]string{"target": searchInventoryTarget}
+	response := strings.NewReader(`{"type":"host_response","id":"target-choice","result":"node_39"}`)
+	var out bytes.Buffer
+	if err := chooseInventoryTarget(json.NewDecoder(response), json.NewEncoder(&out), values, hosts); err != nil {
+		t.Fatal(err)
+	}
+	if values["target"] != "node_39" || !strings.Contains(out.String(), `"node_39"`) ||
+		!strings.Contains(out.String(), `"proxmox_nodes"`) {
+		t.Fatal("complete host and group choices were not available")
 	}
 }

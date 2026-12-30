@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/internal/plugins/ansible"
 )
 
 func TestBootstrapDefaultsToCheckAndCleansStagedFiles(t *testing.T) {
@@ -21,7 +21,7 @@ func TestBootstrapDefaultsToCheckAndCleansStagedFiles(t *testing.T) {
 		},
 		Values: map[string]string{"terminal": "true", "scope": "nodes"},
 	}
-	settings := inventorySettings{Bootstrap: config.AnsibleBootstrapConfig{Enabled: true, Username: "automation", Parallelism: 4}}
+	settings := inventorySettings{Bootstrap: ansible.BootstrapConfig{Enabled: true, Username: "automation", Parallelism: 4}}
 	inventory := renderInventory(input.Inventory, settings)
 	result, err := runBootstrap(json.NewDecoder(strings.NewReader(reply)), json.NewEncoder(&out), input, inventory, settings, false, false)
 	if err != nil || result.Title != bootstrapDryRun+" · Terminal Result" || result.CommandFailed {

@@ -3,14 +3,13 @@ package ansible
 import (
 	"testing"
 
-	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/stretchr/testify/require"
 )
 
 func TestBuildBootstrapPlaybookIncludesUID(t *testing.T) {
 	t.Parallel()
 
-	playbook, err := BuildBootstrapPlaybook(config.AnsibleBootstrapConfig{
+	playbook, err := BuildBootstrapPlaybook(BootstrapConfig{
 		Username:        "ansible",
 		UID:             1001,
 		Shell:           "/bin/bash",
