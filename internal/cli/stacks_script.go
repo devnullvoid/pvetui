@@ -14,8 +14,8 @@ import (
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
 
-func prepareStackScript(session *cliSession, node *api.Node, ref string) (*core.InstallOptions, error) {
-	script, err := resolveCommunityScriptInstall(ref, false)
+func prepareStackScript(ctx context.Context, session *cliSession, node *api.Node, ref string) (*core.InstallOptions, error) {
+	script, err := communityScriptCatalogLookup(ctx, "resolve", ref, false)
 	if err != nil {
 		return nil, err
 	}

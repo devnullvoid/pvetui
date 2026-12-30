@@ -166,3 +166,10 @@ A node or guest action can declare `target.exec` and send a host request with a 
 
 
 A TUI or CLI action may also declare `target.terminal` for a node or LXC target. The TUI suspends its screen and attaches the terminal over SSH. The CLI requires terminal stdin and routes the terminal display to stderr, leaving stdout available for the action result. For an LXC, the command runs inside that container and the host supplies the container ID. The response is `true` on a zero exit status or an error otherwise. The action should present its confirmation before sending the request. For example, `pvetui plugin run community-scripts install-guest --guest 101 --set update=yes` runs the interactive updater for a tagged, running LXC.
+
+
+### Manifest CLI commands
+
+An installed, enabled package may declare a `cli` namespace with a `name`, optional `aliases`, a `summary`, and a list of `commands`. Each command declares its `name`, `summary`, positional `arguments`, and a structured global `action`. A command with `complete: true` receives completion requests containing the typed prefix. pvetui registers the declarations with Cobra and skips names that collide. The manifest can also declare subcommand aliases and local flags of type `string`, `strings` (repeatable), or `boolean`. Changed flag values are sent to the action as a map of string arrays.
+
+Community Scripts declares the full command namespace, aliases, subcommands, and flags. Its existing host execution adapters still handle `plan` and `install` while those workflows migrate. Stack preflight asks the installed package to resolve installer references and keeps applying the host's LXC and adoption checks.

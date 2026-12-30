@@ -30,15 +30,6 @@ func runCommunityScriptCatalog(ctx context.Context, request core.CatalogRequest)
 	return result, err
 }
 
-func communityScriptCatalogSearch(ctx context.Context, reference string, complete bool) ([]core.Script, error) {
-	mode := "search"
-	if complete {
-		mode = "complete"
-	}
-	result, err := runCommunityScriptCatalog(ctx, core.CatalogRequest{Mode: mode, Reference: reference})
-	return result.Scripts, err
-}
-
 func communityScriptCatalogLookup(ctx context.Context, mode, reference string, skipURLCheck bool) (core.Script, error) {
 	result, err := runCommunityScriptCatalog(ctx, core.CatalogRequest{Mode: mode, Reference: reference, SkipURLCheck: skipURLCheck})
 	return result.Script, err

@@ -30,6 +30,18 @@ func report(in io.Reader, out io.Writer, fetch func() ([]communityscripts.Script
 	if request.ProtocolVersion == 1 && request.Action == "defaults" {
 		return editDefaults(decoder, json.NewEncoder(out), request.Input)
 	}
+	if request.ProtocolVersion == 1 && request.Action == "cli" {
+		var input extensions.CLIRequest
+		if err := json.Unmarshal(request.Input, &input); err != nil {
+			return fmt.Errorf("decode CLI request: %w", err)
+		}
+		encoder := json.NewEncoder(out)
+		result, err := runCatalogCLI(input)
+		if err != nil {
+			return encoder.Encode(map[string]string{"type": "error", "message": err.Error()})
+		}
+		return encoder.Encode(map[string]any{"type": "result", "result": result})
+	}
 	if request.ProtocolVersion == 1 && request.Action == "catalog" {
 		var input communityscripts.CatalogRequest
 		if err := json.Unmarshal(request.Input, &input); err != nil {

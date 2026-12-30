@@ -18,10 +18,11 @@ var identifier = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 
 // Manifest declares the actions offered by an installed plugin package.
 type Manifest struct {
-	ProtocolVersion int      `json:"protocol_version"`
-	ID              string   `json:"id"`
-	Name            string   `json:"name"`
-	Actions         []Action `json:"actions"`
+	ProtocolVersion int              `json:"protocol_version"`
+	ID              string           `json:"id"`
+	Name            string           `json:"name"`
+	CLI             *CLIRegistration `json:"cli,omitempty"`
+	Actions         []Action         `json:"actions"`
 }
 
 // Action declares a named operation and the target required to run it.
@@ -214,6 +215,9 @@ func ReadManifest(dir string) (Manifest, error) {
 		seen[action.ID] = true
 	}
 
+	if err := manifest.validateCLI(); err != nil {
+		return Manifest{}, err
+	}
 	return manifest, nil
 }
 

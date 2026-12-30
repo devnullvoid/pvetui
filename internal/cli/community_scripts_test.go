@@ -20,7 +20,7 @@ func TestCommunityScriptsCatalogRequiresExternalPackage(t *testing.T) {
 }
 
 func TestExplicitCommunityScriptCannotSkipVerification(t *testing.T) {
-	_, err := resolveCommunityScriptInstall("ct/netalertx", true)
+	_, err := core.ResolveCatalogInstall("ct/netalertx", true)
 	require.ErrorContains(t, err, "require URL verification")
 }
 
@@ -124,4 +124,28 @@ func TestDetectCreatedGuests(t *testing.T) {
 	require.Len(t, created, 1)
 	require.Equal(t, 102, created[0].ID)
 	require.Equal(t, "prometheus", created[0].Name)
+}
+
+func newCommunityScriptsCmd() *cobra.Command {
+	root := &cobra.Command{Use: "community-scripts"}
+	for _, name := range []string{"plan", "install"} {
+		cmd := &cobra.Command{Use: name, RunE: runCommunityScriptsPlan}
+		addCommunityScriptDeployFlags(cmd)
+		root.AddCommand(cmd)
+	}
+	return root
+}
+
+func addCommunityScriptDeployFlags(cmd *cobra.Command) {
+	cmd.Flags().String("node", "", "Target Proxmox node")
+	cmd.Flags().String("guest", "", "Target running LXC container ID or exact name for tools/addon scripts")
+	_ = cmd.RegisterFlagCompletionFunc("guest", func(cmd *cobra.Command, _ []string, prefix string) ([]string, cobra.ShellCompDirective) {
+		return completeGuestTargets(cmd, nil, prefix)
+	})
+	cmd.Flags().Bool("skip-url-check", false, "Skip checking that the raw install script URL exists before SSH")
+	cmd.Flags().StringArray("set", nil, "Community Scripts var_* override in KEY=VALUE form (repeatable)")
+	cmd.Flags().Bool("yes", false, "Run without allocating a TTY and fail instead of waiting for interactive prompts")
+	cmd.Flags().Bool("non-interactive", false, "Alias for --yes")
+	cmd.Flags().Bool("host-defaults", false, "Use the host's existing default.vars for an unattended LXC install")
+	cmd.Flags().Bool("ignore-profile-defaults", false, "Ignore Community Scripts defaults in the connection profile")
 }

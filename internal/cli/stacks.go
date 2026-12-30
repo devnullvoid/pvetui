@@ -243,7 +243,7 @@ func runStacks(cmd *cobra.Command, args []string) error {
 		action := &actions[i]
 		if action.Script != "" && action.Action == "create" {
 			if backend.scriptInstalls[action.Script] == nil {
-				backend.scriptInstalls[action.Script], err = prepareStackScript(session, targetNode, action.Script)
+				backend.scriptInstalls[action.Script], err = prepareStackScript(cmd.Context(), session, targetNode, action.Script)
 				if err != nil {
 					return printError(fmt.Errorf("service %s: %w", action.Service, err))
 				}
