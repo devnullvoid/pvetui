@@ -52,7 +52,7 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 	if err != nil {
 		return err
 	}
-	if declared.Scope != action.Scope || declared.Profiles != action.Profiles || declared.LegacyProfileKey != action.LegacyProfileKey || declared.StructuredResult != action.StructuredResult || declared.GuestType != action.GuestType || declared.LocalTools != action.LocalTools || declared.ClusterInventory != action.ClusterInventory || declared.NodeGuests != action.NodeGuests || declared.GuestAgentStatus != action.GuestAgentStatus || !slices.Equal(declared.Fields, action.Fields) || !slices.Equal(declared.HostOperations, action.HostOperations) {
+	if declared.Scope != action.Scope || declared.Profiles != action.Profiles || declared.LegacyProfileKey != action.LegacyProfileKey || declared.StructuredResult != action.StructuredResult || declared.GuestType != action.GuestType || declared.LocalTools != action.LocalTools || declared.ClusterInventory != action.ClusterInventory || declared.NodeGuests != action.NodeGuests || declared.GuestAgentStatus != action.GuestAgentStatus || !slices.Equal(declared.LegacySettingSecrets, action.LegacySettingSecrets) || !slices.Equal(declared.Fields, action.Fields) || !slices.Equal(declared.HostOperations, action.HostOperations) {
 		return fmt.Errorf("action %q changed since plugin discovery", action.ID)
 	}
 
@@ -65,7 +65,7 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 	if err != nil {
 		return fmt.Errorf("encode plugin input: %w", err)
 	}
-	message, err := json.Marshal(Request{ProtocolVersion: manifest.ProtocolVersion, Action: action.ID, Input: payload, DataDir: filepath.Join(filepath.Dir(filepath.Dir(path)), "..", "plugin-data", manifest.ID)})
+	message, err := json.Marshal(Request{ProtocolVersion: manifest.ProtocolVersion, Action: action.ID, Input: payload, DataDir: pluginDataDir(filepath.Dir(path))})
 	if err != nil {
 		return fmt.Errorf("encode plugin request: %w", err)
 	}
@@ -145,6 +145,10 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 		return fmt.Errorf("plugin %q failed: %w", manifest.ID, waitErr)
 	}
 	return nil
+}
+
+func pluginDataDir(dir string) string {
+	return filepath.Join(filepath.Dir(filepath.Dir(dir)), "plugin-data", filepath.Base(dir))
 }
 
 func pluginExecutable(dir, id string) (string, error) {

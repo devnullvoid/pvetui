@@ -121,6 +121,26 @@ with a resolved target receives only that profile’s mapping in
 `input.target.legacy_profile`. Use existing settings in `data_dir` when
 present. The plugin owns validation, import, and updates.
 
+### Migrating package settings
+
+A table action can declare `settings.legacy` in `host_operations` to
+import a former `plugins.<package-id>` mapping. The request takes no
+arguments and returns a YAML string, or an empty string when the config file
+has no legacy settings for that package. The manifest may declare
+`legacy_setting_secrets` with dot-separated field paths such as
+`["default_password", "bootstrap.password"]`. pvetui opens legacy age
+values for those fields using the selected configuration’s age identity.
+The host already handles SOPS decryption when it loads a configuration.
+
+On first import, pvetui stores the mapping as an encrypted snapshot under
+`legacy-settings/` in the requesting package’s `data_dir`. It reads that
+snapshot on subsequent runs with the same config path. Other packages and
+other config paths have separate snapshots. The protocol response carries
+the decoded settings. Treat them as secrets and keep them out of progress
+messages and diagnostics. Plugins can layer their own stored settings on
+top without rewriting the legacy mapping or copying credentials to
+plaintext files.
+
 ### Local tools
 
 An action with `local_tools: true` inherits the caller’s working directory
@@ -189,7 +209,12 @@ default limit in its own settings file. The Ask SSH Password and Ask Become
 Password settings open the terminal automatically, as do supported password
 and vault prompt flags. Use `--set terminal=true` for other interactive
 playbooks or ad hoc commands. Noninteractive runs continue to stream captured
-output.
+output. Open **SSH Setup Guide** in the toolkit or use `--set mode=setup-guide`.
+The external toolkit imports the existing `plugins.ansible` mapping on
+first use. A top-level entry in the plugin’s own `settings.yml` replaces
+the corresponding imported value. Inventory preview masks the configured
+default password. Export retains inventory variables needed by Ansible,
+including a configured guest password.
 The TUI still selects the built-in Ansible Toolkit during the port.
 
 ## Community Scripts development preview

@@ -38,11 +38,17 @@ func TestToolkitExportsProjectedInventory(t *testing.T) {
 	if err := json.NewEncoder(&in).Encode(extensions.Request{ProtocolVersion: 1, Action: "toolkit", DataDir: dir, Input: payload}); err != nil {
 		t.Fatal(err)
 	}
+	in.WriteString("{\"type\":\"host_response\",\"id\":\"legacy\",\"result\":\"\"}\n")
 	if err := report(&in, &out); err != nil {
 		t.Fatal(err)
 	}
+	decoder := json.NewDecoder(&out)
+	var hostRequest json.RawMessage
+	if err := decoder.Decode(&hostRequest); err != nil {
+		t.Fatal(err)
+	}
 	var result extensions.Table
-	if err := json.NewDecoder(&out).Decode(&result); err != nil || len(result.Rows) != 1 || result.Rows[0][0] != "Inventory saved to "+path {
+	if err := decoder.Decode(&result); err != nil || len(result.Rows) != 1 || result.Rows[0][0] != "Inventory saved to "+path {
 		t.Fatalf("unexpected export response: %+v (%v)", result, err)
 	}
 	// #nosec G304 -- The inventory is generated in a test-owned directory.

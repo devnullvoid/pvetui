@@ -113,6 +113,8 @@ type Config struct {
 	// globalMenuConfigured indicates key_bindings.global_menu was explicitly set
 	// in config input, including an empty string to intentionally disable it.
 	globalMenuConfigured bool `yaml:"-"`
+	legacyPluginSettings map[string]any
+	legacySettingsSource string
 	// The following fields are global settings, not per-profile
 	Debug    bool   `yaml:"debug"`
 	CacheDir string `yaml:"cache_dir"`
@@ -204,6 +206,8 @@ type PluginConfig struct {
 	// Enabled lists plugin identifiers that should be activated.
 	Enabled []string            `yaml:"enabled"`
 	Ansible AnsiblePluginConfig `yaml:"ansible,omitempty"`
+	// Extra preserves legacy settings for packages that no longer have a built-in schema.
+	Extra map[string]any `yaml:",inline" json:"-"`
 }
 
 // AnsiblePluginConfig holds configuration for the ansible plugin.
@@ -511,7 +515,8 @@ func (c *Config) MergeWithFile(path string) error {
 			Colors map[string]string `yaml:"colors"`
 		} `yaml:"theme"`
 		Plugins struct {
-			Enabled []string `yaml:"enabled"`
+			Enabled []string       `yaml:"enabled"`
+			Extra   map[string]any `yaml:",inline"`
 			Ansible struct {
 				InventoryFormat   string            `yaml:"inventory_format"`
 				InventorySource   string            `yaml:"inventory_source"`
@@ -586,6 +591,7 @@ func (c *Config) MergeWithFile(path string) error {
 
 	var fileConfigRaw struct {
 		KeyBindings map[string]any `yaml:"key_bindings"`
+		Plugins     map[string]any `yaml:"plugins"`
 	}
 	if fileConfig.ConfirmQuit != nil {
 		c.ConfirmQuit = *fileConfig.ConfirmQuit
@@ -860,6 +866,14 @@ func (c *Config) MergeWithFile(path string) error {
 	}
 
 	// Merge plugin configuration if provided
+	if len(fileConfig.Plugins.Extra) != 0 {
+		extra := maps.Clone(c.Plugins.Extra)
+		if extra == nil {
+			extra = make(map[string]any)
+		}
+		maps.Copy(extra, fileConfig.Plugins.Extra)
+		c.Plugins.Extra = extra
+	}
 	if fileConfig.Plugins.Enabled != nil {
 		c.Plugins.Enabled = append([]string{}, fileConfig.Plugins.Enabled...)
 	}
@@ -1029,6 +1043,13 @@ func (c *Config) MergeWithFile(path string) error {
 			}
 		}
 	}
+
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return fmt.Errorf("resolve configuration path: %w", err)
+	}
+	c.legacyPluginSettings = fileConfigRaw.Plugins
+	c.legacySettingsSource = absolute
 
 	return nil
 }

@@ -3,16 +3,66 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/plugins/ansible"
 	"gopkg.in/yaml.v3"
 )
+
+func readInventorySettings(dir, legacy string) (inventorySettings, error) {
+	settings := inventorySettings{
+		InventoryFormat: ansible.InventoryFormatYAML,
+		Bootstrap: config.AnsibleBootstrapConfig{
+			Username: "ansible", Shell: "/bin/bash", SudoersFileMode: "0440", Parallelism: 10, Timeout: "2m",
+			CreateHome: true, ExcludeWindowsGuests: true, InstallAuthorizedKey: true, DryRunDefault: true,
+		},
+	}
+	if !filepath.IsAbs(dir) {
+		return settings, fmt.Errorf("plugin data directory must be absolute")
+	}
+	combined := make(map[string]any)
+	if err := yaml.Unmarshal([]byte(legacy), &combined); err != nil {
+		return settings, fmt.Errorf("invalid migrated toolkit settings")
+	}
+	owned, err := readSettingsMap(filepath.Join(dir, "settings.yml"))
+	if err != nil {
+		return settings, err
+	}
+	if combined == nil {
+		combined = make(map[string]any)
+	}
+	maps.Copy(combined, owned)
+	data, err := yaml.Marshal(combined)
+	if err != nil {
+		return settings, fmt.Errorf("encode toolkit settings: %w", err)
+	}
+	if err := yaml.Unmarshal(data, &settings); err != nil {
+		return settings, fmt.Errorf("invalid toolkit settings")
+	}
+	return settings, nil
+}
+
+func readSettingsMap(path string) (map[string]any, error) {
+	data, err := os.ReadFile(path) // #nosec G304 -- Fixed settings path in the plugin data directory.
+	if err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("read toolkit settings: %w", err)
+	}
+	var settings map[string]any
+	if err := yaml.Unmarshal(data, &settings); err != nil {
+		return nil, fmt.Errorf("invalid toolkit settings")
+	}
+	if settings == nil {
+		settings = make(map[string]any)
+	}
+	return settings, nil
+}
 
 func editSettings(decoder *json.Decoder, encoder *json.Encoder, dataDir string, settings inventorySettings) (bool, error) {
 	limitMode := strings.ToLower(strings.TrimSpace(settings.DefaultLimitMode))
@@ -43,16 +93,9 @@ func editSettings(decoder *json.Decoder, encoder *json.Encoder, dataDir string, 
 	}
 
 	path := filepath.Join(dataDir, "settings.yml")
-	data, err := os.ReadFile(path) // #nosec G304 -- Fixed settings path in the plugin data directory.
-	if err != nil && !os.IsNotExist(err) {
-		return false, fmt.Errorf("read toolkit settings: %w", err)
-	}
-	var existing map[string]any
-	if err := yaml.Unmarshal(data, &existing); err != nil {
-		return false, fmt.Errorf("invalid toolkit settings")
-	}
-	if existing == nil {
-		existing = make(map[string]any)
+	existing, err := readSettingsMap(path)
+	if err != nil {
+		return false, err
 	}
 	for id, key := range map[string]string{
 		"source": "inventory_source", "format": "inventory_format", "style": "inventory_style",

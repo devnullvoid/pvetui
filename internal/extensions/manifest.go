@@ -14,6 +14,8 @@ import (
 
 const maxManifestBytes = 64 << 10
 
+var legacySecretPath = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)*$`)
+
 var profileSettingKey = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
 var identifier = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
@@ -30,20 +32,21 @@ type Manifest struct {
 
 // Action declares a named operation and the target required to run it.
 type Action struct {
-	ID               string   `json:"id"`
-	Label            string   `json:"label"`
-	Scope            string   `json:"scope"`
-	LegacyProfileKey string   `json:"legacy_profile_key,omitempty"`
-	Profiles         bool     `json:"profiles,omitempty"`
-	StructuredResult bool     `json:"structured_result,omitempty"`
-	GuestType        string   `json:"guest_type,omitempty"`
-	Shortcut         string   `json:"shortcut,omitempty"`
-	LocalTools       bool     `json:"local_tools,omitempty"`
-	ClusterInventory bool     `json:"cluster_inventory,omitempty"`
-	NodeGuests       bool     `json:"node_guests,omitempty"`
-	GuestAgentStatus bool     `json:"guest_agent_status,omitempty"`
-	Fields           []Field  `json:"fields,omitempty"`
-	HostOperations   []string `json:"host_operations,omitempty"`
+	ID                   string   `json:"id"`
+	Label                string   `json:"label"`
+	Scope                string   `json:"scope"`
+	LegacySettingSecrets []string `json:"legacy_setting_secrets,omitempty"`
+	LegacyProfileKey     string   `json:"legacy_profile_key,omitempty"`
+	Profiles             bool     `json:"profiles,omitempty"`
+	StructuredResult     bool     `json:"structured_result,omitempty"`
+	GuestType            string   `json:"guest_type,omitempty"`
+	Shortcut             string   `json:"shortcut,omitempty"`
+	LocalTools           bool     `json:"local_tools,omitempty"`
+	ClusterInventory     bool     `json:"cluster_inventory,omitempty"`
+	NodeGuests           bool     `json:"node_guests,omitempty"`
+	GuestAgentStatus     bool     `json:"guest_agent_status,omitempty"`
+	Fields               []Field  `json:"fields,omitempty"`
+	HostOperations       []string `json:"host_operations,omitempty"`
 }
 
 // Field declares a text value accepted by an action.
@@ -68,6 +71,9 @@ func (a Action) MenuShortcut() rune {
 }
 
 const promptOperation = "ui.prompt"
+
+// LegacySettingsOperation reads the requesting package's saved migration settings.
+const LegacySettingsOperation = "settings.legacy"
 
 // FormField describes one text or select field in an interactive form.
 type FormField struct {
@@ -183,7 +189,19 @@ func ReadManifest(dir string) (Manifest, error) {
 		if action.GuestAgentStatus && !action.NeedsNodeGuests() {
 			return Manifest{}, fmt.Errorf("guest_agent_status requires node guest inventory")
 		}
+		if len(action.LegacySettingSecrets) != 0 && (!slices.Contains(action.HostOperations, LegacySettingsOperation) ||
+			len(action.LegacySettingSecrets) > 32 || slices.ContainsFunc(action.LegacySettingSecrets, func(key string) bool {
+			return len(key) > 128 || !legacySecretPath.MatchString(key)
+		})) {
+			return Manifest{}, fmt.Errorf("invalid legacy setting secret paths for action %q", action.ID)
+		}
 		for _, operation := range action.HostOperations {
+			if operation == LegacySettingsOperation {
+				if action.StructuredResult {
+					return Manifest{}, fmt.Errorf("settings.legacy requires a table action")
+				}
+				continue
+			}
 			if operation == targetExecOperation && action.Scope == "global" {
 				return Manifest{}, fmt.Errorf("%s requires node or guest scope", operation)
 			}

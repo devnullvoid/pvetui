@@ -9,7 +9,8 @@
       "scope": "global",
       "cluster_inventory": true,
       "local_tools": true,
-      "host_operations": ["ui.prompt", "profile.connection", "local.terminal"],
+      "host_operations": ["ui.prompt", "profile.connection", "local.terminal", "settings.legacy"],
+      "legacy_setting_secrets": ["default_password", "bootstrap.password", "env.PROXMOX_PASSWORD", "env.PROXMOX_TOKEN_SECRET"],
       "fields": [
         {"id": "mode", "label": "Ansible Toolkit", "required": true},
         {"id": "path", "label": "Save Inventory"},

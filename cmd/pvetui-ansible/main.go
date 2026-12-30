@@ -16,7 +16,6 @@ import (
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/plugins/ansible"
 	"github.com/devnullvoid/pvetui/pkg/api"
-	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -26,6 +25,7 @@ const (
 	runAdhoc         = "Run Ad-Hoc Task"
 	runPlaybook      = "Run Playbook"
 	generalSettings  = "General Settings"
+	setupGuide       = "SSH Setup Guide"
 )
 
 type inventorySettings struct {
@@ -42,6 +42,7 @@ type inventorySettings struct {
 	AskBecomePass     bool                          `yaml:"ask_become_pass"`
 	ExtraArgs         []string                      `yaml:"extra_args"`
 	Env               map[string]string             `yaml:"env"`
+	Bootstrap         config.AnsibleBootstrapConfig `yaml:"bootstrap"`
 }
 
 func main() {
@@ -75,7 +76,14 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 	if input.Inventory == nil {
 		return extensions.Table{}, fmt.Errorf("cluster inventory snapshot is required")
 	}
-	settings, err := readInventorySettings(dataDir)
+	var legacy string
+	if err := encoder.Encode(map[string]string{"type": "host_request", "operation": extensions.LegacySettingsOperation, "id": "legacy"}); err != nil {
+		return extensions.Table{}, err
+	}
+	if err := readToolkitResponse(decoder, "legacy", &legacy); err != nil {
+		return extensions.Table{}, err
+	}
+	settings, err := readInventorySettings(dataDir, legacy)
 	if err != nil {
 		return extensions.Table{}, err
 	}
@@ -94,13 +102,14 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 	for {
 		if interactive {
 			mode, err = toolkitPrompt(decoder, encoder, "mode", map[string]any{
-				"choices": []string{previewInventory, saveInventory, runPing, runAdhoc, runPlaybook, generalSettings},
+				"choices": []string{previewInventory, saveInventory, runPing, runAdhoc, runPlaybook, setupGuide, generalSettings},
 				"descriptions": map[string]string{
 					previewInventory: "Render inventory from current nodes and guests",
 					saveInventory:    "Write generated inventory to a file",
 					runPing:          "Check Ansible connectivity",
 					runAdhoc:         "Run an Ansible module against the inventory",
 					runPlaybook:      "Execute a playbook on the inventory",
+					setupGuide:       "Show commands to prepare key-based SSH access",
 					generalSettings:  "Configure inventory and run defaults",
 				},
 			})
@@ -133,19 +142,16 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 					})
 			}
 			result.Title = "Generated Inventory (" + strings.ToUpper(inventory.Format) + ")"
-			for line := range strings.SplitSeq(strings.TrimSuffix(inventory.Text, "\n"), "\n") {
+			text := inventory.Text
+			if secret := strings.TrimSpace(settings.DefaultPassword); secret != "" {
+				text = strings.ReplaceAll(text, secret, "[redacted]")
+			}
+			for line := range strings.SplitSeq(strings.TrimSuffix(text, "\n"), "\n") {
 				result.Rows = append(result.Rows, []string{line})
 			}
 		case saveInventory, "save":
 			if interactive {
-				extension := ".ini"
-				if inventory.Format == ansible.InventoryFormatYAML {
-					extension = ".yml"
-				}
-				filename := "pvetui-inventory" + extension
-				if dynamic {
-					filename = "pvetui.proxmox.yml"
-				}
+				filename := ansible.DefaultInventoryFilename(inventory)
 				destination := dataDir
 				if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
 					destination = filepath.Join(home, "ansible")
@@ -179,6 +185,11 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 				return extensions.Table{}, err
 			}
 			result.Rows = [][]string{{"Inventory saved to " + path}}
+		case setupGuide, "setup-guide":
+			result.Title = setupGuide
+			for line := range strings.SplitSeq(strings.TrimSpace(ansible.SetupGuide(inventory)), "\n") {
+				result.Rows = append(result.Rows, []string{line})
+			}
 		case generalSettings:
 			saved, err := editSettings(decoder, encoder, dataDir, settings)
 			if err != nil {
@@ -195,28 +206,10 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 			}
 			return report, err
 		default:
-			return extensions.Table{}, fmt.Errorf("select preview, save, ping, adhoc, or playbook")
+			return extensions.Table{}, fmt.Errorf("select preview, save, ping, adhoc, playbook, or setup-guide")
 		}
 		return result, nil
 	}
-}
-
-func readInventorySettings(dir string) (inventorySettings, error) {
-	settings := inventorySettings{InventoryFormat: ansible.InventoryFormatYAML}
-	if !filepath.IsAbs(dir) {
-		return settings, fmt.Errorf("plugin data directory must be absolute")
-	}
-	data, err := os.ReadFile(filepath.Join(dir, "settings.yml")) // #nosec G304 -- Fixed file in this plugin's data directory.
-	if os.IsNotExist(err) {
-		return settings, nil
-	}
-	if err != nil {
-		return settings, fmt.Errorf("read inventory settings: %w", err)
-	}
-	if err := yaml.Unmarshal(data, &settings); err != nil {
-		return settings, fmt.Errorf("invalid inventory settings")
-	}
-	return settings, nil
 }
 
 func renderInventory(snapshot *extensions.Inventory, settings inventorySettings) ansible.InventoryResult {

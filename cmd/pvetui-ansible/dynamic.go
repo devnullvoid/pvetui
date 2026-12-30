@@ -104,6 +104,6 @@ func proxmoxUser(active extensions.ProfileConnection) string {
 func dynamicSecrets(inventory ansible.InventoryResult, settings inventorySettings) []string {
 	return []string{
 		inventory.Env["PROXMOX_PASSWORD"], inventory.Env["PROXMOX_TOKEN_SECRET"],
-		settings.Env["PROXMOX_PASSWORD"], settings.Env["PROXMOX_TOKEN_SECRET"],
+		settings.Env["PROXMOX_PASSWORD"], settings.Env["PROXMOX_TOKEN_SECRET"], strings.TrimSpace(settings.DefaultPassword),
 	}
 }

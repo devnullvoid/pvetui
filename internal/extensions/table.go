@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -212,6 +213,16 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 		operation := event.Operation
 		if !slices.Contains(action.HostOperations, operation) {
 			return nil, fmt.Errorf("host operation not granted")
+		}
+		if operation == LegacySettingsOperation {
+			if commandHost.Config == nil {
+				return nil, fmt.Errorf("legacy plugin settings are unavailable")
+			}
+			packageDir, err := filepath.Abs(dir)
+			if err != nil {
+				return nil, fmt.Errorf("resolve plugin data directory: %w", err)
+			}
+			return commandHost.Config.ImportLegacyPluginSettings(pluginDataDir(packageDir), action.LegacySettingSecrets)
 		}
 		if operation == ProfileConnectionOperation {
 			return profileConnection(commandHost.Config, event.IncludeCredentials)

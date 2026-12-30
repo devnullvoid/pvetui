@@ -2198,7 +2198,7 @@ func (p *Plugin) showSaveInventoryForm(inventory coreansible.InventoryResult, on
 	form.SetTitle(" Save Inventory ")
 	form.SetTitleColor(theme.Colors.Primary)
 
-	defaultPath := filepath.Join(defaultHomeDir(), "ansible", defaultInventoryFilenameForResult(inventory))
+	defaultPath := filepath.Join(defaultHomeDir(), "ansible", coreansible.DefaultInventoryFilename(inventory))
 	targetPath := defaultPath
 
 	form.AddInputField("Path", defaultPath, 80, nil, func(text string) {
@@ -2249,11 +2249,10 @@ func (p *Plugin) showSetupAssistant(inventory coreansible.InventoryResult, onDon
 	text.SetBorderColor(theme.Colors.Border)
 	text.SetTitle(" SSH Setup Guide ")
 	text.SetTitleColor(theme.Colors.Primary)
-	text.SetDynamicColors(true)
 	text.SetWrap(true)
 	text.SetWordWrap(true)
 	text.SetScrollable(true)
-	text.SetText(buildSetupGuide(inventory))
+	text.SetText(coreansible.SetupGuide(inventory))
 
 	closeView := func() {
 		pages.RemovePage(setupPageName)
@@ -2604,21 +2603,6 @@ func (p *Plugin) ansiblePluginConfig() cfgpkg.AnsiblePluginConfig {
 	return cfg.Plugins.Ansible
 }
 
-func defaultInventoryFilename(format string) string {
-	if coreansible.NormalizeInventoryFormat(format) == coreansible.InventoryFormatYAML {
-		return "pvetui-inventory.yml"
-	}
-
-	return "pvetui-inventory.ini"
-}
-
-func defaultInventoryFilenameForResult(inventory coreansible.InventoryResult) string {
-	if coreansible.NormalizeInventorySource(inventory.Source) == coreansible.InventorySourceProxmox {
-		return "pvetui.proxmox.yml"
-	}
-	return defaultInventoryFilename(inventory.Format)
-}
-
 func cloneStringMap(in map[string]string) map[string]string {
 	if len(in) == 0 {
 		return nil
@@ -2692,50 +2676,6 @@ func parseDuration(value string, fallback time.Duration) (time.Duration, error) 
 	}
 
 	return d, nil
-}
-
-func buildSetupGuide(inventory coreansible.InventoryResult) string {
-	var b strings.Builder
-	inventoryFile := defaultInventoryFilenameForResult(inventory)
-
-	b.WriteString("[primary]Ansible SSH Setup Guide[-]\n\n")
-	b.WriteString("1) Generate a dedicated SSH key (optional):\n")
-	b.WriteString("   ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_pvetui -C \"pvetui-ansible\"\n\n")
-
-	b.WriteString("2) Copy your key to a target host (example):\n")
-	exampleUser := "ansible"
-	exampleHost := "host.example.local"
-	for _, host := range inventory.Hosts {
-		user := strings.TrimSpace(host.Vars["ansible_user"])
-		target := strings.TrimSpace(host.Vars["ansible_host"])
-		if user == "" || target == "" {
-			continue
-		}
-		exampleUser = user
-		exampleHost = target
-		break
-	}
-	_, _ = fmt.Fprintf(&b, "   ssh-copy-id %s@%s\n", exampleUser, exampleHost)
-	b.WriteString("\n")
-
-	b.WriteString("3) Optional ansible.cfg defaults:\n")
-	b.WriteString("   [defaults]\n")
-	b.WriteString("   host_key_checking = True\n")
-	b.WriteString("   timeout = 30\n")
-	b.WriteString("\n")
-
-	b.WriteString("4) Validate connectivity:\n")
-	if coreansible.NormalizeInventorySource(inventory.Source) == coreansible.InventorySourceProxmox {
-		b.WriteString("   export PROXMOX_PASSWORD=... # or PROXMOX_TOKEN_ID / PROXMOX_TOKEN_SECRET\n")
-	}
-	_, _ = fmt.Fprintf(&b, "   ansible -i ./%s all -m ping\n\n", inventoryFile)
-
-	b.WriteString("5) Example run:\n")
-	_, _ = fmt.Fprintf(&b, "   ansible-playbook -i ./%s site.yml\n\n", inventoryFile)
-
-	b.WriteString("[secondary]Press esc/backspace/q to close[-]")
-
-	return b.String()
 }
 
 func formatCommandResult(result coreansible.CommandResult) string {
