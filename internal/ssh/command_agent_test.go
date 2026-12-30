@@ -1,4 +1,4 @@
-package commandrunner
+package ssh
 
 import (
 	"bytes"
@@ -149,7 +149,7 @@ func TestSSHAgentDial(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
 			addr := startAgentSSHServer(t, pub, "target-user", "")
 			host, port := splitAgentSSHAddress(t, addr)
-			client := NewSSHClient(SSHClientConfig{Username: "target-user", Port: port, Timeout: 2 * time.Second})
+			client := NewCommandClient(SSHClientConfig{Username: "target-user", Port: port, Timeout: 2 * time.Second})
 			if tc.jump {
 				jumpAddr := startAgentSSHServer(t, pub, "jump-user", addr)
 				jumpHost, jumpPort := splitAgentSSHAddress(t, jumpAddr)

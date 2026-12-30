@@ -1,4 +1,4 @@
-package commandrunner
+package ssh
 
 import (
 	"crypto/rand"

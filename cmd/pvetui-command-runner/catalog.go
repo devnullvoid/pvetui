@@ -28,7 +28,7 @@ func commandNames(input extensions.Input, scope string) ([]string, error) {
 		case api.VMTypeLXC:
 			names = validator.GetAllowedCommands(commandrunner.TargetContainer)
 		case api.VMTypeQemu:
-			names = validator.GetAllowedVMCommands(commandrunner.VM{OSType: input.Guest.OSType})
+			names = validator.GetAllowedVMCommands(input.Guest.OSType)
 		}
 	default:
 		return nil, fmt.Errorf("command catalog requires a node or guest target")

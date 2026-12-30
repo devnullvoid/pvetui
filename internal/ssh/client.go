@@ -391,14 +391,14 @@ func buildSSHArgsBase(user, host string, jumphost config.SSHJumpHost, keyfile st
 	if jumphost.Addr != "" {
 		if jumphost.Keyfile != "" {
 			proxyCmd := "ssh -W %h:%p"
-			proxyCmd += fmt.Sprintf(" -i %s", shellQuote(jumphost.Keyfile))
+			proxyCmd += fmt.Sprintf(" -i %s", QuoteArg(jumphost.Keyfile))
 			if jumphost.User != "" {
-				proxyCmd += fmt.Sprintf(" -l %s", shellQuote(jumphost.User))
+				proxyCmd += fmt.Sprintf(" -l %s", QuoteArg(jumphost.User))
 			}
 			if jumphost.Port > 0 {
 				proxyCmd += fmt.Sprintf(" -p %d", jumphost.Port)
 			}
-			proxyCmd += fmt.Sprintf(" %s", shellQuote(jumphost.Addr))
+			proxyCmd += fmt.Sprintf(" %s", QuoteArg(jumphost.Addr))
 
 			args = append(args, "-o", fmt.Sprintf("ProxyCommand=%s", proxyCmd))
 		} else {
@@ -421,10 +421,6 @@ func buildSSHArgsBase(user, host string, jumphost config.SSHJumpHost, keyfile st
 	return args
 }
 
-func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
-}
-
 // ExecuteTargetTerminal runs a command on a node or, with a nonzero guest ID, inside its LXC.
 func ExecuteTargetTerminal(ctx context.Context, execer CommandExecutor, user, address string, jump config.SSHJumpHost, keyfile string, guestID int, command string, output io.Writer) error {
 	_, err := RunTargetSSH(ctx, execer, user, address, jump, keyfile, guestID, command, false, output, os.Stderr)
@@ -434,7 +430,7 @@ func ExecuteTargetTerminal(ctx context.Context, execer CommandExecutor, user, ad
 // RunTargetSSH wraps a guest command using the host-resolved LXC ID.
 func RunTargetSSH(ctx context.Context, execer CommandExecutor, user, address string, jump config.SSHJumpHost, keyfile string, guestID int, command string, unattended bool, output, stderr io.Writer) (int, error) {
 	if guestID > 0 {
-		command = fmt.Sprintf("pct exec %d --keep-env 0 -- /bin/sh -c %s", guestID, shellQuote(command))
+		command = fmt.Sprintf("pct exec %d --keep-env 0 -- /bin/sh -c %s", guestID, QuoteArg(command))
 		if !strings.EqualFold(user, "root") {
 			if unattended {
 				command = "sudo -n " + command

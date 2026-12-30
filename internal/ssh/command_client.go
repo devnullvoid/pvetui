@@ -1,4 +1,4 @@
-package commandrunner
+package ssh
 
 import (
 	"bytes"
@@ -27,7 +27,7 @@ type SSHClientImpl struct {
 	jumpHost  JumpHostConfig
 }
 
-func crSSHLogger() interfaces.Logger {
+func commandSSHLogger() interfaces.Logger {
 	return logger.GetGlobalLogger()
 }
 
@@ -49,8 +49,8 @@ type JumpHostConfig struct {
 	Port    int
 }
 
-// NewSSHClient creates a new SSH client with the given configuration
-func NewSSHClient(config SSHClientConfig) *SSHClientImpl {
+// NewCommandClient creates a new SSH client with the given configuration
+func NewCommandClient(config SSHClientConfig) *SSHClientImpl {
 	if config.Timeout == 0 {
 		config.Timeout = 30 * time.Second
 	}
@@ -70,7 +70,7 @@ func NewSSHClient(config SSHClientConfig) *SSHClientImpl {
 
 // ExecuteCommand executes a command on a host via SSH
 func (c *SSHClientImpl) ExecuteCommand(ctx context.Context, host, command string) (string, error) {
-	crSSHLogger().Debug("SSH exec (host): user=%s host=%s cmd=%s", c.username, host, command)
+	commandSSHLogger().Debug("SSH exec (host): user=%s host=%s cmd=%s", c.username, host, command)
 
 	client, cleanup, err := c.dialHost(host)
 	if err != nil {
@@ -162,7 +162,7 @@ func (c *SSHClientImpl) dialHost(host string) (*ssh.Client, func(), error) {
 	addr := fmt.Sprintf("%s:%d", host, c.port)
 
 	if c.jumpHost.Addr == "" {
-		crSSHLogger().Debug("SSH exec: direct dial host=%s port=%d", host, c.port)
+		commandSSHLogger().Debug("SSH exec: direct dial host=%s port=%d", host, c.port)
 		client, err := ssh.Dial("tcp", addr, targetConfig)
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to connect to %s: %w", addr, err)
@@ -188,7 +188,7 @@ func (c *SSHClientImpl) dialHost(host string) (*ssh.Client, func(), error) {
 		jumpPort = c.port
 	}
 	jumpAddr := fmt.Sprintf("%s:%d", c.jumpHost.Addr, jumpPort)
-	crSSHLogger().Debug("SSH exec: dial via jump host=%s user=%s target=%s", jumpAddr, jumpUser, addr)
+	commandSSHLogger().Debug("SSH exec: dial via jump host=%s user=%s target=%s", jumpAddr, jumpUser, addr)
 	jumpClient, err := ssh.Dial("tcp", jumpAddr, jumpConfig)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to connect to jump host %s: %w", jumpAddr, err)
@@ -249,7 +249,7 @@ func loadSSHAgentSigners(timeout time.Duration) ([]ssh.Signer, func()) {
 		if conn, err := net.DialTimeout("unix", sock, timeout); err == nil {
 			agentSigners, err := agent.NewClient(conn).Signers()
 			if err == nil && len(agentSigners) > 0 {
-				crSSHLogger().Debug("SSH auth: loaded %d signer(s) from SSH agent", len(agentSigners))
+				commandSSHLogger().Debug("SSH auth: loaded %d signer(s) from SSH agent", len(agentSigners))
 				// Agent signers proxy signing requests over this connection during authentication.
 				return agentSigners, func() { _ = conn.Close() }
 			}
@@ -270,10 +270,10 @@ func loadSSHKeyfiles(keyPaths []string) ([]ssh.Signer, error) {
 		}
 		signer, err := ssh.ParsePrivateKey(keyBytes)
 		if err != nil {
-			crSSHLogger().Debug("SSH auth: skipping key %s (encrypted or unsupported format)", candidate)
+			commandSSHLogger().Debug("SSH auth: skipping key %s (encrypted or unsupported format)", candidate)
 			continue // encrypted key — agent should cover this case
 		}
-		crSSHLogger().Debug("SSH auth: loaded key from %s", candidate)
+		commandSSHLogger().Debug("SSH auth: loaded key from %s", candidate)
 		signers = append(signers, signer)
 	}
 
@@ -327,7 +327,7 @@ func (c *SSHClientImpl) ExecuteContainerCommand(ctx context.Context, host string
 	if !strings.EqualFold(c.username, "root") {
 		pctCommand = fmt.Sprintf("sudo %s", basePctCommand)
 	}
-	crSSHLogger().Debug("SSH exec (container): user=%s host=%s vmid=%d cmd=%s", c.username, host, containerID, pctCommand)
+	commandSSHLogger().Debug("SSH exec (container): user=%s host=%s vmid=%d cmd=%s", c.username, host, containerID, pctCommand)
 
 	// Execute command with context timeout
 	errChan := make(chan error, 1)
@@ -381,13 +381,13 @@ func (c *SSHClientImpl) ExecuteContainerCommandDetailed(ctx context.Context, hos
 	// Build: pct exec <ctid> -- <cmd> [args...], shell-quoting each argument.
 	quoted := make([]string, len(cmdParts))
 	for i, p := range cmdParts {
-		quoted[i] = shellQuoteArg(p)
+		quoted[i] = QuoteArg(p)
 	}
 	pctCmd := fmt.Sprintf("pct exec %d -- %s", containerID, strings.Join(quoted, " "))
 	if !strings.EqualFold(c.username, "root") {
 		pctCmd = "sudo " + pctCmd
 	}
-	crSSHLogger().Debug("SSH exec (container detailed): user=%s host=%s vmid=%d cmd=%s", c.username, host, containerID, pctCmd)
+	commandSSHLogger().Debug("SSH exec (container detailed): user=%s host=%s vmid=%d cmd=%s", c.username, host, containerID, pctCmd)
 
 	errChan := make(chan error, 1)
 	go func() {
@@ -413,29 +413,7 @@ func (c *SSHClientImpl) ExecuteContainerCommandDetailed(ctx context.Context, hos
 	}
 }
 
-// shellQuoteArg wraps s in single quotes, escaping any embedded single quotes.
-func shellQuoteArg(s string) string {
+// QuoteArg wraps s in single quotes, escaping any embedded single quotes.
+func QuoteArg(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-// MockSSHClient is a mock implementation for testing
-type MockSSHClient struct {
-	ExecuteFunc          func(ctx context.Context, host, command string) (string, error)
-	ExecuteContainerFunc func(ctx context.Context, host string, containerID int, command string) (string, error)
-}
-
-// ExecuteCommand calls the mock function
-func (m *MockSSHClient) ExecuteCommand(ctx context.Context, host, command string) (string, error) {
-	if m.ExecuteFunc != nil {
-		return m.ExecuteFunc(ctx, host, command)
-	}
-	return "", fmt.Errorf("mock not configured")
-}
-
-// ExecuteContainerCommand calls the mock container function
-func (m *MockSSHClient) ExecuteContainerCommand(ctx context.Context, host string, containerID int, command string) (string, error) {
-	if m.ExecuteContainerFunc != nil {
-		return m.ExecuteContainerFunc(ctx, host, containerID, command)
-	}
-	return "", fmt.Errorf("mock not configured")
 }

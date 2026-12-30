@@ -110,12 +110,12 @@ func TestValidator_ValidateVMCommandByOSType(t *testing.T) {
 	config.AllowedCommands.VM = []string{"fallback"}
 	validator := NewValidator(config)
 
-	linuxVM := VM{OSType: "l26"}
+	linuxVM := "l26"
 	if err := validator.ValidateVMCommand(linuxVM, "linux-cmd"); err != nil {
 		t.Fatalf("expected linux command to be allowed, got %v", err)
 	}
 
-	windowsVM := VM{OSType: "win11"}
+	windowsVM := "win11"
 	if err := validator.ValidateVMCommand(windowsVM, "Get-Service"); err != nil {
 		t.Fatalf("expected windows command to be allowed, got %v", err)
 	}
@@ -124,7 +124,7 @@ func TestValidator_ValidateVMCommandByOSType(t *testing.T) {
 		t.Fatalf("expected linux command to be rejected on windows VM")
 	}
 
-	defaultVM := VM{OSType: "unknown"}
+	defaultVM := "unknown"
 	allowed := validator.GetAllowedVMCommands(defaultVM)
 	if len(allowed) != 1 || allowed[0] != "fallback" {
 		t.Fatalf("expected fallback VM commands, got %v", allowed)

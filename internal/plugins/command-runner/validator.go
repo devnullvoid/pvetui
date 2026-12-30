@@ -138,9 +138,9 @@ func (v *Validator) GetAllowedCommands(targetType TargetType) []string {
 	}
 }
 
-// ValidateVMCommand applies OS-aware validation for VM commands.
-func (v *Validator) ValidateVMCommand(vm VM, command string) error {
-	allowed := v.allowedCommandsForVM(vm)
+// ValidateVMCommand checks a command against the catalog for the guest OS.
+func (v *Validator) ValidateVMCommand(osType string, command string) error {
+	allowed := v.allowedCommandsForVM(osType)
 	for _, pattern := range allowed {
 		if v.matchesPattern(command, pattern) {
 			return nil
@@ -150,12 +150,12 @@ func (v *Validator) ValidateVMCommand(vm VM, command string) error {
 }
 
 // GetAllowedVMCommands returns the whitelist for a VM after considering its OS.
-func (v *Validator) GetAllowedVMCommands(vm VM) []string {
-	return append([]string{}, v.allowedCommandsForVM(vm)...)
+func (v *Validator) GetAllowedVMCommands(osType string) []string {
+	return append([]string{}, v.allowedCommandsForVM(osType)...)
 }
 
-func (v *Validator) allowedCommandsForVM(vm VM) []string {
-	switch detectOSFamily(vm.OSType) {
+func (v *Validator) allowedCommandsForVM(osType string) []string {
+	switch detectOSFamily(osType) {
 	case OSFamilyWindows:
 		if len(v.config.AllowedCommands.VMWindows) > 0 {
 			return v.config.AllowedCommands.VMWindows

@@ -856,7 +856,7 @@ func runGuestsExec(cmd *cobra.Command, args []string) error {
 			return printError(clientErr)
 		}
 
-		cmdParts := buildExecCommand(vm.OSType, command)
+		cmdParts := api.GuestShellCommand(vm.OSType, command)
 		stdout, stderr, exitCode, err = client.ExecuteGuestAgentCommand(execCtx, vm, cmdParts, timeout)
 		if err != nil {
 			return printError(fmt.Errorf("exec failed on VM %d: %w", vmid, err))
@@ -891,30 +891,6 @@ func runGuestsExec(cmd *cobra.Command, args []string) error {
 	}
 
 	return printJSON(out)
-}
-
-// buildExecCommand wraps a shell command in the appropriate interpreter for
-// the guest OS. Mirrors the logic in
-// internal/plugins/command-runner/executor.go:buildGuestAgentCommand.
-func buildExecCommand(osType, command string) []string {
-	if isWindowsOSType(osType) {
-		return []string{
-			"powershell.exe",
-			"-NoProfile",
-			"-NonInteractive",
-			"-ExecutionPolicy", "Bypass",
-			"-Command", command,
-		}
-	}
-
-	return []string{"/bin/sh", "-c", command}
-}
-
-// isWindowsOSType returns true when the Proxmox ostype string indicates a
-// Windows guest. Mirrors detectOSFamily in
-// internal/plugins/command-runner/os_detection.go.
-func isWindowsOSType(osType string) bool {
-	return strings.HasPrefix(strings.ToLower(osType), "win")
 }
 
 // ── guests shell ─────────────────────────────────────────────────────────────

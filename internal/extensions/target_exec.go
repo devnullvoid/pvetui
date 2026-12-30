@@ -2,6 +2,7 @@ package extensions
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -9,7 +10,7 @@ import (
 	"time"
 
 	"github.com/devnullvoid/pvetui/internal/config"
-	commandrunner "github.com/devnullvoid/pvetui/internal/plugins/command-runner"
+	"github.com/devnullvoid/pvetui/internal/ssh"
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
 
@@ -47,25 +48,28 @@ func runTargetCommand(ctx context.Context, input Input, scope string, host Comma
 		user = host.Config.GetUser()
 	}
 	jump := settings.SSHJumpHost
-	cfg := commandrunner.DefaultConfig()
-	ssh := commandrunner.NewSSHClient(commandrunner.SSHClientConfig{
-		Username: user, KeyPath: settings.SSHKeyfile, Port: 22, Timeout: cfg.Timeout,
-		JumpHost: commandrunner.JumpHostConfig{Addr: jump.Addr, User: jump.User, KeyPath: jump.Keyfile, Port: jump.Port},
+	client := ssh.NewCommandClient(ssh.SSHClientConfig{
+		Username: user, KeyPath: settings.SSHKeyfile, Port: 22, Timeout: api.DefaultAPITimeout,
+		JumpHost: ssh.JumpHostConfig{Addr: jump.Addr, User: jump.User, KeyPath: jump.Keyfile, Port: jump.Port},
 	})
-	executor := commandrunner.NewExecutor(cfg, ssh, commandrunner.NewAPIClientAdapter(host.Client))
 
 	address := host.Address
 	if address == "" {
 		address = input.Node
 	}
-	var result commandrunner.ExecutionResult
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, api.DefaultAPITimeout)
+	defer cancel()
+	var output string
+	var code int
+	var runErr error
 	switch {
 	case scope == "node":
-		result = executor.ExecuteCustomHostCommand(ctx, address, command)
+		output, runErr = client.ExecuteCommand(ctx, address, command)
 	case input.Guest.ID <= 0 || input.Guest.Status != api.VMStatusRunning:
 		return nil, fmt.Errorf("command requires a running guest")
 	case input.Guest.Type == api.VMTypeLXC:
-		result = executor.ExecuteCustomContainerCommand(ctx, address, input.Guest.ID, command)
+		output, runErr = client.ExecuteContainerCommand(ctx, address, input.Guest.ID, "/bin/sh -c "+ssh.QuoteArg(command))
 	case input.Guest.Type == api.VMTypeQemu:
 		guest := input.Guest
 		probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -74,23 +78,40 @@ func runTargetCommand(ctx context.Context, input Input, scope string, host Comma
 		if agentStatus != "running" {
 			return nil, fmt.Errorf("QEMU guest agent did not respond")
 		}
-		vm := commandrunner.VM{ID: guest.ID, Node: input.Node, Type: guest.Type, Status: guest.Status, OSType: guest.OSType, AgentEnabled: true, AgentRunning: true}
-		result = executor.ExecuteCustomVMCommand(ctx, vm, command)
+		vm := &api.VM{ID: guest.ID, Node: input.Node, Type: guest.Type, Status: guest.Status, AgentEnabled: true, AgentRunning: true}
+		var stderr string
+		output, stderr, code, runErr = host.Client.ExecuteGuestAgentCommand(ctx, vm, api.GuestShellCommand(guest.OSType, command), api.DefaultAPITimeout)
+		if stderr != "" {
+			output += "\n--- stderr ---\n" + stderr
+		}
 	default:
 		return nil, fmt.Errorf("unsupported guest type")
 	}
-	rows := [][]string{{"Command", command}, {"Duration", result.Duration.Round(time.Millisecond).String()}, {"Exit code", strconv.Itoa(result.ExitCode)}}
-	if result.Error != nil {
-		rows = append(rows, []string{"Error", result.Error.Error()})
+	if runErr != nil {
+		var exit interface{ ExitStatus() int }
+		if errors.As(runErr, &exit) {
+			code = exit.ExitStatus()
+		} else if code == 0 {
+			code = -1
+		}
 	}
-	for line := range strings.SplitSeq(strings.TrimRight(result.Output, "\r\n"), "\n") {
+	rows := [][]string{{"Command", command}, {"Duration", time.Since(start).Round(time.Millisecond).String()}, {"Exit code", strconv.Itoa(code)}}
+	if runErr != nil {
+		rows = append(rows, []string{"Error", fmt.Errorf("execution failed: %w", runErr).Error()})
+	}
+	const maxOutput = 1 << 20
+	truncated := len(output) > maxOutput
+	if truncated {
+		output = output[:maxOutput]
+	}
+	for line := range strings.SplitSeq(strings.TrimRight(output, "\r\n"), "\n") {
 		if len(rows) >= 9999 {
-			result.Truncated = true
+			truncated = true
 			break
 		}
 		rows = append(rows, []string{"Output", line})
 	}
-	if result.Truncated {
+	if truncated {
 		rows = append(rows, []string{"Output", "Output truncated"})
 	}
 	return rows, nil
