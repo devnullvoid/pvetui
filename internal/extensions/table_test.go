@@ -1,6 +1,7 @@
 package extensions
 
 import (
+	"context"
 	"testing"
 
 	"github.com/devnullvoid/pvetui/pkg/api"
@@ -53,5 +54,17 @@ func TestTableFormatsUptimeWithoutChangingNumericSortValue(t *testing.T) {
 	}
 	if table.Rows[0][0] != "90061" {
 		t.Fatal("duration formatting changed the raw sort value")
+	}
+}
+
+func TestPromptRejectsPrefilledPassword(t *testing.T) {
+	action := Action{Fields: []Field{{ID: "form", Label: "Form"}}}
+	event := pluginEvent{Field: "form", Form: []FormField{{ID: "password", Label: "Password", Password: true, Value: "preset"}}}
+	_, err := promptValue(t.Context(), "", action, &Input{}, event, func(context.Context, Field, []PromptChoice, bool) (string, error) {
+		t.Fatal("prefilled password reached the renderer")
+		return "", nil
+	})
+	if err == nil {
+		t.Fatal("prefilled password was accepted")
 	}
 }

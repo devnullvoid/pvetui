@@ -19,13 +19,14 @@ import (
 )
 
 const (
-	previewInventory = "Preview Inventory"
-	saveInventory    = "Save Inventory"
-	runPing          = "Run Ping"
-	runAdhoc         = "Run Ad-Hoc Task"
-	runPlaybook      = "Run Playbook"
-	generalSettings  = "General Settings"
-	setupGuide       = "SSH Setup Guide"
+	previewInventory  = "Preview Inventory"
+	saveInventory     = "Save Inventory"
+	runPing           = "Run Ping"
+	runAdhoc          = "Run Ad-Hoc Task"
+	runPlaybook       = "Run Playbook"
+	generalSettings   = "General Settings"
+	bootstrapSettings = "Bootstrap Settings"
+	setupGuide        = "SSH Setup Guide"
 )
 
 type inventorySettings struct {
@@ -102,15 +103,16 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 	for {
 		if interactive {
 			mode, err = toolkitPrompt(decoder, encoder, "mode", map[string]any{
-				"choices": []string{previewInventory, saveInventory, runPing, runAdhoc, runPlaybook, setupGuide, generalSettings},
+				"choices": []string{previewInventory, saveInventory, runPing, runAdhoc, runPlaybook, setupGuide, generalSettings, bootstrapSettings},
 				"descriptions": map[string]string{
-					previewInventory: "Render inventory from current nodes and guests",
-					saveInventory:    "Write generated inventory to a file",
-					runPing:          "Check Ansible connectivity",
-					runAdhoc:         "Run an Ansible module against the inventory",
-					runPlaybook:      "Execute a playbook on the inventory",
-					setupGuide:       "Show commands to prepare key-based SSH access",
-					generalSettings:  "Configure inventory and run defaults",
+					previewInventory:  "Render inventory from current nodes and guests",
+					saveInventory:     "Write generated inventory to a file",
+					runPing:           "Check Ansible connectivity",
+					runAdhoc:          "Run an Ansible module against the inventory",
+					runPlaybook:       "Execute a playbook on the inventory",
+					setupGuide:        "Show commands to prepare key-based SSH access",
+					generalSettings:   "Configure inventory and run defaults",
+					bootstrapSettings: "Configure access bootstrap defaults",
 				},
 			})
 			if err != nil {
@@ -199,6 +201,15 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 				continue
 			}
 			result.Rows = [][]string{{"Settings saved."}}
+		case bootstrapSettings:
+			saved, err := editBootstrapSettings(decoder, encoder, dataDir, settings.Bootstrap)
+			if err != nil {
+				return extensions.Table{}, err
+			}
+			if !saved {
+				continue
+			}
+			result.Rows = [][]string{{"Bootstrap settings saved."}}
 		case runPing, runAdhoc, runPlaybook, "ping", "adhoc", "playbook":
 			report, err := runAutomation(decoder, encoder, input, inventory, settings, mode, interactive)
 			if errors.Is(err, errBack) {

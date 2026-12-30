@@ -50,7 +50,7 @@ func (c *Config) ImportLegacyPluginSettings(dataDir string, secretFields []strin
 	if err != nil || len(data) > maxLegacySettingsBytes {
 		return "", fmt.Errorf("cannot encode imported plugin settings")
 	}
-	sealed, err := encryptFieldAt(ageDir, string(data))
+	sealed, err := EncryptFieldAt(ageDir, string(data))
 	if err != nil {
 		return "", fmt.Errorf("protect legacy plugin settings: %w", err)
 	}
@@ -70,7 +70,7 @@ func decryptLegacySetting(ageDir string, settings map[string]any, key string) er
 	if !ok {
 		return nil
 	}
-	decoded, err := decryptFieldAt(ageDir, value)
+	decoded, err := DecryptFieldAt(ageDir, value)
 	if err != nil {
 		return fmt.Errorf("decrypt legacy plugin setting %q: %w", key, err)
 	}
@@ -98,7 +98,7 @@ func readSealedSettings(ageDir, path string) (string, error) {
 	if len(data) > 2*maxLegacySettingsBytes || !isEncrypted(string(data)) {
 		return "", fmt.Errorf("invalid sealed plugin settings")
 	}
-	value, err := decryptFieldAt(ageDir, string(data))
+	value, err := DecryptFieldAt(ageDir, string(data))
 	if err != nil {
 		return "", fmt.Errorf("open legacy plugin settings: %w", err)
 	}

@@ -25,7 +25,8 @@
         {"id": "check", "label": "Check mode", "cli_only": true},
         {"id": "terminal", "label": "Terminal mode", "cli_only": true},
         {"id": "inventory-source", "label": "Inventory source", "cli_only": true},
-        {"id": "settings-form", "label": "General Settings"}
+        {"id": "settings-form", "label": "General Settings"},
+        {"id": "bootstrap-settings", "label": "Bootstrap Settings"}
       ]
     }
   ]

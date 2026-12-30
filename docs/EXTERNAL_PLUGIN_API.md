@@ -211,10 +211,15 @@ and vault prompt flags. Use `--set terminal=true` for other interactive
 playbooks or ad hoc commands. Noninteractive runs continue to stream captured
 output. Open **SSH Setup Guide** in the toolkit or use `--set mode=setup-guide`.
 The external toolkit imports the existing `plugins.ansible` mapping on
-first use. A top-level entry in the plugin’s own `settings.yml` replaces
-the corresponding imported value. Inventory preview masks the configured
+first use. Plugin-owned entries in `settings.yml` take precedence over imported
+values. A bootstrap mapping can override individual bootstrap fields. Inventory preview masks the configured
 default password. Export retains inventory variables needed by Ansible,
 including a configured guest password.
+The external editor encrypts saved passwords, environment variables, inventory
+variables, and extra arguments using an age identity under the plugin’s data
+directory. Leave a new password blank to keep the current value or select
+the matching clear option. Leave the environment editor blank to keep the
+current mapping. Enter `{}` to clear it.
 The TUI still selects the built-in Ansible Toolkit during the port.
 
 ## Community Scripts development preview
@@ -283,7 +288,7 @@ migration.
 Actions marked `structured_result: true` return JSON to a dedicated CLI adapter through a `result` frame. These actions are hidden from TUI menus and require a dedicated command. Community Scripts uses this for catalog search, inspection, installer resolution, command previews, and completion.
 
 
-An action with `profiles: true` receives a sorted list of connection profile names in `input.profiles`. For a global action, `input.source_profile` carries the active profile name. A prompt may supply `selected` as its initial picker choice. A prompt may also supply a `title` and a `form` of up to 16 fields, each with an `id`, `label`, initial `value`, and optional drop-down `choices`. The submitted prompt result is a JSON string containing a map of field IDs to values. With `allow_back`, Esc returns an empty string.
+An action with `profiles: true` receives a sorted list of connection profile names in `input.profiles`. For a global action, `input.source_profile` carries the active profile name. A prompt may supply `selected` as its initial picker choice. A prompt may also supply a `title` and a `form` of up to 20 fields, each with an `id`, `label`, and initial `value`. Use `choices` for a drop-down, `multiline: true` for a text area, or `password: true` for masked input with an empty initial value. Each field accepts up to 4,096 bytes, and the JSON response for the form can be up to 64 KiB. The submitted prompt result is a JSON string containing a map of field IDs to values. With `allow_back`, Esc returns an empty string.
 
 Plugin actions appear above **Help**, **About**, and **Quit**. A manifest may request a menu `shortcut`. The host suppresses shortcuts already assigned in the menu and reserves built-in and navigation keys so conflicting actions remain selectable with the arrow keys.
 

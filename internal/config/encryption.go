@@ -121,10 +121,11 @@ func isEncrypted(value string) bool {
 // EncryptField encrypts a sensitive field value using age encryption.
 // Returns the encrypted value with the encryption prefix, or an error.
 func EncryptField(value string) (string, error) {
-	return encryptFieldAt(getAgeDir(), value)
+	return EncryptFieldAt(getAgeDir(), value)
 }
 
-func encryptFieldAt(dir, value string) (string, error) {
+// EncryptFieldAt encrypts a setting using the identity in dir.
+func EncryptFieldAt(dir, value string) (string, error) {
 	if value == "" {
 		return "", nil
 	}
@@ -163,10 +164,11 @@ func encryptFieldAt(dir, value string) (string, error) {
 // DecryptField decrypts an encrypted field value.
 // Returns the decrypted value, or the original value if not encrypted.
 func DecryptField(value string) (string, error) {
-	return decryptFieldAt(getAgeDir(), value)
+	return DecryptFieldAt(getAgeDir(), value)
 }
 
-func decryptFieldAt(dir, value string) (string, error) {
+// DecryptFieldAt decrypts a setting using the identity in dir.
+func DecryptFieldAt(dir, value string) (string, error) {
 	if value == "" {
 		return "", nil
 	}

@@ -77,10 +77,12 @@ const LegacySettingsOperation = "settings.legacy"
 
 // FormField describes one text or select field in an interactive form.
 type FormField struct {
-	ID      string   `json:"id"`
-	Label   string   `json:"label"`
-	Value   string   `json:"value"`
-	Choices []string `json:"choices,omitempty"`
+	ID        string   `json:"id"`
+	Label     string   `json:"label"`
+	Value     string   `json:"value"`
+	Choices   []string `json:"choices,omitempty"`
+	Password  bool     `json:"password,omitempty"`
+	Multiline bool     `json:"multiline,omitempty"`
 }
 
 // TargetTerminalOperation opens a terminal for a command on the resolved target.

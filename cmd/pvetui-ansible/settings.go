@@ -38,6 +38,15 @@ func readInventorySettings(dir, legacy string) (inventorySettings, error) {
 	if combined == nil {
 		combined = make(map[string]any)
 	}
+	if err := openOwnedSecrets(dir, owned); err != nil {
+		return settings, err
+	}
+	if bootstrap, ok := owned["bootstrap"].(map[string]any); ok && len(bootstrap) != 0 {
+		if previous, ok := combined["bootstrap"].(map[string]any); ok {
+			maps.Copy(previous, bootstrap)
+			owned["bootstrap"] = previous
+		}
+	}
 	maps.Copy(combined, owned)
 	data, err := yaml.Marshal(combined)
 	if err != nil {
@@ -46,6 +55,8 @@ func readInventorySettings(dir, legacy string) (inventorySettings, error) {
 	if err := yaml.Unmarshal(data, &settings); err != nil {
 		return settings, fmt.Errorf("invalid toolkit settings")
 	}
+	settings.SSHPrivateKeyFile = config.ExpandHomePath(strings.TrimSpace(settings.SSHPrivateKeyFile))
+	settings.Bootstrap.SSHPublicKeyFile = config.ExpandHomePath(strings.TrimSpace(settings.Bootstrap.SSHPublicKeyFile))
 	return settings, nil
 }
 
@@ -81,15 +92,16 @@ func editSettings(decoder *json.Decoder, encoder *json.Encoder, dataDir string, 
 		{ID: "key", Label: "SSH Private Key", Value: settings.SSHPrivateKeyFile},
 		{ID: "limit", Label: "Default Limit", Value: limitMode, Choices: limits},
 		{ID: "ask-pass", Label: "Ask SSH Password", Value: strconv.FormatBool(settings.AskPass), Choices: []string{"false", "true"}},
-		{ID: "ask-become-pass", Label: "Ask Become Password", Value: strconv.FormatBool(settings.AskBecomePass), Choices: []string{"false", "true"}},
+		boolSetting("ask-become-pass", "Ask Become Password", settings.AskBecomePass),
+		{ID: "password", Label: "New Default Password", Password: true},
+		boolSetting("clear-password", "Clear Default Password", false),
+		{ID: "extra-args", Label: "Extra Args", Value: strings.Join(settings.ExtraArgs, " ")},
+		{ID: "inventory-vars", Label: "Inventory Vars (YAML)", Value: inventoryVarsYAML(settings.InventoryVars), Multiline: true},
+		{ID: "env", Label: "Replace Env Vars (YAML)", Multiline: true},
 	}
-	reply, err := toolkitPrompt(decoder, encoder, "settings-form", map[string]any{"form": fields, "allow_back": true})
-	if err != nil || reply == "" {
+	values, err := promptSettings(decoder, encoder, "settings-form", fields)
+	if err != nil || values == nil {
 		return false, err
-	}
-	var values map[string]string
-	if err := json.Unmarshal([]byte(reply), &values); err != nil {
-		return false, fmt.Errorf("decode toolkit settings: %w", err)
 	}
 
 	path := filepath.Join(dataDir, "settings.yml")
@@ -112,6 +124,130 @@ func editSettings(decoder *json.Decoder, encoder *json.Encoder, dataDir string, 
 			existing[key] = value
 		}
 	}
+	if raw, ok := values["extra-args"]; ok {
+		if err := protectSetting(dataDir, existing, "extra_args", append([]string{}, strings.Fields(raw)...)); err != nil {
+			return false, err
+		}
+	}
+	if raw, ok := values["inventory-vars"]; ok {
+		vars, err := parseSettingMap(raw)
+		if err != nil {
+			return false, fmt.Errorf("invalid inventory variables: %w", err)
+		}
+		if err := protectSetting(dataDir, existing, "inventory_vars", vars); err != nil {
+			return false, err
+		}
+	}
+	if raw := strings.TrimSpace(values["env"]); raw != "" {
+		vars, err := parseSettingMap(raw)
+		if err != nil {
+			return false, fmt.Errorf("invalid environment variables: %w", err)
+		}
+		if err := protectSetting(dataDir, existing, "env", vars); err != nil {
+			return false, err
+		}
+	}
+	if err := setPassword(dataDir, existing, "default_password", values); err != nil {
+		return false, err
+	}
+	return saveSettings(path, existing)
+}
+
+func promptSettings(decoder *json.Decoder, encoder *json.Encoder, field string, fields []extensions.FormField) (map[string]string, error) {
+	reply, err := toolkitPrompt(decoder, encoder, field, map[string]any{"form": fields, "allow_back": true})
+	if err != nil || reply == "" {
+		return nil, err
+	}
+	var values map[string]string
+	if err := json.Unmarshal([]byte(reply), &values); err != nil {
+		return nil, fmt.Errorf("decode toolkit settings: %w", err)
+	}
+	return values, nil
+}
+
+func boolSetting(id, label string, enabled bool) extensions.FormField {
+	return extensions.FormField{ID: id, Label: label, Value: strconv.FormatBool(enabled), Choices: []string{"false", "true"}}
+}
+
+func inventoryVarsYAML(vars map[string]string) string {
+	if len(vars) == 0 {
+		return ""
+	}
+	data, _ := yaml.Marshal(vars)
+	return strings.TrimSpace(string(data))
+}
+
+func parseSettingMap(raw string) (map[string]string, error) {
+	var values map[string]string
+	if err := yaml.Unmarshal([]byte(raw), &values); err != nil {
+		return nil, fmt.Errorf("enter a YAML mapping of names to values")
+	}
+	for key := range values {
+		if key == "" || strings.TrimSpace(key) != key {
+			return nil, fmt.Errorf("names must be nonempty and have no surrounding spaces")
+		}
+	}
+	if values == nil {
+		values = make(map[string]string)
+	}
+	return values, nil
+}
+
+func setPassword(dir string, section map[string]any, key string, values map[string]string) error {
+	password := strings.TrimSpace(values["password"])
+	if values["clear-password"] == "true" {
+		if password != "" {
+			return fmt.Errorf("choose either a new password or clear the password")
+		}
+		delete(section, key+"_protected")
+		section[key] = ""
+	} else if password != "" {
+		return protectSetting(dir, section, key, password)
+	}
+	return nil
+}
+
+func protectSetting(dir string, fields map[string]any, key string, value any) error {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Errorf("encode %s setting: %w", key, err)
+	}
+	protected, err := config.EncryptFieldAt(filepath.Join(dir, "keys"), string(encoded))
+	if err != nil {
+		return fmt.Errorf("protect %s setting: %w", key, err)
+	}
+	delete(fields, key)
+	fields[key+"_protected"] = protected
+	return nil
+}
+
+func openOwnedSecrets(dir string, owned map[string]any) error {
+	keyDir := filepath.Join(dir, "keys")
+	bootstrap, _ := owned["bootstrap"].(map[string]any)
+	for key, fields := range map[string]map[string]any{
+		"default_password": owned, "password": bootstrap, "env": owned, "inventory_vars": owned, "extra_args": owned,
+	} {
+		if _, manual := fields[key]; manual {
+			continue
+		}
+		protected, ok := fields[key+"_protected"].(string)
+		if !ok {
+			continue
+		}
+		text, err := config.DecryptFieldAt(keyDir, protected)
+		if err != nil {
+			return fmt.Errorf("open %s setting: %w", key, err)
+		}
+		var value any
+		if err := json.Unmarshal([]byte(text), &value); err != nil {
+			return fmt.Errorf("invalid protected %s setting", key)
+		}
+		fields[key] = value
+	}
+	return nil
+}
+
+func saveSettings(path string, existing map[string]any) (bool, error) {
 	updated, err := yaml.Marshal(existing)
 	if err != nil {
 		return false, fmt.Errorf("encode toolkit settings: %w", err)

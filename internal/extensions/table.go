@@ -319,12 +319,13 @@ func promptValue(ctx context.Context, dir string, action Action, input *Input, e
 		field.Label = PlainText(event.Title)
 	}
 	if len(event.Form) != 0 {
-		if len(choices) != 0 || event.Preview != "" || len(event.Form) > 16 {
+		if len(choices) != 0 || event.Preview != "" || len(event.Form) > 20 {
 			return "", fmt.Errorf("invalid prompt form")
 		}
 		seen := make(map[string]bool)
 		for _, item := range event.Form {
-			if !identifier.MatchString(item.ID) || seen[item.ID] || item.Label == "" || len(item.Label) > 128 || len(item.Value) > 4096 || len(item.Choices) > 32 {
+			if !identifier.MatchString(item.ID) || seen[item.ID] || item.Label == "" || len(item.Label) > 128 || len(item.Value) > 4096 || len(item.Choices) > 32 ||
+				(item.Password || item.Multiline) && len(item.Choices) != 0 || item.Password && (item.Multiline || item.Value != "") {
 				return "", fmt.Errorf("invalid prompt form field")
 			}
 			seen[item.ID] = true
@@ -398,7 +399,11 @@ func promptValue(ctx context.Context, dir string, action Action, input *Input, e
 		delete(input.Values, field.ID)
 		return "", nil
 	}
-	if len(value) > 4096 || (field.Required && value == "") || (len(choices) != 0 && !slices.Contains(choices, value)) {
+	maxValue := 4096
+	if field.Form != nil {
+		maxValue = 64 << 10
+	}
+	if len(value) > maxValue || (field.Required && value == "") || (len(choices) != 0 && !slices.Contains(choices, value)) {
 		return "", fmt.Errorf("invalid prompt value")
 	}
 	if field.Form != nil {
@@ -408,7 +413,7 @@ func promptValue(ctx context.Context, dir string, action Action, input *Input, e
 		}
 		for _, item := range *field.Form {
 			value, exists := values[item.ID]
-			if !exists || len(item.Choices) != 0 && !slices.Contains(item.Choices, value) {
+			if !exists || len(value) > 4096 || len(item.Choices) != 0 && !slices.Contains(item.Choices, value) {
 				return "", fmt.Errorf("invalid prompt form value")
 			}
 		}

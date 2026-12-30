@@ -10,7 +10,7 @@ import (
 func TestImportLegacyPluginSettingsIsSealedAndConfigScoped(t *testing.T) {
 	dir := t.TempDir()
 	ageDir := filepath.Join(dir, "keys")
-	sealed, err := encryptFieldAt(ageDir, "example-secret")
+	sealed, err := EncryptFieldAt(ageDir, "example-secret")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestConcurrentPluginSnapshotEncryptionUsesOneIdentity(t *testing.T) {
 	results := make(chan attempt, 8)
 	for range cap(results) {
 		go func() {
-			data, err := encryptFieldAt(dir, "migration")
+			data, err := EncryptFieldAt(dir, "migration")
 			results <- attempt{ciphertext: data, err: err}
 		}()
 	}
@@ -81,7 +81,7 @@ func TestConcurrentPluginSnapshotEncryptionUsesOneIdentity(t *testing.T) {
 			t.Error(result.err)
 			continue
 		}
-		plaintext, err := decryptFieldAt(dir, result.ciphertext)
+		plaintext, err := DecryptFieldAt(dir, result.ciphertext)
 		if err != nil || plaintext != "migration" {
 			t.Errorf("concurrent snapshot cannot be read: %v", err)
 		}

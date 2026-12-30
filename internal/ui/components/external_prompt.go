@@ -51,9 +51,15 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 			for _, item := range *field.Form {
 				values[item.ID] = item.Value
 				label := tview.Escape(extensions.PlainText(item.Label))
-				if len(item.Choices) == 0 {
-					form.AddInputField(label, item.Value, 34, nil, func(value string) { values[item.ID] = value })
-				} else {
+				store := func(value string) { values[item.ID] = value }
+				switch {
+				case item.Password:
+					form.AddPasswordField(label, "", 34, '*', store)
+				case item.Multiline:
+					form.AddTextArea(label, item.Value, 42, 4, 4096, store)
+				case len(item.Choices) == 0:
+					form.AddInputField(label, item.Value, 34, nil, store)
+				default:
 					options := make([]string, len(item.Choices))
 					for i, choice := range item.Choices {
 						options[i] = tview.Escape(choice)
@@ -325,6 +331,11 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 		height := 24
 		if field.Form != nil {
 			height = max(height, 2*len(*field.Form)+7)
+			for _, item := range *field.Form {
+				if item.Multiline {
+					height += 3
+				}
+			}
 		}
 		a.Pages().AddPage(externalInputPage, newCenteredCappedModal(view, 92, height), true, true)
 		a.SetFocus(view)
