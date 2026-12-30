@@ -20,6 +20,9 @@ func runCatalogCLI(request extensions.CLIRequest) (extensions.CLIResult, error) 
 		}
 		return result, nil
 	}
+	if request.Command == "plan" && len(request.Args) == 1 {
+		return planInstaller(request)
+	}
 	if len(request.Args) != 1 || request.Command != "search" && request.Command != "show" {
 		return result, fmt.Errorf("unsupported catalog invocation")
 	}

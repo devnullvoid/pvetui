@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -28,34 +27,6 @@ type communityScriptInstallOutput struct {
 	Guest          *guestOutput          `json:"guest,omitempty"`
 	CreatedGuests  []guestOutput         `json:"created_guests,omitempty"`
 	Warnings       []string              `json:"warnings,omitempty"`
-}
-
-type communityScriptPlanOutput struct {
-	Node           string                `json:"node"`
-	Host           string                `json:"host"`
-	SSHUser        string                `json:"ssh_user"`
-	NonInteractive bool                  `json:"non_interactive"`
-	Env            []core.EnvOverride    `json:"env,omitempty"`
-	RemoteCommand  string                `json:"remote_command"`
-	Script         communityScriptOutput `json:"script"`
-	Guest          *guestOutput          `json:"guest,omitempty"`
-}
-
-func runCommunityScriptsPlan(cmd *cobra.Command, args []string) error {
-	plan, err := buildCommunityScriptPlan(cmd, args[0])
-	if err != nil {
-		return printError(err)
-	}
-	if plan == nil {
-		return nil
-	}
-
-	if getOutputFormat(cmd) == outputTable {
-		printCommunityScriptPlanTable(*plan)
-		return nil
-	}
-
-	return printJSON(plan)
 }
 
 func runCommunityScriptsInstall(cmd *cobra.Command, args []string) error {
@@ -87,7 +58,7 @@ func runCommunityScriptsInstall(cmd *cobra.Command, args []string) error {
 	}
 
 	ctx := cmd.Context()
-	node, guest, guestOut, err := resolveCommunityScriptTarget(ctx, session, nodeName, guestTarget)
+	node, guest, guestOut, err := resolvePluginNodeOrGuest(ctx, session, nodeName, guestTarget, api.VMTypeLXC)
 	if err != nil {
 		return printError(err)
 	}
@@ -171,80 +142,6 @@ func runCommunityScriptsInstall(cmd *cobra.Command, args []string) error {
 	return printInstallResult(cmd, out)
 }
 
-func buildCommunityScriptPlan(cmd *cobra.Command, nameOrSlug string) (*communityScriptPlanOutput, error) {
-	session, err := initCLISession(cmd)
-	if err != nil {
-		return nil, err
-	}
-	if session == nil {
-		return nil, nil
-	}
-	if err := ensureCommunityScriptsEnabled(session); err != nil {
-		return nil, err
-	}
-
-	nodeName, _ := cmd.Flags().GetString("node")
-	guestTarget, _ := cmd.Flags().GetString("guest")
-	script, err := communityScriptCatalogLookup(cmd.Context(), "resolve", nameOrSlug, !core.IsScriptPath(nameOrSlug))
-	if err != nil {
-		return nil, err
-	}
-	if err := core.ValidateCatalogInstall(script); err != nil {
-		return nil, err
-	}
-	if guestTarget != "" && !script.SupportsGuestInstall() {
-		return nil, fmt.Errorf("script %q is not a tools/addon script and cannot be installed into an existing LXC", script.Slug)
-	}
-
-	ctx := cmd.Context()
-	node, guest, guestOut, err := resolveCommunityScriptTarget(ctx, session, nodeName, guestTarget)
-	if err != nil {
-		return nil, err
-	}
-
-	var sshUser string
-	if guest != nil {
-		sshUser, _, _ = session.resolveSSHCreds(guest)
-	} else {
-		sshUser, _ = session.resolveNodeSSHCreds(node)
-	}
-	if sshUser == "" {
-		return nil, fmt.Errorf("SSH user not configured; set ssh_user in config or use --ssh-user")
-	}
-
-	host := node.IP
-	if host == "" {
-		host = node.Name
-	}
-
-	nonInteractive := communityScriptNonInteractive(cmd)
-	env, preset, err := communityScriptInstallSettings(cmd, session.cfg, node.SourceProfile, script, guestTarget)
-	if err != nil {
-		return nil, err
-	}
-	redactedEnv := redactCommunityScriptEnv(env)
-
-	plan := core.CatalogPlan{User: sshUser, Script: script, Env: redactedEnv, Preset: preset, NonInteractive: nonInteractive}
-	if guest != nil {
-		plan.GuestID = guest.ID
-	}
-	result, err := runCommunityScriptCatalog(cmd.Context(), core.CatalogRequest{Mode: "plan", Plan: &plan})
-	if err != nil {
-		return nil, err
-	}
-
-	return &communityScriptPlanOutput{
-		Node:           node.Name,
-		Host:           host,
-		SSHUser:        sshUser,
-		NonInteractive: nonInteractive,
-		Env:            redactedEnv,
-		RemoteCommand:  result.RemoteCommand,
-		Script:         communityScriptToOutput(script),
-		Guest:          guestOut,
-	}, nil
-}
-
 func printInstallResult(cmd *cobra.Command, out communityScriptInstallOutput) error {
 	if getOutputFormat(cmd) == outputTable {
 		printTable([]string{"FIELD", "VALUE"}, [][]string{
@@ -263,20 +160,6 @@ func printInstallResult(cmd *cobra.Command, out communityScriptInstallOutput) er
 	}
 
 	return printJSON(out)
-}
-
-func printCommunityScriptPlanTable(plan communityScriptPlanOutput) {
-	printTable([]string{"FIELD", "VALUE"}, [][]string{
-		{"Node", plan.Node},
-		{"Host", plan.Host},
-		{"SSH User", plan.SSHUser},
-		{"Script", plan.Script.Slug},
-		{"Script URL", plan.Script.ScriptURL},
-		{"Guest", formatOptionalGuest(plan.Guest)},
-		{"Non-interactive", fmt.Sprintf("%t", plan.NonInteractive)},
-		{"Overrides", formatCommunityScriptEnv(plan.Env)},
-		{"Remote Command", plan.RemoteCommand},
-	})
 }
 
 func communityScriptNonInteractive(cmd *cobra.Command) bool {
@@ -298,55 +181,6 @@ func communityScriptInstallSettings(cmd *cobra.Command, cfg *config.Config, sour
 		HostDefaults: hostDefaults, IgnoreDefaults: ignore, Overrides: raw, Profile: source,
 		Legacy: cfg.ResolveCommunityScriptDefaults(source),
 	})
-}
-
-func resolveCommunityScriptTarget(ctx context.Context, session *cliSession, nodeName string, guestTarget string) (*api.Node, *api.VM, *guestOutput, error) {
-	if guestTarget != "" && strings.TrimSpace(nodeName) != "" {
-		return nil, nil, nil, fmt.Errorf("--node and --guest are mutually exclusive")
-	}
-
-	var guest *api.VM
-	var guestOut *guestOutput
-	if guestTarget != "" {
-		targetCmd := &cobra.Command{}
-		targetCmd.Flags().String("type", api.VMTypeLXC, "")
-		_ = targetCmd.Flags().Set("type", api.VMTypeLXC)
-		vm, err := resolveGuestTarget(ctx, targetCmd, session, guestTarget, false)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		guestID := vm.ID
-		if vm.Type != api.VMTypeLXC {
-			return nil, nil, nil, fmt.Errorf("guest %d is type %q; community tools can only be installed into LXC containers", guestID, vm.Type)
-		}
-		if vm.Status != "running" {
-			return nil, nil, nil, fmt.Errorf("guest %d is not running (status: %s)", guestID, vm.Status)
-		}
-		guest = vm
-		nodeName = vm.Node
-		out := vmToGuestOutput(vm)
-		guestOut = &out
-	}
-
-	if strings.TrimSpace(nodeName) == "" {
-		return nil, nil, nil, fmt.Errorf("target required: pass --node <node> or --guest <id-or-name>")
-	}
-
-	var node *api.Node
-	var err error
-	if guest != nil {
-		node, err = session.findGuestNode(guest)
-	} else {
-		node, err = session.findNodeByName(ctx, nodeName)
-	}
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	if !node.Online {
-		return nil, nil, nil, fmt.Errorf("node %q is offline", nodeName)
-	}
-
-	return node, guest, guestOut, nil
 }
 
 func formatOptionalGuest(guest *guestOutput) string {

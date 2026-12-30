@@ -304,12 +304,12 @@ func TestCommunityScriptGuestName(t *testing.T) {
 	server := guestTargetServer(t, "mars", 177, false)
 	defer server.Close()
 	session := &cliSession{single: newTestClient(t, server.URL)}
-	node, vm, out, err := resolveCommunityScriptTarget(context.Background(), session, "", "docker-test")
+	node, vm, out, err := resolvePluginNodeOrGuest(context.Background(), session, "", "docker-test", "lxc")
 	require.NoError(t, err)
 	require.Equal(t, "192.0.2.1", node.IP)
 	require.Equal(t, 177, vm.ID)
 	require.Equal(t, 177, out.ID)
-	_, _, _, err = resolveCommunityScriptTarget(context.Background(), session, "mars", "docker-test")
+	_, _, _, err = resolvePluginNodeOrGuest(context.Background(), session, "mars", "docker-test", "lxc")
 	require.ErrorContains(t, err, "mutually exclusive")
 }
 

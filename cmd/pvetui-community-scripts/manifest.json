@@ -144,6 +144,7 @@
       },
       {
         "name": "plan",
+        "target_guest_type": "lxc",
         "summary": "Show the planned community script install command",
         "arguments": [
           "slug-or-name-or-path"

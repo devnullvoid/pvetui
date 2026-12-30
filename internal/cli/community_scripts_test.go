@@ -89,7 +89,7 @@ func TestDetectCreatedGuests(t *testing.T) {
 func newCommunityScriptsCmd() *cobra.Command {
 	root := &cobra.Command{Use: "community-scripts"}
 	for _, name := range []string{"plan", "install"} {
-		cmd := &cobra.Command{Use: name, RunE: runCommunityScriptsPlan}
+		cmd := &cobra.Command{Use: name, RunE: runCommunityScriptsInstall}
 		addCommunityScriptDeployFlags(cmd)
 		root.AddCommand(cmd)
 	}

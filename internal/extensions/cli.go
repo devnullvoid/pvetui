@@ -15,13 +15,14 @@ type CLIRegistration struct {
 
 // CLICommand binds a positional argument list to a structured action.
 type CLICommand struct {
-	Aliases   []string  `json:"aliases,omitempty"`
-	Flags     []CLIFlag `json:"flags,omitempty"`
-	Name      string    `json:"name"`
-	Summary   string    `json:"summary"`
-	Arguments []string  `json:"arguments,omitempty"`
-	Action    string    `json:"action"`
-	Complete  bool      `json:"complete,omitempty"`
+	TargetGuestType string    `json:"target_guest_type,omitempty"`
+	Aliases         []string  `json:"aliases,omitempty"`
+	Flags           []CLIFlag `json:"flags,omitempty"`
+	Name            string    `json:"name"`
+	Summary         string    `json:"summary"`
+	Arguments       []string  `json:"arguments,omitempty"`
+	Action          string    `json:"action"`
+	Complete        bool      `json:"complete,omitempty"`
 }
 
 // CLIFlag declares a local flag and optional host target completion.
@@ -34,11 +35,26 @@ type CLIFlag struct {
 
 // CLIRequest identifies the subcommand and its argument or completion prefix.
 type CLIRequest struct {
+	Target   *CLITarget          `json:"target,omitempty"`
 	Command  string              `json:"command"`
 	Args     []string            `json:"args,omitempty"`
 	Complete bool                `json:"complete,omitempty"`
 	Flags    map[string][]string `json:"flags,omitempty"`
 	Prefix   string              `json:"prefix,omitempty"`
+}
+
+// CLITarget describes the resolved endpoint without connection credentials.
+type CLITarget struct {
+	Node           string          `json:"node"`
+	Host           string          `json:"host"`
+	SSHUser        string          `json:"ssh_user"`
+	GuestID        int             `json:"guest_id,omitempty"`
+	GuestName      string          `json:"guest_name,omitempty"`
+	GuestType      string          `json:"guest_type,omitempty"`
+	Guest          json.RawMessage `json:"guest,omitempty"`
+	Profile        string          `json:"profile"`
+	ConfigDir      string          `json:"config_dir"`
+	LegacyDefaults json.RawMessage `json:"legacy_defaults,omitempty"`
 }
 
 // CLIResult supplies structured output, a table, or completion candidates.
@@ -76,6 +92,9 @@ func (m Manifest) validateCLI() error {
 				return fmt.Errorf("invalid CLI subcommand alias %q", alias)
 			}
 			seen[alias] = true
+		}
+		if command.TargetGuestType != "" && command.TargetGuestType != "lxc" && command.TargetGuestType != "qemu" {
+			return fmt.Errorf("invalid CLI target guest type")
 		}
 		flags := make(map[string]bool)
 		for _, flag := range command.Flags {

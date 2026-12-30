@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -8,6 +10,7 @@ import (
 
 	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/pkg/api"
 	"github.com/spf13/cobra"
 )
 
@@ -33,8 +36,6 @@ func registerPluginCommands(root *cobra.Command, cfg *config.Config, dir string)
 			// Temporary execution adapters until deploy workflows can use host operations.
 			if manifest.ID == communityScriptsPluginID && sub.Action == "cli" {
 				switch sub.Name {
-				case "plan":
-					cmd.RunE = runCommunityScriptsPlan
 				case "install":
 					cmd.RunE = runCommunityScriptsInstall
 				}
@@ -80,6 +81,16 @@ func pluginCLICommand(dir string, spec extensions.CLICommand, action extensions.
 				} else {
 					request.Flags[flag.Name] = []string{cmd.Flags().Lookup(flag.Name).Value.String()}
 				}
+			}
+			if spec.TargetGuestType != "" {
+				target, err := resolvePluginCLITarget(cmd, spec.TargetGuestType, filepath.Base(dir))
+				if err != nil {
+					return printError(err)
+				}
+				if target == nil {
+					return nil
+				}
+				request.Target = target
 			}
 			err := extensions.Run(cmd.Context(), dir, action, request, &result)
 			if err != nil {
@@ -180,4 +191,94 @@ func completeCommandAliases(cmd *cobra.Command, args []string, prefix string) ([
 		}
 	}
 	return names, cobra.ShellCompDirectiveNoFileComp
+}
+
+func resolvePluginCLITarget(cmd *cobra.Command, guestType, packageID string) (*extensions.CLITarget, error) {
+	session, err := initCLISession(cmd)
+	if err != nil || session == nil {
+		return nil, err
+	}
+	if !extensions.Enabled(session.cfg.Plugins.Enabled, packageID) {
+		return nil, fmt.Errorf("plugin %q is not enabled", packageID)
+	}
+	nodeName, _ := cmd.Flags().GetString("node")
+	guestName, _ := cmd.Flags().GetString("guest")
+	node, guest, guestOut, err := resolvePluginNodeOrGuest(cmd.Context(), session, nodeName, guestName, guestType)
+	if err != nil {
+		return nil, err
+	}
+	target := &extensions.CLITarget{Node: node.Name, Host: node.IP, Profile: node.SourceProfile}
+	if target.Host == "" {
+		target.Host = node.Name
+	}
+	if target.Profile == "" {
+		target.Profile = session.cfg.ActiveProfile
+	}
+	target.SSHUser, _ = session.resolveNodeSSHCreds(node)
+	if guest != nil {
+		target.SSHUser, _, _ = session.resolveSSHCreds(guest)
+		target.GuestID, target.GuestName, target.GuestType = guest.ID, guest.Name, guest.Type
+		target.Guest, err = json.Marshal(guestOut)
+		if err != nil {
+			return nil, err
+		}
+	}
+	target.ConfigDir, err = filepath.Abs(filepath.Dir(config.GetDefaultConfigPath()))
+	if err != nil {
+		return nil, err
+	}
+	// Legacy defaults stay scoped to the plugin that owns their migration.
+	if packageID == communityScriptsPluginID {
+		target.LegacyDefaults, err = json.Marshal(session.cfg.ResolveCommunityScriptDefaults(target.Profile))
+	}
+	return target, err
+}
+
+func resolvePluginNodeOrGuest(ctx context.Context, session *cliSession, nodeName, guestTarget, guestType string) (*api.Node, *api.VM, *guestOutput, error) {
+	if guestTarget != "" && strings.TrimSpace(nodeName) != "" {
+		return nil, nil, nil, fmt.Errorf("--node and --guest are mutually exclusive")
+	}
+
+	var guest *api.VM
+	var guestOut *guestOutput
+	if guestTarget != "" {
+		targetCmd := &cobra.Command{}
+		targetCmd.Flags().String("type", guestType, "")
+		_ = targetCmd.Flags().Set("type", guestType)
+		vm, err := resolveGuestTarget(ctx, targetCmd, session, guestTarget, false)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		guestID := vm.ID
+		if vm.Type != guestType {
+			return nil, nil, nil, fmt.Errorf("guest %d is type %q; this action requires %s", guestID, vm.Type, guestType)
+		}
+		if vm.Status != "running" {
+			return nil, nil, nil, fmt.Errorf("guest %d is not running (status: %s)", guestID, vm.Status)
+		}
+		guest = vm
+		nodeName = vm.Node
+		out := vmToGuestOutput(vm)
+		guestOut = &out
+	}
+
+	if strings.TrimSpace(nodeName) == "" {
+		return nil, nil, nil, fmt.Errorf("target required: pass --node <node> or --guest <id-or-name>")
+	}
+
+	var node *api.Node
+	var err error
+	if guest != nil {
+		node, err = session.findGuestNode(guest)
+	} else {
+		node, err = session.findNodeByName(ctx, nodeName)
+	}
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if !node.Online {
+		return nil, nil, nil, fmt.Errorf("node %q is offline", nodeName)
+	}
+
+	return node, guest, guestOut, nil
 }
