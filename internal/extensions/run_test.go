@@ -122,3 +122,32 @@ func TestPluginExecutablePrefersNamedBinary(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalToolsReceiveEOFBeforeForcedTermination(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test fixtures use a POSIX shell executable")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PVETUI_TEST_SECRET", "private")
+	dir := testPlugin(t, `
+read -r request
+printf '{"type":"progress","message":"running"}\n'
+if ! read -r next && [ -n "$HOME" ] && [ -z "$PVETUI_TEST_SECRET" ]; then
+  : > "$HOME/cleaned-up"
+fi
+`)
+	const manifest = `{"protocol_version":1,"id":"guest-insights","name":"Example","actions":[{"id":"list","label":"List","scope":"node","local_tools":true}]}`
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	err := run(ctx, dir, Action{ID: "list", Scope: "node", LocalTools: true}, struct{}{}, new(any), func(string) { cancel() }, nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("run returned %v, want cancellation", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "cleaned-up")); err != nil {
+		t.Fatalf("plugin could not handle EOF with the restricted tool environment: %v", err)
+	}
+}

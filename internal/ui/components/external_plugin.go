@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/devnullvoid/pvetui/internal/extensions"
@@ -92,6 +93,12 @@ func (p *externalPlugin) run(ctx context.Context, app *App, action extensions.Ac
 	input := extensions.TargetInput(app.Config().ActiveProfile, node, vm, action)
 	if action.ClusterInventory {
 		input.Inventory = extensions.ProjectInventory(app.Config(), app.NodeList().GetNodes(), app.VMList().GetVMs())
+		switch page, _ := app.Pages().GetFrontPage(); page {
+		case api.PageNodes:
+			input.Inventory.Select(app.NodeList().GetSelectedNode(), nil)
+		case api.PageGuests:
+			input.Inventory.Select(nil, app.VMList().GetSelectedVM())
+		}
 	}
 	if action.Profiles {
 		input.Profiles = slices.Sorted(maps.Keys(app.Config().Profiles))
@@ -185,9 +192,15 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 				return err
 			}
 		}
+		var recent []string
 		result, err := extensions.RunTable(runCtx, p.dir, action, input, func(message string) {
 			if runCtx.Err() == nil {
-				app.QueueUpdateDraw(func() { progress.SetText(extensions.PlainText(message) + "\nEsc to cancel.") })
+				recent = append(recent, extensions.PlainText(message))
+				if len(recent) > 7 {
+					recent = recent[1:]
+				}
+				text := strings.Join(recent, "\n")
+				app.QueueUpdateDraw(func() { progress.SetText(text + "\nEsc to cancel.") })
 			}
 		}, host, func(promptCtx context.Context, field extensions.Field, choices []extensions.PromptChoice, allowBack bool) (string, error) {
 			state := promptStates[field.ID]

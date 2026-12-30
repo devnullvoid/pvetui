@@ -9,10 +9,12 @@ import (
 
 // Inventory is a read-only snapshot of the active connection's nodes and guests.
 type Inventory struct {
-	Nodes        []Node  `json:"nodes"`
-	Guests       []Guest `json:"guests"`
-	NodeSSHUser  string  `json:"node_ssh_user"`
-	GuestSSHUser string  `json:"guest_ssh_user"`
+	SelectedNode  *Node   `json:"selected_node,omitempty"`
+	SelectedGuest *Guest  `json:"selected_guest,omitempty"`
+	Nodes         []Node  `json:"nodes"`
+	Guests        []Guest `json:"guests"`
+	NodeSSHUser   string  `json:"node_ssh_user"`
+	GuestSSHUser  string  `json:"guest_ssh_user"`
 }
 
 // Node is the read-only node information available in an inventory snapshot.
@@ -43,7 +45,7 @@ func ProjectInventory(cfg *config.Config, nodes []*api.Node, guests []*api.VM) *
 	}
 	for _, node := range nodes {
 		if node != nil {
-			inventory.Nodes = append(inventory.Nodes, Node{Name: node.Name, IP: node.IP, Online: node.Online, SourceProfile: node.SourceProfile})
+			inventory.Nodes = append(inventory.Nodes, projectNode(node))
 		}
 	}
 	for _, guest := range guests {
@@ -52,4 +54,20 @@ func ProjectInventory(cfg *config.Config, nodes []*api.Node, guests []*api.VM) *
 		}
 	}
 	return inventory
+}
+
+func projectNode(node *api.Node) Node {
+	return Node{Name: node.Name, IP: node.IP, Online: node.Online, SourceProfile: node.SourceProfile}
+}
+
+// Select records the focused resource for global actions without changing the inventory.
+func (inventory *Inventory) Select(node *api.Node, guest *api.VM) {
+	if node != nil {
+		selected := projectNode(node)
+		inventory.SelectedNode = &selected
+	}
+	if guest != nil {
+		selected := projectGuest(guest)
+		inventory.SelectedGuest = &selected
+	}
 }

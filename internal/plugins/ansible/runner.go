@@ -286,29 +286,42 @@ func runAnsiblePlaybookCommand(ctx context.Context, env, args []string, handler 
 }
 
 func runCommandStreaming(cmd *exec.Cmd, command string, started time.Time, handler OutputLineHandler) CommandResult {
-	stdoutPipe, err := cmd.StdoutPipe()
-	if err != nil {
-		return CommandResult{Command: strings.TrimSpace(command), Err: fmt.Errorf("stdout pipe: %w", err)}
-	}
-	stderrPipe, err := cmd.StderrPipe()
-	if err != nil {
-		return CommandResult{Command: strings.TrimSpace(command), Err: fmt.Errorf("stderr pipe: %w", err)}
-	}
-
+	stdout, stdoutWriter := io.Pipe()
+	stderr, stderrWriter := io.Pipe()
+	defer func() {
+		_ = stdout.Close()
+		_ = stderr.Close()
+		_ = stdoutWriter.Close()
+		_ = stderrWriter.Close()
+	}()
+	cmd.Stdout, cmd.Stderr = stdoutWriter, stderrWriter
+	configureProcessGroup(cmd)
+	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
 		return CommandResult{Command: strings.TrimSpace(command), Err: err}
 	}
 
 	var (
-		wg sync.WaitGroup
-		mu sync.Mutex
-		b  bytes.Buffer
+		wg        sync.WaitGroup
+		mu        sync.Mutex
+		b         bytes.Buffer
+		truncated bool
 	)
 	appendLine := func(line string) {
 		mu.Lock()
 		defer mu.Unlock()
-		if b.Len() > 0 {
-			b.WriteString("\n")
+		const maxOutput = 256 << 10
+		if truncated {
+			return
+		}
+		if b.Len() > 0 && b.Len() < maxOutput {
+			b.WriteByte('\n')
+		}
+		if remaining := maxOutput - b.Len(); len(line) > remaining {
+			b.WriteString(line[:remaining])
+			b.WriteString("\n[output truncated]")
+			truncated = true
+			return
 		}
 		b.WriteString(line)
 	}
@@ -325,13 +338,17 @@ func runCommandStreaming(cmd *exec.Cmd, command string, started time.Time, handl
 				handler(line)
 			}
 		}
+		// Continue draining after a line exceeds the scanner limit.
+		_, _ = io.Copy(io.Discard, r)
 	}
 
 	wg.Add(2)
-	go streamReader(stdoutPipe)
-	go streamReader(stderrPipe)
+	go streamReader(stdout)
+	go streamReader(stderr)
 
 	waitErr := cmd.Wait()
+	_ = stdoutWriter.Close()
+	_ = stderrWriter.Close()
 	wg.Wait()
 	duration := time.Since(started)
 

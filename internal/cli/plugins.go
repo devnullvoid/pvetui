@@ -159,6 +159,9 @@ func runPluginAction(cmd *cobra.Command, args []string) error {
 		}
 	}
 	runCtx := ctx
+	if action.LocalTools {
+		runCtx = cmd.Context()
+	}
 	if action.OpensTargetTerminal() {
 		runCtx = cmd.Context()
 		commandHost.Terminal = func(ctx context.Context, command string) error {
@@ -203,7 +206,7 @@ func runPluginAction(cmd *cobra.Command, args []string) error {
 
 func pluginCommandStatus(table extensions.Table) error {
 	if table.CommandFailed {
-		return fmt.Errorf("remote command failed")
+		return fmt.Errorf("plugin action failed")
 	}
 	return nil
 }

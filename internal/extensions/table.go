@@ -58,7 +58,7 @@ type Table struct {
 	SortKeys      []TableSort  `json:"sort_keys,omitempty"`
 	TotalColumns  []int        `json:"total_columns,omitempty"`
 	OutputView    bool         `json:"output_view,omitempty"`
-	CommandFailed bool         `json:"-"`
+	CommandFailed bool         `json:"failed,omitempty"`
 	Save          *ActionCall  `json:"save,omitempty"`
 	SaveResult    func() error `json:"-"`
 	RepeatOnClose bool         `json:"repeat_on_close,omitempty"`
@@ -274,7 +274,7 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 		}
 		table.SaveResult = save
 	}
-	table.CommandFailed = commandFailed
+	table.CommandFailed = table.CommandFailed || commandFailed
 	return table, nil
 }
 
@@ -309,6 +309,9 @@ func promptValue(ctx context.Context, dir string, action Action, input *Input, e
 			}
 		}
 		field.Form = &event.Form
+		if len(event.SubmitLabel) <= 32 {
+			field.SubmitLabel = PlainText(event.SubmitLabel)
+		}
 	}
 	limit := 256
 	if event.Filter {

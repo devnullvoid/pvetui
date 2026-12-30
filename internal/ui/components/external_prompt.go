@@ -65,7 +65,11 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 					})
 				}
 			}
-			form.AddButton("Save", func() {
+			submit := field.SubmitLabel
+			if submit == "" {
+				submit = "Save"
+			}
+			form.AddButton(tview.Escape(submit), func() {
 				data, _ := json.Marshal(values)
 				finish(string(data))
 			})

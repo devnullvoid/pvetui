@@ -3,6 +3,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -18,6 +19,9 @@ import (
 const (
 	previewInventory = "Preview Inventory"
 	saveInventory    = "Save Inventory"
+	runPing          = "Run Ping"
+	runAdhoc         = "Run Ad-Hoc Task"
+	runPlaybook      = "Run Playbook"
 )
 
 type inventorySettings struct {
@@ -27,6 +31,9 @@ type inventorySettings struct {
 	DefaultUser       string            `yaml:"default_user"`
 	DefaultPassword   string            `yaml:"default_password"`
 	SSHPrivateKeyFile string            `yaml:"ssh_private_key_file"`
+	DefaultLimitMode  string            `yaml:"default_limit_mode"`
+	ExtraArgs         []string          `yaml:"extra_args"`
+	Env               map[string]string `yaml:"env"`
 }
 
 func main() {
@@ -69,53 +76,65 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 	mode := input.Values["mode"]
 	path := input.Values["path"]
 	interactive := mode == ""
-	if interactive {
-		mode, err = toolkitPrompt(decoder, encoder, "mode", map[string]any{
-			"choices": []string{previewInventory, saveInventory},
-			"descriptions": map[string]string{
-				previewInventory: "Render inventory from current nodes and guests",
-				saveInventory:    "Write generated inventory to a file",
-			},
-		})
-		if err != nil {
-			return extensions.Table{}, err
-		}
-	}
-	result.RepeatOnClose = interactive
-	switch mode {
-	case previewInventory, "preview":
-		if path != "" {
-			return extensions.Table{}, fmt.Errorf("path is only accepted when saving inventory")
-		}
-		result.Title = "Generated Inventory (" + strings.ToUpper(inventory.Format) + ")"
-		for line := range strings.SplitSeq(strings.TrimSuffix(inventory.Text, "\n"), "\n") {
-			result.Rows = append(result.Rows, []string{line})
-		}
-	case saveInventory, "save":
+	for {
 		if interactive {
-			extension := ".ini"
-			if inventory.Format == ansible.InventoryFormatYAML {
-				extension = ".yml"
-			}
-			path, err = toolkitPrompt(decoder, encoder, "path", map[string]any{
-				"selected": filepath.Join(dataDir, "pvetui-inventory"+extension),
+			mode, err = toolkitPrompt(decoder, encoder, "mode", map[string]any{
+				"choices": []string{previewInventory, saveInventory, runPing, runAdhoc, runPlaybook},
+				"descriptions": map[string]string{
+					previewInventory: "Render inventory from current nodes and guests",
+					saveInventory:    "Write generated inventory to a file",
+					runPing:          "Check Ansible connectivity",
+					runAdhoc:         "Run an Ansible module against the inventory",
+					runPlaybook:      "Execute a playbook on the inventory",
+				},
 			})
 			if err != nil {
 				return extensions.Table{}, err
 			}
 		}
-		path = strings.TrimSpace(path)
-		if !filepath.IsAbs(path) {
-			return extensions.Table{}, fmt.Errorf("inventory export requires an absolute file path")
+		result.RepeatOnClose = interactive
+		switch mode {
+		case previewInventory, "preview":
+			if path != "" {
+				return extensions.Table{}, fmt.Errorf("path is only accepted when saving inventory")
+			}
+			result.Title = "Generated Inventory (" + strings.ToUpper(inventory.Format) + ")"
+			for line := range strings.SplitSeq(strings.TrimSuffix(inventory.Text, "\n"), "\n") {
+				result.Rows = append(result.Rows, []string{line})
+			}
+		case saveInventory, "save":
+			if interactive {
+				extension := ".ini"
+				if inventory.Format == ansible.InventoryFormatYAML {
+					extension = ".yml"
+				}
+				path, err = toolkitPrompt(decoder, encoder, "path", map[string]any{
+					"selected": filepath.Join(dataDir, "pvetui-inventory"+extension),
+				})
+				if err != nil {
+					return extensions.Table{}, err
+				}
+			}
+			path = strings.TrimSpace(path)
+			if !filepath.IsAbs(path) {
+				return extensions.Table{}, fmt.Errorf("inventory export requires an absolute file path")
+			}
+			if err := ansible.SaveInventory(path, inventory.Text); err != nil {
+				return extensions.Table{}, err
+			}
+			result.Rows = [][]string{{"Inventory saved to " + path}}
+		case runPing, runAdhoc, runPlaybook, "ping", "adhoc", "playbook":
+
+			report, err := runAutomation(decoder, encoder, input, inventory, settings, mode, interactive)
+			if errors.Is(err, errBack) {
+				continue
+			}
+			return report, err
+		default:
+			return extensions.Table{}, fmt.Errorf("select preview, save, ping, adhoc, or playbook")
 		}
-		if err := ansible.SaveInventory(path, inventory.Text); err != nil {
-			return extensions.Table{}, err
-		}
-		result.Rows = [][]string{{"Inventory saved to " + path}}
-	default:
-		return extensions.Table{}, fmt.Errorf("select preview or save")
+		return result, nil
 	}
-	return result, nil
 }
 
 func readInventorySettings(dir string) (inventorySettings, error) {

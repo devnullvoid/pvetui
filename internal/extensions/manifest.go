@@ -38,6 +38,7 @@ type Action struct {
 	StructuredResult bool     `json:"structured_result,omitempty"`
 	GuestType        string   `json:"guest_type,omitempty"`
 	Shortcut         string   `json:"shortcut,omitempty"`
+	LocalTools       bool     `json:"local_tools,omitempty"`
 	ClusterInventory bool     `json:"cluster_inventory,omitempty"`
 	NodeGuests       bool     `json:"node_guests,omitempty"`
 	GuestAgentStatus bool     `json:"guest_agent_status,omitempty"`
@@ -47,14 +48,15 @@ type Action struct {
 
 // Field declares a text value accepted by an action.
 type Field struct {
-	ID       string       `json:"id"`
-	Label    string       `json:"label"`
-	Required bool         `json:"required,omitempty"`
-	Form     *[]FormField `json:"-"`
-	Selected string       `json:"-"`
-	Preview  string       `json:"-"`
-	Filter   bool         `json:"-"`
-	CLIOnly  bool         `json:"cli_only,omitempty"`
+	ID          string       `json:"id"`
+	Label       string       `json:"label"`
+	Required    bool         `json:"required,omitempty"`
+	SubmitLabel string       `json:"-"`
+	Form        *[]FormField `json:"-"`
+	Selected    string       `json:"-"`
+	Preview     string       `json:"-"`
+	Filter      bool         `json:"-"`
+	CLIOnly     bool         `json:"cli_only,omitempty"`
 }
 
 // MenuShortcut returns the optional validated ASCII menu shortcut.

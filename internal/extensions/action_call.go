@@ -16,7 +16,7 @@ func (call ActionCall) bind(ctx context.Context, dir string, manifest Manifest) 
 	if err != nil {
 		return nil, err
 	}
-	if !action.StructuredResult || action.Scope != "global" || len(action.HostOperations) != 0 || action.Profiles || action.LegacyProfileKey != "" {
+	if !action.StructuredResult || action.Scope != "global" || len(action.HostOperations) != 0 || action.LocalTools || action.Profiles || action.LegacyProfileKey != "" {
 		return nil, fmt.Errorf("UI action %q must be a local structured action", call.Action)
 	}
 	if err := action.ValidateValues(call.Values); err != nil {

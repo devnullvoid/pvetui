@@ -80,6 +80,7 @@ Manifests use one JSON object up to 64 KiB. Unknown fields are rejected. Package
 | `fields` | Optional list of up to 16 text inputs with unique `id`, a `label`, and optional `required` or `cli_only`. A CLI-only input must be optional |
 | `host_operations` | Optional list of host operations the action may request. Operations include `node.guests`, `target.exec`, and `ui.prompt` |
 | `legacy_profile_key` | Optional legacy YAML mapping to import from the selected connection profile |
+| `local_tools` | Optional boolean that runs an action in the caller’s working directory with a restricted environment for invoking local tools |
 | `cluster_inventory` | Optional boolean for a global table action to receive the active connection’s node and guest snapshot |
 | `node_guests` | Optional boolean that supplies the node inventory directly in the first message |
 | `guest_agent_status` | Optional boolean that augments node inventory with bounded, read-only QEMU agent checks |
@@ -120,6 +121,17 @@ with a resolved target receives only that profile’s mapping in
 `input.target.legacy_profile`. Use existing settings in `data_dir` when
 present. The plugin owns validation, import, and updates.
 
+### Local tools
+
+An action with `local_tools: true` inherits the caller’s working directory
+and a small environment for binary lookup, home and temporary directories,
+locale, terminal type, and the SSH agent socket. pvetui allows up to 30 minutes
+for these actions. After prompts finish, an executable can wait for EOF on
+stdin to cancel its subprocesses and clean up. pvetui gives it up to three
+seconds before force terminating it. Plugins may also report
+`"failed": true` in a result table to preserve output and return a nonzero
+CLI status.
+
 ### Cluster inventory
 
 A global table action with `cluster_inventory: true` receives a read-only
@@ -129,7 +141,8 @@ snapshot in `input.inventory`. It contains `nodes`, `guests`,
 existing guest projection and also include `node` and available
 `source_profile`. Keep the source profile with resource identifiers in
 aggregate connections. The TUI supplies the current application snapshot.
-The CLI loads inventory for the current connection. API and SSH secrets are
+The CLI loads inventory for the current connection. A TUI snapshot can also
+include `selected_node` or `selected_guest`. API and SSH secrets are
 excluded from this snapshot.
 
 [The Ansible Toolkit executable](../cmd/pvetui-ansible/) uses this capability
@@ -139,6 +152,11 @@ to generate static inventory. In a development installation, use
 executable defaults to compact YAML. It reads `settings.yml` in its
 `data_dir` for optional settings such as `inventory_format` (`yaml` or
 `ini`), `inventory_style` (`compact` or `expanded`), and `default_user`.
+The same action accepts `--set mode=ping`, `--set mode=adhoc --set module=NAME`,
+or `--set mode=playbook --set playbook=PATH`. Use `--set limit=PATTERN` or
+`--set scope=nodes` or `guests` to narrow the run. Optional values include
+`timeout`, `extra-args`, `module-args`, and `check=true` for playbooks.
+The plugin streams command output and returns the captured result.
 The TUI still selects the built-in Ansible Toolkit during the port.
 
 ## Community Scripts development preview

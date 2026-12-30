@@ -52,7 +52,7 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 	if err != nil {
 		return err
 	}
-	if declared.Scope != action.Scope || declared.Profiles != action.Profiles || declared.LegacyProfileKey != action.LegacyProfileKey || declared.StructuredResult != action.StructuredResult || declared.GuestType != action.GuestType || declared.ClusterInventory != action.ClusterInventory || declared.NodeGuests != action.NodeGuests || declared.GuestAgentStatus != action.GuestAgentStatus || !slices.Equal(declared.Fields, action.Fields) || !slices.Equal(declared.HostOperations, action.HostOperations) {
+	if declared.Scope != action.Scope || declared.Profiles != action.Profiles || declared.LegacyProfileKey != action.LegacyProfileKey || declared.StructuredResult != action.StructuredResult || declared.GuestType != action.GuestType || declared.LocalTools != action.LocalTools || declared.ClusterInventory != action.ClusterInventory || declared.NodeGuests != action.NodeGuests || declared.GuestAgentStatus != action.GuestAgentStatus || !slices.Equal(declared.Fields, action.Fields) || !slices.Equal(declared.HostOperations, action.HostOperations) {
 		return fmt.Errorf("action %q changed since plugin discovery", action.ID)
 	}
 
@@ -77,7 +77,7 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 	if action.PromptsForValues() && host != nil {
 		timeout = 5 * time.Minute
 	}
-	if host != nil && (action.OpensTargetTerminal() || slices.Contains(action.HostOperations, CLISSHOperation)) {
+	if action.LocalTools || host != nil && (action.OpensTargetTerminal() || slices.Contains(action.HostOperations, CLISSHOperation)) {
 		timeout = 30 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -91,6 +91,12 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 		return fmt.Errorf("open plugin input: %w", err)
 	}
 	defer func() { _ = stdin.Close() }()
+	if action.LocalTools {
+		cmd.Dir = ""
+		cmd.Env = localToolEnv()
+		cmd.Cancel = stdin.Close
+		cmd.WaitDelay = 3 * time.Second
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return fmt.Errorf("open plugin output: %w", err)
@@ -98,7 +104,12 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 	defer func() { _ = stdout.Close() }()
 	stopIO := context.AfterFunc(ctx, func() {
 		_ = stdin.Close()
-		_ = stdout.Close()
+		if action.LocalTools {
+			// Let the plugin finish canceling its local process before closing stdout.
+			time.AfterFunc(cmd.WaitDelay, func() { _ = stdout.Close() })
+		} else {
+			_ = stdout.Close()
+		}
 	})
 	defer stopIO()
 	if err := cmd.Start(); err != nil {
@@ -110,16 +121,24 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 		}
 		return host(ctx, event)
 	})
-	if exchangeErr != nil && ctx.Err() == nil {
+	canceled := ctx.Err()
+	if exchangeErr != nil && canceled == nil {
 		// A malformed stream can leave the child waiting for more input.
-		_ = cmd.Process.Kill()
+		if action.LocalTools {
+			cancel()
+		} else {
+			_ = cmd.Process.Kill()
+		}
 	}
 	waitErr := cmd.Wait()
-	if ctx.Err() != nil {
-		return fmt.Errorf("plugin %q canceled: %w", manifest.ID, ctx.Err())
+	if canceled != nil {
+		return fmt.Errorf("plugin %q canceled: %w", manifest.ID, canceled)
 	}
 	if exchangeErr != nil {
 		return fmt.Errorf("plugin %q protocol: %w", manifest.ID, exchangeErr)
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("plugin %q canceled: %w", manifest.ID, ctx.Err())
 	}
 	if waitErr != nil {
 		return fmt.Errorf("plugin %q failed: %w", manifest.ID, waitErr)
@@ -158,6 +177,7 @@ type pluginEvent struct {
 	Field         string                `json:"field"`
 	Unattended    bool                  `json:"unattended"`
 	Command       string                `json:"command"`
+	SubmitLabel   string                `json:"submit_label"`
 	Form          []FormField           `json:"form"`
 	Title         string                `json:"title"`
 	Selected      string                `json:"selected"`

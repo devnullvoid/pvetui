@@ -1,0 +1,218 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/internal/plugins/ansible"
+)
+
+var errBack = errors.New("return to toolkit menu")
+
+func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input, inventory ansible.InventoryResult,
+	settings inventorySettings, mode string, interactive bool,
+) (extensions.Table, error) {
+	title := runPing
+	switch mode {
+	case runAdhoc, "adhoc":
+		title = runAdhoc
+	case runPlaybook, "playbook":
+		title = runPlaybook
+	}
+	values := maps.Clone(input.Values)
+	if interactive {
+		fields := automationForm(title, inventory.Hosts, defaultLimit(input.Inventory, inventory.Hosts, settings.DefaultLimitMode))
+		encoded, err := toolkitPrompt(decoder, encoder, "run-options", map[string]any{
+			"title": title, "form": fields, "submit_label": "Run", "allow_back": true,
+		})
+		if err != nil {
+			return extensions.Table{}, err
+		}
+		if encoded == "" {
+			return extensions.Table{}, errBack
+		}
+		if err := json.Unmarshal([]byte(encoded), &values); err != nil {
+			return extensions.Table{}, fmt.Errorf("decode run options: %w", err)
+		}
+	}
+
+	limit, err := runLimit(values)
+	if err != nil {
+		return extensions.Table{}, err
+	}
+	timeout := 5 * time.Minute
+	if title == runPlaybook {
+		timeout = 20 * time.Minute
+	}
+	if value := strings.TrimSpace(values["timeout"]); value != "" {
+		timeout, err = time.ParseDuration(value)
+		if err != nil || timeout <= 0 || timeout > 30*time.Minute {
+			return extensions.Table{}, fmt.Errorf("timeout must be a duration between zero and 30 minutes")
+		}
+	}
+	playbook := strings.TrimSpace(values["playbook"])
+	check := false
+	if title == runPlaybook {
+		if playbook == "" {
+			return extensions.Table{}, fmt.Errorf("playbook path is required")
+		}
+		info, err := os.Stat(playbook)
+		if err != nil {
+			return extensions.Table{}, fmt.Errorf("open playbook: %w", err)
+		}
+		if !info.Mode().IsRegular() {
+			return extensions.Table{}, fmt.Errorf("playbook path must be a regular file")
+		}
+		if raw := values["check"]; raw != "" {
+			check, err = strconv.ParseBool(raw)
+			if err != nil {
+				return extensions.Table{}, fmt.Errorf("check mode must be true or false")
+			}
+		}
+	}
+	module := strings.TrimSpace(values["module"])
+	if title == runPing {
+		module = "ping"
+	}
+	extra := slices.Concat(settings.ExtraArgs, strings.Fields(values["extra-args"]))
+
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	go func() {
+		// Once prompting is done, the next message should be EOF from a canceled host.
+		_ = decoder.Decode(new(json.RawMessage))
+		cancel()
+	}()
+	if err := encoder.Encode(map[string]string{"type": "progress", "message": title}); err != nil {
+		return extensions.Table{}, err
+	}
+
+	runner := ansible.NewRunner()
+	runner.SetEnv(settings.Env)
+	var mu sync.Mutex
+	lines := 0
+	stream := func(line string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if lines < 192 {
+			line = extensions.PlainText(line)
+			if len(line) > 1024 {
+				line = line[:1024]
+			}
+			if err := encoder.Encode(map[string]string{"type": "progress", "message": line}); err != nil {
+				cancel()
+			}
+		}
+		lines++
+	}
+
+	var command ansible.CommandResult
+	if title == runPlaybook {
+		command = runner.RunPlaybookInventory(ctx, inventory, ansible.PlaybookOptions{
+			PlaybookPath: playbook, Limit: limit, ExtraArgs: extra, CheckMode: check,
+		}, stream)
+	} else {
+		command = runner.RunAdhocInventory(ctx, inventory, ansible.AdhocOptions{
+			Pattern: "all", Module: module, ModuleArgs: values["module-args"], Limit: limit, ExtraArgs: extra,
+		}, stream)
+	}
+	result := extensions.Table{
+		Title: title + " · Result", Columns: []string{"Output"}, OutputView: true, RepeatOnClose: interactive,
+		Rows: [][]string{{"Duration: " + command.Duration.Round(time.Millisecond).String()}},
+	}
+	if command.Err != nil {
+		result.Title = title + " · Failed"
+		result.CommandFailed = true
+		err := command.Err
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		result.Rows = append(result.Rows, []string{err.Error()})
+	}
+	for _, line := range strings.SplitN(command.Output, "\n", 5000) {
+		result.Rows = append(result.Rows, []string{line})
+	}
+	return result, nil
+}
+
+func automationForm(title string, hosts []ansible.InventoryHost, limit string) []extensions.FormField {
+	fields := make([]extensions.FormField, 0, 7)
+	timeout := "5m"
+	switch title {
+	case runPlaybook:
+		timeout = "20m"
+		fields = append(fields, extensions.FormField{ID: "playbook", Label: "Playbook"},
+			extensions.FormField{ID: "check", Label: "Check Mode", Value: "false", Choices: []string{"false", "true"}})
+	case runAdhoc:
+		fields = append(fields, extensions.FormField{ID: "module", Label: "Module", Value: "command"},
+			extensions.FormField{ID: "module-args", Label: "Module Args"})
+	}
+	targets := []string{"Custom limit or scope"}
+	for _, host := range hosts {
+		if len(targets) == 32 {
+			break
+		}
+		if len(host.Alias) <= 128 {
+			targets = append(targets, host.Alias)
+		}
+	}
+	return append(fields,
+		extensions.FormField{ID: "scope", Label: "Scope", Value: "limit", Choices: []string{"limit", "all", "nodes", "guests"}},
+		extensions.FormField{ID: "limit", Label: "Limit", Value: limit},
+		extensions.FormField{ID: "target", Label: "Target", Value: targets[0], Choices: targets},
+		extensions.FormField{ID: "extra-args", Label: "Extra Args"},
+		extensions.FormField{ID: "timeout", Label: "Timeout", Value: timeout},
+	)
+}
+
+func runLimit(values map[string]string) (string, error) {
+	if target := values["target"]; target != "" && target != "Custom limit or scope" {
+		return target, nil
+	}
+	switch values["scope"] {
+	case "", "limit":
+		if limit := strings.TrimSpace(values["limit"]); limit != "" {
+			return limit, nil
+		}
+		return "all", nil
+	case "all":
+		return "all", nil
+	case "nodes":
+		return "proxmox_nodes", nil
+	case "guests":
+		return "proxmox_guests", nil
+	default:
+		return "", fmt.Errorf("scope must be limit, all, nodes, or guests")
+	}
+}
+
+func defaultLimit(inventory *extensions.Inventory, hosts []ansible.InventoryHost, mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "none":
+		return ""
+	case "all":
+		return "all"
+	}
+	for _, host := range hosts {
+		if guest := inventory.SelectedGuest; guest != nil && host.Vars["pvetui_kind"] == "guest" &&
+			host.Vars["pvetui_guest_id"] == strconv.Itoa(guest.ID) && host.Vars["pvetui_node"] == guest.Node &&
+			host.Vars["pvetui_source_profile"] == guest.SourceProfile {
+			return host.Alias
+		}
+		if node := inventory.SelectedNode; node != nil && host.Vars["pvetui_kind"] == "node" &&
+			host.Vars["pvetui_node"] == node.Name && host.Vars["pvetui_source_profile"] == node.SourceProfile {
+			return host.Alias
+		}
+	}
+	return ""
+}

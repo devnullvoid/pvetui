@@ -8,10 +8,20 @@
       "label": "Ansible Toolkit",
       "scope": "global",
       "cluster_inventory": true,
+      "local_tools": true,
       "host_operations": ["ui.prompt"],
       "fields": [
         {"id": "mode", "label": "Ansible Toolkit", "required": true},
-        {"id": "path", "label": "Save Inventory"}
+        {"id": "path", "label": "Save Inventory"},
+        {"id": "run-options", "label": "Run Ansible"},
+        {"id": "playbook", "label": "Playbook", "cli_only": true},
+        {"id": "module", "label": "Module", "cli_only": true},
+        {"id": "module-args", "label": "Module Args", "cli_only": true},
+        {"id": "limit", "label": "Limit", "cli_only": true},
+        {"id": "scope", "label": "Scope", "cli_only": true},
+        {"id": "timeout", "label": "Timeout", "cli_only": true},
+        {"id": "extra-args", "label": "Extra Args", "cli_only": true},
+        {"id": "check", "label": "Check mode", "cli_only": true}
       ]
     }
   ]
