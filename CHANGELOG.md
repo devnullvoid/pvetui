@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - **Startup connection picker**: When no default profile is set, choose a connection from a centered tree of groups and their profiles with the arrow keys, instead of typing a number. Press `f` for a fuzzy search by name, address, or user.
+- **Guest settings**: Accept fully qualified domain names such as `runner01.example.com` as a VM name or container hostname.
 
 ## [1.4.7] - 2026-12-20
 

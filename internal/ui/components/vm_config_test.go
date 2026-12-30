@@ -20,9 +20,17 @@ func TestHostnameValidation(t *testing.T) {
 		{"single digit", "1", true},
 		{"mixed case", "TestVM", true},
 		{"max length", "a" + strings.Repeat("b", 62), true}, // 63 characters
+		{"fqdn", "runner01.example.com", true},
+		{"fqdn over 63 characters", strings.Repeat("a", 40) + "." + strings.Repeat("b", 40), true},
+		{"fqdn max length", strings.Repeat("a.", 126) + "a", true}, // 253 characters
 
 		// Invalid hostnames
+		{"fqdn too long", strings.Repeat("a.", 126) + "aa", false}, // 254 characters
 		{"empty string", "", false},
+		{"leading dot", ".example.com", false},
+		{"trailing dot", "example.com.", false},
+		{"empty label", "runner01..com", false},
+		{"label ends with hyphen", "runner01-.example.com", false},
 		{"starts with hyphen", "-test", false},
 		{"ends with hyphen", "test-", false},
 		{"starts and ends with hyphen", "-test-", false},
@@ -36,9 +44,9 @@ func TestHostnameValidation(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := isValidHostname(tt.hostname)
+			result := isValidDomainName(tt.hostname)
 			if result != tt.expected {
-				t.Errorf("isValidHostname(%q) = %v, want %v", tt.hostname, result, tt.expected)
+				t.Errorf("isValidDomainName(%q) = %v, want %v", tt.hostname, result, tt.expected)
 			}
 		})
 	}
@@ -58,12 +66,12 @@ func TestHostnameCharValidation(t *testing.T) {
 		{"digit 0", '0', true},
 		{"digit 9", '9', true},
 		{"hyphen", '-', true},
+		{"period", '.', true},
 
 		// Invalid characters
 		{"underscore", '_', false},
 		{"space", ' ', false},
 		{"at symbol", '@', false},
-		{"period", '.', false},
 		{"exclamation", '!', false},
 		{"hash", '#', false},
 		{"dollar", '$', false},
