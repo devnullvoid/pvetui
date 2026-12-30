@@ -75,8 +75,8 @@ type FormField struct {
 // CommunityScriptInstallOperation requests a terminal install on the resolved target.
 const CommunityScriptInstallOperation = "community-scripts.install"
 
-// CommunityScriptUpdateOperation runs the guest's existing updater.
-const CommunityScriptUpdateOperation = "community-scripts.update"
+// TargetTerminalOperation opens a terminal for a command on the resolved target.
+const TargetTerminalOperation = "target.terminal"
 
 // PromptsForValues reports whether the action can ask for its declared fields during execution.
 func (a Action) PromptsForValues() bool {
@@ -176,8 +176,8 @@ func ReadManifest(dir string) (Manifest, error) {
 			return Manifest{}, fmt.Errorf("guest_agent_status requires node guest inventory")
 		}
 		for _, operation := range action.HostOperations {
-			if operation == commandRunOperation && action.Scope == "global" {
-				return Manifest{}, fmt.Errorf("commands.run requires node or guest scope")
+			if (operation == commandRunOperation || operation == targetExecOperation) && action.Scope == "global" {
+				return Manifest{}, fmt.Errorf("%s requires node or guest scope", operation)
 			}
 			if operation == CommunityScriptDefaultsOperation {
 				if manifest.ID != "community-scripts" || action.Scope != "global" || !action.Profiles {
@@ -185,8 +185,8 @@ func ReadManifest(dir string) (Manifest, error) {
 				}
 				continue
 			}
-			if operation == CommunityScriptUpdateOperation {
-				if manifest.ID != "community-scripts" || action.Scope != "guest" || action.GuestType != "lxc" {
+			if operation == TargetTerminalOperation {
+				if action.Scope != "node" && (action.Scope != "guest" || action.GuestType != "lxc") {
 					return Manifest{}, fmt.Errorf("invalid scope or package for %s", operation)
 				}
 				continue
@@ -197,7 +197,7 @@ func ReadManifest(dir string) (Manifest, error) {
 				}
 				continue
 			}
-			if operation != "node.guests" && operation != commandRunOperation && operation != promptOperation {
+			if operation != "node.guests" && operation != commandRunOperation && operation != targetExecOperation && operation != promptOperation {
 				return Manifest{}, fmt.Errorf("unsupported host operation %q", operation)
 			}
 		}
@@ -225,17 +225,9 @@ func PackageDir(id string) (string, error) {
 	return filepath.Join(Directory(), id), nil
 }
 
-// CanonicalID resolves configuration aliases retained for existing users.
-func CanonicalID(id string) string {
-	if id == "demo-guest-list" {
-		return "guest-insights"
-	}
-	return id
-}
-
 // Enabled reports whether the package was explicitly enabled.
 func Enabled(ids []string, id string) bool {
-	return slices.ContainsFunc(ids, func(configured string) bool { return CanonicalID(configured) == id })
+	return slices.Contains(ids, id)
 }
 
 // FindAction returns the action advertised under id.

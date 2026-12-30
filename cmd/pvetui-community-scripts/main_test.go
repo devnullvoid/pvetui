@@ -141,8 +141,20 @@ func TestUpdateConfirmsTaggedLXCWithoutFetchingCatalog(t *testing.T) {
 	var out bytes.Buffer
 	err := report(in, &out, nil, nil)
 	if err != nil || !strings.Contains(out.String(), "Target LXC: demo (ID 123)") ||
-		!strings.Contains(out.String(), `"operation":"community-scripts.update"`) ||
+		!strings.Contains(out.String(), `"operation":"target.terminal"`) ||
 		!strings.Contains(out.String(), "Update command finished") {
 		t.Fatalf("unexpected update flow: %s, %v", &out, err)
+	}
+}
+
+func TestCLIUpdateRequestsTerminalWithoutTUIPrompt(t *testing.T) {
+	in := strings.NewReader(`{"protocol_version":1,"action":"install-guest","input":{"values":{"update":"yes"},"node":"pve2","guest":{"id":123,"type":"lxc","status":"running","tags":"community-script"}}}
+{"type":"host_response","id":"update","result":true}
+`)
+	var out bytes.Buffer
+	err := report(in, &out, nil, nil)
+	if err != nil || strings.Contains(out.String(), `"operation":"ui.prompt"`) ||
+		!strings.Contains(out.String(), `"operation":"target.terminal"`) || !strings.Contains(out.String(), "Update command finished") {
+		t.Fatalf("unexpected CLI update flow: %s, %v", &out, err)
 	}
 }

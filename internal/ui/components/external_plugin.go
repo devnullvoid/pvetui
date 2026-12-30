@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"time"
 
 	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/internal/ui/utils"
 	"github.com/devnullvoid/pvetui/pkg/api"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -60,7 +62,7 @@ func (p *externalPlugin) Initialize(ctx context.Context, app *App, registrar Plu
 		case "node":
 			registrar.RegisterNodeAction(NodeAction{ID: id, Label: label, Shortcut: action.MenuShortcut(),
 				IsAvailable: func(node *api.Node) bool {
-					return !action.RunsCommand() || node != nil && node.Online
+					return !action.NeedsTargetExecution() || node != nil && node.Online
 				},
 				Handler: func(ctx context.Context, app *App, node *api.Node) error {
 					p.run(ctx, app, action, node, nil)
@@ -73,7 +75,7 @@ func (p *externalPlugin) Initialize(ctx context.Context, app *App, registrar Plu
 					if node == nil || vm == nil || action.GuestType != "" && action.GuestType != vm.Type {
 						return false
 					}
-					return !action.RunsCommand() || node.Online && !vm.Template &&
+					return !action.NeedsTargetExecution() || node.Online && !vm.Template &&
 						(vm.Type == api.VMTypeLXC || vm.Type == api.VMTypeQemu && vm.AgentEnabled && vm.AgentRunning)
 				},
 				Handler: func(ctx context.Context, app *App, node *api.Node, vm *api.VM) error {
@@ -92,9 +94,9 @@ func (p *externalPlugin) run(ctx context.Context, app *App, action extensions.Ac
 		input.Profiles = slices.Sorted(maps.Keys(app.Config().Profiles))
 	}
 	var client *api.Client
-	if vm != nil && action.RunsCommand() {
+	if vm != nil && action.NeedsTargetExecution() {
 		client, _ = app.getClientForVM(vm)
-	} else if node != nil && (action.NeedsNodeGuests() || action.RunsCommand()) {
+	} else if node != nil && (action.NeedsNodeGuests() || action.NeedsTargetExecution()) {
 		client, _ = app.getClientForNode(node)
 	}
 	address := ""
@@ -159,12 +161,18 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 		if slices.Contains(action.HostOperations, extensions.CommunityScriptDefaultsOperation) {
 			host.CommunityScriptDefaults = app.externalCommunityScriptDefaults
 		}
-		if slices.Contains(action.HostOperations, extensions.CommunityScriptUpdateOperation) {
-			host.UpdateCommunityScript = func(ctx context.Context) error {
+		if slices.Contains(action.HostOperations, extensions.TargetTerminalOperation) {
+			host.Terminal = func(ctx context.Context, command string) error {
 				if changed {
 					return fmt.Errorf("this session already ran a Community Scripts operation")
 				}
-				err := app.updateExternalCommunityScript(ctx, input, address)
+				err := app.runExternalTerminal(ctx, func() error {
+					err := extensions.RunTargetTerminal(ctx, app.Config(), input, address, command, os.Stdout)
+					if ctx.Err() == nil {
+						utils.WaitForEnterToReturn(err, "Command finished. Review the terminal output for the result.", "Command failed.")
+					}
+					return err
+				})
 				changed = err == nil
 				return err
 			}
@@ -279,4 +287,18 @@ func (a *App) closeExternalPage(page string, focus tview.Primitive) {
 	if focus != nil {
 		a.SetFocus(focus)
 	}
+}
+
+func (a *App) runExternalTerminal(ctx context.Context, run func() error) error {
+	var terminalErr error
+	a.QueueUpdateDraw(func() {
+		if terminalErr = ctx.Err(); terminalErr != nil {
+			return
+		}
+		if !a.Suspend(func() { terminalErr = run() }) {
+			terminalErr = fmt.Errorf("could not hand terminal control to SSH")
+		}
+	})
+	a.Sync()
+	return terminalErr
 }

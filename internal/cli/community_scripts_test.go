@@ -11,6 +11,14 @@ import (
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
 
+func TestCommunityScriptsCatalogRequiresExternalPackage(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("APPDATA", dir)
+	_, err := runCommunityScriptCatalog(t.Context(), core.CatalogRequest{Mode: "search"})
+	require.ErrorContains(t, err, "community-scripts plugin is not installed")
+}
+
 func TestExplicitCommunityScriptCannotSkipVerification(t *testing.T) {
 	_, err := resolveCommunityScriptInstall("ct/netalertx", true)
 	require.ErrorContains(t, err, "require URL verification")

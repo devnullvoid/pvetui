@@ -20,6 +20,16 @@ GO_BUILD_FLAGS := -installsuffix cgo \
 	$(if $(filter 1 true yes,$(REBUILD)),-a,) \
 	$(if $(filter 1 true yes,$(TRIMPATH)),-trimpath,)
 
+# Local external plugin packages
+PLUGIN_SOURCES := $(wildcard cmd/pvetui-*/manifest.json)
+PLUGIN_BUILD_DIR := bin/plugins/$(GOOS)-$(GOARCH)
+PLUGIN_EXE := $(if $(filter windows,$(GOOS)),.exe)
+ifeq ($(OS),Windows_NT)
+PLUGIN_DIR ?= $(if $(APPDATA),$(APPDATA),$(HOME)/AppData/Roaming)/pvetui/plugins
+else
+PLUGIN_DIR ?= $(if $(XDG_CONFIG_HOME),$(XDG_CONFIG_HOME),$(HOME)/.config)/pvetui/plugins
+endif
+
 # Package lists (computed once)
 PKGS_ALL := $(shell go list ./...)
 PKGS_NO_EXAMPLES := $(filter-out %/examples,$(PKGS_ALL))
@@ -76,6 +86,24 @@ build-fast: ## Fast local build (skip version ldflags)
 	@printf "$(GREEN)Building $(APP_NAME) (fast)...$(NC)\n"
 	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build $(GO_BUILD_FLAGS) \
 		-o ./bin/$(APP_NAME) ./cmd/pvetui
+
+.PHONY: build-plugins install-plugins
+build-plugins: ## Build external plugins into bin/plugins
+	@set -e; for manifest in $(PLUGIN_SOURCES); do \
+		src=$${manifest%/manifest.json}; name=$${src##*/}; id=$${name#pvetui-}; \
+		dest="$(PLUGIN_BUILD_DIR)/$$id"; mkdir -p "$$dest"; \
+		CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build $(GO_BUILD_FLAGS) \
+			-o "$$dest/pvetui-plugin-$$id$(PLUGIN_EXE)" "./$$src"; \
+		cp "$$manifest" "$$dest/manifest.json"; \
+	done
+
+install-plugins: build-plugins ## Install external plugins into PLUGIN_DIR
+	@set -e; for manifest in $(PLUGIN_SOURCES); do \
+		src=$${manifest%/manifest.json}; name=$${src##*/}; id=$${name#pvetui-}; \
+		dest="$(PLUGIN_DIR)/$$id"; mkdir -p "$$dest"; \
+		install -m 0755 "$(PLUGIN_BUILD_DIR)/$$id/pvetui-plugin-$$id$(PLUGIN_EXE)" "$$dest/"; \
+		install -m 0644 "$(PLUGIN_BUILD_DIR)/$$id/manifest.json" "$$dest/"; \
+	done
 
 install: ## Build and install the application from source
 	@printf "$(GREEN)Building and installing $(APP_NAME) from source...$(NC)\n"

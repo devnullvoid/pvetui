@@ -235,12 +235,15 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 			delete(input.Values, "settings")
 			return commandHost.CommunityScriptDefaults(profile, values, event.Save)
 		}
-		if operation == CommunityScriptUpdateOperation {
-			if commandHost.UpdateCommunityScript == nil || input.Values["update-choice"] != "Run update" {
-				return nil, fmt.Errorf("confirm the interactive Community Scripts update first")
+		if operation == TargetTerminalOperation {
+			if commandHost.Terminal == nil {
+				return nil, fmt.Errorf("interactive target execution is unavailable")
 			}
-			delete(input.Values, "update-choice")
-			if err := commandHost.UpdateCommunityScript(ctx); err != nil {
+			if commandRequested {
+				return nil, fmt.Errorf("command execution is limited to one request per action")
+			}
+			commandRequested = true
+			if err := commandHost.Terminal(ctx, event.Command); err != nil {
 				return nil, err
 			}
 			return true, nil
@@ -261,6 +264,13 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 				return nil, err
 			}
 			return true, nil
+		}
+		if operation == targetExecOperation {
+			if commandRequested {
+				return nil, fmt.Errorf("command execution is limited to one request per action")
+			}
+			commandRequested = true
+			return runTargetCommand(ctx, input, action.Scope, commandHost, event.Command, true)
 		}
 		if operation == commandRunOperation {
 			if err := action.ValidateValues(input.Values); err != nil {

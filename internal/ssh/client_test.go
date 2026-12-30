@@ -2,6 +2,7 @@ package ssh
 
 import (
 	"context"
+	"io"
 	"os/exec"
 	"testing"
 
@@ -225,4 +226,15 @@ func TestExecuteQemuShellWithKeyfile(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "ssh", me.lastName)
 	require.Equal(t, []string{"-i", "/home/test/.ssh/id_vm", "-o", "IdentitiesOnly=yes", "vmuser@192.0.2.10"}, me.lastArgs)
+}
+
+func TestExecuteTargetTerminalScopesGuestCommand(t *testing.T) {
+	executor := &mockExecutor{}
+	err := ExecuteTargetTerminal(t.Context(), executor, "operator", "192.0.2.1", config.SSHJumpHost{}, "/tmp/key", 104, "printf '%s' ok", io.Discard)
+	require.NoError(t, err)
+	require.Equal(t, "ssh", executor.lastName)
+	require.Equal(t, []string{
+		"-t", "-i", "/tmp/key", "-o", "IdentitiesOnly=yes", "operator@192.0.2.1",
+		"sudo pct exec 104 --keep-env 0 -- /bin/sh -c 'printf '\\''%s'\\'' ok'",
+	}, executor.lastArgs)
 }

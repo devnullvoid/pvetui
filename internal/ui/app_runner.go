@@ -36,11 +36,6 @@ func RunApp(ctx context.Context, client *api.Client, cfg *config.Config, configP
 	}
 	app.SetPluginCatalog(catalog)
 
-	for i, id := range missing {
-		if id == "guest-insights" || id == "command-runner" {
-			missing[i] = id + " (install the external package)"
-		}
-	}
 	if len(missing) > 0 {
 		fmt.Println(display.IconText("⚠️", fmt.Sprintf("Unavailable plugins: %s", strings.Join(missing, ", ")), cfg.ShowIcons))
 	}

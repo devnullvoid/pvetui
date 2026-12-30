@@ -3,11 +3,13 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/pkg/api"
@@ -58,7 +60,7 @@ func newPluginRunCmd() *cobra.Command {
 }
 
 func runPluginAction(cmd *cobra.Command, args []string) error {
-	dir, err := extensions.PackageDir(extensions.CanonicalID(args[0]))
+	dir, err := extensions.PackageDir(args[0])
 	if err != nil {
 		return err
 	}
@@ -100,7 +102,7 @@ func runPluginAction(cmd *cobra.Command, args []string) error {
 		input.Values[id] = value
 	}
 	var commandHost extensions.CommandHost
-	if action.RunsCommand() {
+	if action.NeedsTargetExecution() {
 		client, err := session.clientForVM(&api.VM{SourceProfile: input.SourceProfile})
 		if err != nil {
 			return err
@@ -121,7 +123,15 @@ func runPluginAction(cmd *cobra.Command, args []string) error {
 		}
 	}
 	runCtx := ctx
-	if action.RunsCommand() {
+	if action.OpensTargetTerminal() {
+		runCtx = cmd.Context()
+		commandHost.Terminal = func(ctx context.Context, command string) error {
+			if !term.IsTerminal(int(os.Stdin.Fd())) {
+				return fmt.Errorf("interactive target execution requires a terminal on stdin")
+			}
+			return extensions.RunTargetTerminal(ctx, session.cfg, input, commandHost.Address, command, cmd.ErrOrStderr())
+		}
+	} else if action.NeedsTargetExecution() {
 		var finish context.CancelFunc
 		runCtx, finish = context.WithTimeout(cmd.Context(), 40*time.Second)
 		defer finish()

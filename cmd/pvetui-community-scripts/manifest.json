@@ -43,7 +43,7 @@
       "host_operations": [
         "ui.prompt",
         "community-scripts.install",
-        "community-scripts.update"
+        "target.terminal"
       ],
       "fields": [
         {
@@ -69,6 +69,11 @@
         {
           "id": "update-choice",
           "label": "Update Community Scripts guest"
+        },
+        {
+          "id": "update",
+          "label": "Confirm update with yes",
+          "cli_only": true
         }
       ],
       "guest_type": "lxc"

@@ -187,7 +187,7 @@ ssh_user: root  # SSH username for command execution
 
 ## Guest Insights Plugin
 
-Guest Insights is an external package. Follow the [installation instructions](../README.md#external-guest-insights). Existing `guest-insights` and `demo-guest-list` enablement entries still apply after installation.
+Guest Insights is an external package. Follow the [installation instructions](../README.md#external-guest-insights). Use `guest-insights` in `plugins.enabled`.
 
 When enabled, Guest Insights adds an `I` shortcut (and node context menu entry) to launch a modal that shows live metrics for every guest on the selected node. The table supports filtering (`/`), sorting (`n/c/m/u/i`), toggling stopped guests (`a`), and jump-to-guest navigation (`enter`/`g`). Refresh with `r` to pull fresh CPU/memory stats, and press `enter` or `g` on a row to close the modal, switch to the Guests page, and focus the highlighted VM.
 

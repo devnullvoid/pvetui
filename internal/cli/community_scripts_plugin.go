@@ -13,7 +13,7 @@ import (
 func runCommunityScriptCatalog(ctx context.Context, request core.CatalogRequest) (core.CatalogResult, error) {
 	dir := filepath.Join(extensions.Directory(), communityScriptsPluginID)
 	if _, err := os.Lstat(dir); os.IsNotExist(err) {
-		return core.QueryCatalog(request)
+		return core.CatalogResult{}, fmt.Errorf("community-scripts plugin is not installed; install the external package in %s", dir)
 	} else if err != nil {
 		return core.CatalogResult{}, err
 	}

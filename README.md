@@ -283,7 +283,7 @@ External plugins declare their actions and text inputs in a manifest. They can s
 2. Copy `cmd/pvetui-guest-insights/manifest.json` there. Build with `go build -o /path/to/plugins/guest-insights/pvetui-plugin-guest-insights ./cmd/pvetui-guest-insights`. Use `pvetui-plugin-guest-insights.exe` on Windows.
 3. Enable `guest-insights` under `plugins.enabled`. Use the node menu in the TUI or run `pvetui plugin run guest-insights list --node NODE`. Run `pvetui plugin list` to inspect installed manifests.
 
-Guest Insights requires the external package. Existing configurations using `guest-insights` or its legacy alias `demo-guest-list` continue to enable it once installed. In the node menu, press `I` to open Guest Insights. The report starts with running guests. Press `a` to include stopped guests or `r` to refresh metrics. The Agent column shows QEMU guest-agent status and uses N/A for LXC. Sort directly with `n` (name), `c` (CPU), `m` (memory), `u` (uptime), or `i` (ID). Uptime is displayed as days, hours, and minutes. In external reports, press `/` to filter, `s` to move the sort to the next column, `S` to reverse the sort, and Enter on a guest-linked row to open that guest. Pass an initial search from the CLI with `--set search=VALUE`. Plugin progress is written to stderr so JSON output can be piped to another command. Installed native plugins run with your local user's privileges.
+Guest Insights requires the external package. Use `guest-insights` in `plugins.enabled`. Replace the old `demo-guest-list` entry if present. In the node menu, press `I` to open Guest Insights. The report starts with running guests. Press `a` to include stopped guests or `r` to refresh metrics. The Agent column shows QEMU guest-agent status and uses N/A for LXC. Sort directly with `n` (name), `c` (CPU), `m` (memory), `u` (uptime), or `i` (ID). Uptime is displayed as days, hours, and minutes. In external reports, press `/` to filter, `s` to move the sort to the next column, `S` to reverse the sort, and Enter on a guest-linked row to open that guest. Pass an initial search from the CLI with `--set search=VALUE`. Plugin progress is written to stderr so JSON output can be piped to another command. Installed native plugins run with your local user's privileges.
 
 #### External Command Runner
 
@@ -315,7 +315,7 @@ plugins:
     - "ansible"
     - "community-scripts"
     - "command-runner"
-    - "guest-insights"     # Guest Insights plugin (legacy alias: demo-guest-list)
+    - "guest-insights"     # Guest Insights plugin
 ```
 
 The Ansible plugin defaults to pvetui's generated inventory. Advanced users can set

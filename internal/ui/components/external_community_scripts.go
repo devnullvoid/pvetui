@@ -7,7 +7,6 @@ import (
 	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
-	"github.com/devnullvoid/pvetui/internal/ui/utils"
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
 
@@ -42,7 +41,7 @@ func (a *App) installExternalCommunityScript(ctx context.Context, input extensio
 		return err
 	}
 
-	return a.runCommunityScriptTerminal(ctx, func() error {
+	return a.runExternalTerminal(ctx, func() error {
 		fmt.Printf("\nInstalling %s on %s...\n", extensions.PlainText(reference), extensions.PlainText(input.Node))
 		if input.Guest != nil {
 			_, err := communityscripts.InstallScriptInLXCWithOptions(ctx, opts, input.Guest.ID)
@@ -51,40 +50,6 @@ func (a *App) installExternalCommunityScript(ctx context.Context, input extensio
 		_, err := communityscripts.InstallScriptWithOptions(ctx, opts)
 		return err
 	})
-}
-
-func (a *App) updateExternalCommunityScript(ctx context.Context, input extensions.Input, address string) error {
-	guest := input.Guest
-	if guest == nil || !communityscripts.CanUpdateLXC(guest.ID, guest.Type, guest.Status, guest.Tags, guest.Template) {
-		return fmt.Errorf("updates require a running LXC tagged as a Community Scripts guest")
-	}
-	ssh := a.Config().ResolveSSHSettings(input.SourceProfile)
-	if ssh.SSHUser == "" || address == "" {
-		return fmt.Errorf("configure the SSH user and node address before updating")
-	}
-	opts := communityscripts.InstallOptions{User: ssh.SSHUser, Host: address, Keyfile: ssh.SSHKeyfile, JumpHost: ssh.SSHJumpHost}
-	return a.runCommunityScriptTerminal(ctx, func() error {
-		fmt.Printf("\nRunning the Community Scripts updater in LXC %d on %s...\n", guest.ID, extensions.PlainText(input.Node))
-		err := communityscripts.UpdateLXC(ctx, opts, guest.ID)
-		if ctx.Err() == nil {
-			utils.WaitForEnterToReturn(err, "Update command finished. Review the output above for the result.", "Update command failed.")
-		}
-		return err
-	})
-}
-
-func (a *App) runCommunityScriptTerminal(ctx context.Context, run func() error) error {
-	var terminalErr error
-	a.QueueUpdateDraw(func() {
-		if terminalErr = ctx.Err(); terminalErr != nil {
-			return
-		}
-		if !a.Suspend(func() { terminalErr = run() }) {
-			terminalErr = fmt.Errorf("could not hand terminal control to SSH")
-		}
-	})
-	a.Sync()
-	return terminalErr
 }
 
 func (a *App) communityScriptInstallDefaults(profile string) ([]communityscripts.EnvOverride, error) {

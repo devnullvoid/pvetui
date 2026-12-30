@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/devnullvoid/pvetui/internal/config"
@@ -124,5 +125,20 @@ func TestCustomCommandRequiresExplicitSelection(t *testing.T) {
 	input.Values["custom-command"] = " "
 	if _, _, err := selectedCommand(input, "node"); err == nil {
 		t.Fatal("accepted a blank custom command")
+	}
+}
+
+func TestTargetExecutionRequiresScopedTarget(t *testing.T) {
+	action := Action{HostOperations: []string{targetExecOperation}}
+	if !action.NeedsTargetExecution() || action.RunsCommand() {
+		t.Fatal("target.exec should resolve a host without enabling the command catalog")
+	}
+	_, err := runTargetCommand(t.Context(), Input{Node: "node"}, "guest", CommandHost{}, "uptime", true)
+	if err == nil || !strings.Contains(err.Error(), "non-template guest") {
+		t.Fatalf("expected rejection of unresolved guest, got %v", err)
+	}
+	_, err = runTargetCommand(t.Context(), Input{Node: "node"}, "node", CommandHost{}, "uptime\nwhoami", true)
+	if err == nil || !strings.Contains(err.Error(), "single nonempty command line") {
+		t.Fatalf("expected rejection of multiline command, got %v", err)
 	}
 }

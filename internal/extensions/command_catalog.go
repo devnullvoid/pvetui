@@ -60,6 +60,12 @@ func describeCommandOptions(choices []PromptChoice) {
 }
 
 const commandRunOperation = "commands.run"
+const targetExecOperation = "target.exec"
+
+// NeedsTargetExecution reports whether the action needs a resolved host connection.
+func (a Action) NeedsTargetExecution() bool {
+	return a.RunsCommand() || slices.Contains(a.HostOperations, targetExecOperation) || a.OpensTargetTerminal()
+}
 
 // CustomCommandChoice is the host-provided picker entry for user-supplied commands.
 const CustomCommandChoice = "Custom Command…"
@@ -75,7 +81,7 @@ type CommandHost struct {
 	Config                  *config.Config
 	Address                 string
 	CommunityScriptDefaults func(string, string, bool) (config.CommunityScriptDefaults, error)
-	UpdateCommunityScript   func(context.Context) error
+	Terminal                func(context.Context, string) error
 	InstallCommunityScript  func(context.Context, string, bool) error
 }
 
@@ -133,7 +139,17 @@ func runSelectedCommand(ctx context.Context, input Input, scope string, host Com
 	if err != nil {
 		return nil, err
 	}
-	if host.Client == nil || host.Config == nil {
+	return runTargetCommand(ctx, input, scope, host, command, custom)
+}
+
+func runTargetCommand(ctx context.Context, input Input, scope string, host CommandHost, command string, custom bool) ([][]string, error) {
+	if strings.TrimSpace(command) == "" || len(command) > 4096 || strings.ContainsAny(command, "\x00\r\n") {
+		return nil, fmt.Errorf("execution requires a single nonempty command line of up to 4096 bytes")
+	}
+	if scope != "node" && (scope != "guest" || input.Guest == nil || input.Guest.Template) {
+		return nil, fmt.Errorf("execution requires a resolved node or non-template guest")
+	}
+	if input.Node == "" || host.Client == nil || host.Config == nil {
 		return nil, fmt.Errorf("command host connection unavailable")
 	}
 	settings := host.Config.ResolveSSHSettings(input.SourceProfile)

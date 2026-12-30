@@ -323,7 +323,7 @@ pvetui loads optional features through a plugin system. Plugins contribute UI ac
 - The `plugins.enabled` list controls which plugins are activated at startup.
 - When omitted or left empty, no plugins are loaded. Enable functionality explicitly to opt in.
 - Set `plugins.enabled: []` to keep all optional features disabled (e.g., in hardened environments).
-- Built-in plugin identifiers: `ansible`, `community-scripts`, `command-runner`, `guest-insights` (legacy alias: `demo-guest-list`).
+- Built-in plugin identifier: `ansible`. Installed package identifiers include `community-scripts`, `command-runner`, and `guest-insights`.
 - See [PLUGINS.md](PLUGINS.md) for implementation details and authoring guidance.
 
 ```yaml
@@ -332,7 +332,7 @@ plugins:
     - "ansible"            # Ansible toolkit (inventory + playbooks)
     - "community-scripts"  # Opt-in to the community script installer plugin
     - "command-runner"     # SSH command execution on hosts/guests
-    - "guest-insights"     # Optional Guest Insights plugin (legacy alias: demo-guest-list)
+    - "guest-insights"     # Optional Guest Insights plugin
   ansible:
     inventory_format: "yaml"            # "yaml" (default) or "ini"
     default_user: "ubuntu"              # Optional ansible_user override for all hosts

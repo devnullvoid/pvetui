@@ -59,6 +59,23 @@ func report(in io.Reader, out io.Writer, fetch func() ([]communityscripts.Script
 		return failure(fmt.Errorf("an LXC target is required"))
 	}
 	path := strings.TrimSpace(input.Values["path"])
+	if confirm, specified := input.Values["update"]; specified {
+		if confirm != "yes" || query != "" || path != "" || !guest {
+			return failure(fmt.Errorf("update requires a guest and --set update=yes without a query or path"))
+		}
+		target := input.Guest
+		if !communityscripts.CanUpdateLXC(target.ID, target.Type, target.Status, target.Tags, target.Template) {
+			return failure(fmt.Errorf("updates require a running LXC tagged as a Community Scripts guest"))
+		}
+		message, err := runScriptOperation(decoder, encoder, "update", extensions.TargetTerminalOperation, communityscripts.LXCUpdateCommand, false)
+		if err != nil {
+			return failure(err)
+		}
+		if message != "" {
+			return failure(fmt.Errorf("update command failed: %s", message))
+		}
+		return writeUpdateResult(encoder)
+	}
 	interactive := query == "" && path == ""
 	if interactive {
 		return browse(decoder, encoder, input, fetch, enrich, failure)
@@ -117,10 +134,7 @@ func browse(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input
 				Rows: [][]string{{"Installation completed successfully."}}, OutputView: true,
 			})
 		} else if errors.Is(result, errUpdated) {
-			result = encoder.Encode(extensions.Table{
-				Title: "Community Scripts", Columns: []string{"Status"},
-				Rows: [][]string{{"Update command finished. The upstream output shows whether an update was applied."}}, OutputView: true,
-			})
+			result = writeUpdateResult(encoder)
 		} else if result != nil {
 			result = failure(result)
 		}
@@ -274,6 +288,13 @@ func previewScript(decoder *json.Decoder, encoder *json.Encoder, script communit
 	return err
 }
 
+func writeUpdateResult(encoder *json.Encoder) error {
+	return encoder.Encode(extensions.Table{
+		Title: "Community Scripts", Columns: []string{"Status"},
+		Rows: [][]string{{"Update command finished. The upstream output shows whether an update was applied."}}, OutputView: true,
+	})
+}
+
 func previewUpdate(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input) error {
 	guest := input.Guest
 	preview := fmt.Sprintf("Target LXC: %s (ID %d)\nTarget node: %s\nConnection profile: %s\n\nRun the updater already installed in this container. Review any prompts and advisories in the SSH session.", guest.Name, guest.ID, input.Node, input.SourceProfile)
@@ -284,7 +305,7 @@ func previewUpdate(decoder *json.Decoder, encoder *json.Encoder, input extension
 	if choice != "Run update" {
 		return fmt.Errorf("invalid update choice")
 	}
-	failure, err := runScriptOperation(decoder, encoder, "update", extensions.CommunityScriptUpdateOperation, "", false)
+	failure, err := runScriptOperation(decoder, encoder, "update", extensions.TargetTerminalOperation, communityscripts.LXCUpdateCommand, false)
 	if err != nil {
 		return err
 	}
@@ -297,7 +318,9 @@ func previewUpdate(decoder *json.Decoder, encoder *json.Encoder, input extension
 
 func runScriptOperation(decoder *json.Decoder, encoder *json.Encoder, id, operation, reference string, defaults bool) (string, error) {
 	request := map[string]any{"type": "host_request", "id": id, "operation": operation}
-	if reference != "" {
+	if operation == extensions.TargetTerminalOperation {
+		request["command"] = reference
+	} else if reference != "" {
 		request["reference"] = reference
 		request["profile_defaults"] = defaults
 	}

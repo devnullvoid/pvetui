@@ -2,21 +2,18 @@ package plugins
 
 import (
 	"path/filepath"
-	"slices"
 	"sort"
 
 	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/ui/components"
 	"github.com/devnullvoid/pvetui/internal/ui/plugins/ansible"
-	"github.com/devnullvoid/pvetui/internal/ui/plugins/communityscripts"
 )
 
 type factory func() components.Plugin
 
 var registry = map[string]factory{
-	ansible.PluginID:          func() components.Plugin { return ansible.New() },
-	communityscripts.PluginID: func() components.Plugin { return communityscripts.New() },
+	ansible.PluginID: func() components.Plugin { return ansible.New() },
 }
 
 // EnabledFromConfig resolves the builtin plugins enabled by the configuration.
@@ -29,15 +26,11 @@ func WithInstalled(cfg *config.Config, manifests []extensions.Manifest) ([]compo
 	external := make(map[string]components.Plugin)
 	metadata := AvailableMetadata()
 	for _, manifest := range manifests {
-		_, builtIn := registry[manifest.ID]
-		if builtIn && manifest.ID != communityscripts.PluginID || extensions.CanonicalID(manifest.ID) != manifest.ID {
+		if _, builtIn := registry[manifest.ID]; builtIn {
 			continue
 		}
 		instance := components.NewExternalPlugin(manifest, filepath.Join(extensions.Directory(), manifest.ID))
 		external[manifest.ID] = instance
-		if builtIn {
-			metadata = slices.DeleteFunc(metadata, func(info Info) bool { return info.ID == manifest.ID })
-		}
 		metadata = append(metadata, Info{ID: manifest.ID, Name: instance.Name(), Description: instance.Description()})
 	}
 	sort.Slice(metadata, func(i, j int) bool { return metadata[i].Name < metadata[j].Name })
@@ -54,8 +47,6 @@ func resolveWithInstalled(ids []string, external map[string]components.Plugin) (
 		if id == "" {
 			continue
 		}
-
-		id = extensions.CanonicalID(id)
 
 		if _, exists := seen[id]; exists {
 			continue

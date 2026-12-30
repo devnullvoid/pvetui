@@ -75,9 +75,9 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 	timeout := 30 * time.Second
 	if action.PromptsForValues() && host != nil {
 		timeout = 5 * time.Minute
-		if slices.Contains(action.HostOperations, CommunityScriptInstallOperation) {
-			timeout = 30 * time.Minute
-		}
+	}
+	if host != nil && (slices.Contains(action.HostOperations, CommunityScriptInstallOperation) || action.OpensTargetTerminal()) {
+		timeout = 30 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -155,6 +155,7 @@ type pluginEvent struct {
 	ID        string          `json:"id"`
 	Operation string          `json:"operation"`
 	Field     string          `json:"field"`
+	Command   string          `json:"command"`
 	Reference string          `json:"reference"`
 	Defaults  bool            `json:"profile_defaults"`
 	Form      []FormField     `json:"form"`
