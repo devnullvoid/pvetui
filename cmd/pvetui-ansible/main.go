@@ -38,6 +38,8 @@ type inventorySettings struct {
 	DefaultPassword   string                        `yaml:"default_password"`
 	SSHPrivateKeyFile string                        `yaml:"ssh_private_key_file"`
 	DefaultLimitMode  string                        `yaml:"default_limit_mode"`
+	AskPass           bool                          `yaml:"ask_pass"`
+	AskBecomePass     bool                          `yaml:"ask_become_pass"`
 	ExtraArgs         []string                      `yaml:"extra_args"`
 	Env               map[string]string             `yaml:"env"`
 }

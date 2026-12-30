@@ -192,6 +192,24 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 				return err
 			}
 		}
+		if action.OpensLocalTerminal() {
+			host.LocalTerminal = func(ctx context.Context, request extensions.LocalTerminalRequest) (extensions.LocalTerminalResult, error) {
+				var result extensions.LocalTerminalResult
+				err := app.runExternalTerminal(ctx, func() error {
+					var err error
+					result, err = extensions.RunLocalTerminal(ctx, request, os.Stdin, os.Stdout)
+					if ctx.Err() == nil {
+						status := err
+						if status == nil && result.ExitCode != 0 {
+							status = fmt.Errorf("terminal exit code %d", result.ExitCode)
+						}
+						utils.WaitForEnterToReturn(status, "Command finished. Review the terminal output for the result.", "Command failed")
+					}
+					return err
+				})
+				return result, err
+			}
+		}
 		var recent []string
 		result, err := extensions.RunTable(runCtx, p.dir, action, input, func(message string) {
 			if runCtx.Err() == nil {
@@ -300,7 +318,7 @@ func (a *App) runExternalTerminal(ctx context.Context, run func() error) error {
 			return
 		}
 		if !a.Suspend(func() { terminalErr = run() }) {
-			terminalErr = fmt.Errorf("could not hand terminal control to SSH")
+			terminalErr = fmt.Errorf("could not hand control to the terminal")
 		}
 	})
 	a.Sync()

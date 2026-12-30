@@ -222,6 +222,21 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 			}
 			return promptValue(ctx, dir, action, &input, event, prompt)
 		}
+		if operation == LocalTerminalOperation {
+			if commandHost.LocalTerminal == nil || event.LocalTerminal == nil {
+				return nil, fmt.Errorf("interactive local execution is unavailable")
+			}
+			if commandRequested {
+				return nil, fmt.Errorf("command execution is limited to one request per action")
+			}
+			if err := event.LocalTerminal.validate(); err != nil {
+				return nil, err
+			}
+			commandRequested = true
+			result, err := commandHost.LocalTerminal(ctx, *event.LocalTerminal)
+			commandFailed = err != nil || result.ExitCode != 0
+			return result, err
+		}
 		if operation == TargetTerminalOperation {
 			if commandHost.Terminal == nil {
 				return nil, fmt.Errorf("interactive target execution is unavailable")

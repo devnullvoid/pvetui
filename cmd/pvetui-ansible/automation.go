@@ -84,7 +84,18 @@ func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input extension
 	if title == runPing {
 		module = "ping"
 	}
-	extra := slices.Concat(settings.ExtraArgs, strings.Fields(values["extra-args"]))
+	extra := slices.Clone(settings.ExtraArgs)
+	if settings.AskPass {
+		extra = append(extra, "--ask-pass")
+	}
+	if settings.AskBecomePass {
+		extra = append(extra, "--ask-become-pass")
+	}
+	extra = append(extra, strings.Fields(values["extra-args"])...)
+	terminal, err := automationTerminal(values["terminal"], extra)
+	if err != nil {
+		return extensions.Table{}, err
+	}
 
 	if inventory.Source == ansible.InventorySourceProxmox {
 		inventory, err = resolveDynamicInventory(decoder, encoder, input.Inventory, settings, true)
@@ -92,18 +103,19 @@ func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input extension
 			return extensions.Table{}, err
 		}
 	}
+	adhoc := ansible.AdhocOptions{Pattern: "all", Module: module, ModuleArgs: values["module-args"], Limit: limit, ExtraArgs: extra}
+	playbookOptions := ansible.PlaybookOptions{PlaybookPath: playbook, Limit: limit, ExtraArgs: extra, CheckMode: check}
+	if terminal {
+		return terminalAutomation(decoder, encoder, title, timeout, interactive, inventory, settings, adhoc, playbookOptions)
+	}
 	return runWithOutput(decoder, encoder, title, timeout, interactive, dynamicSecrets(inventory, settings),
 		func(ctx context.Context, stream ansible.OutputLineHandler) ansible.CommandResult {
 			runner := ansible.NewRunner()
 			runner.SetEnv(settings.Env)
 			if title == runPlaybook {
-				return runner.RunPlaybookInventory(ctx, inventory, ansible.PlaybookOptions{
-					PlaybookPath: playbook, Limit: limit, ExtraArgs: extra, CheckMode: check,
-				}, stream)
+				return runner.RunPlaybookInventory(ctx, inventory, playbookOptions, stream)
 			}
-			return runner.RunAdhocInventory(ctx, inventory, ansible.AdhocOptions{
-				Pattern: "all", Module: module, ModuleArgs: values["module-args"], Limit: limit, ExtraArgs: extra,
-			}, stream)
+			return runner.RunAdhocInventory(ctx, inventory, adhoc, stream)
 		})
 }
 
@@ -167,7 +179,7 @@ func runWithOutput(decoder *json.Decoder, encoder *json.Encoder, title string, t
 }
 
 func automationForm(title string, hosts []ansible.InventoryHost, limit string) []extensions.FormField {
-	fields := make([]extensions.FormField, 0, 7)
+	fields := make([]extensions.FormField, 0, 8)
 	timeout := "5m"
 	switch title {
 	case runPlaybook:
@@ -193,6 +205,7 @@ func automationForm(title string, hosts []ansible.InventoryHost, limit string) [
 		extensions.FormField{ID: "target", Label: "Target", Value: targets[0], Choices: targets},
 		extensions.FormField{ID: "extra-args", Label: "Extra Args"},
 		extensions.FormField{ID: "timeout", Label: "Timeout", Value: timeout},
+		extensions.FormField{ID: "terminal", Label: "Terminal", Value: "auto", Choices: []string{"auto", "true", "false"}},
 	)
 }
 

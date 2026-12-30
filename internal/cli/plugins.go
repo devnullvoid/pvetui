@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -160,7 +161,14 @@ func runPluginAction(cmd *cobra.Command, args []string) error {
 	}
 	runCtx := ctx
 	if action.LocalTools {
-		runCtx = cmd.Context()
+		var stop func()
+		runCtx, stop = signal.NotifyContext(cmd.Context(), os.Interrupt)
+		defer stop()
+	}
+	if action.OpensLocalTerminal() {
+		commandHost.LocalTerminal = func(ctx context.Context, request extensions.LocalTerminalRequest) (extensions.LocalTerminalResult, error) {
+			return extensions.RunLocalTerminal(ctx, request, os.Stdin, cmd.ErrOrStderr())
+		}
 	}
 	if action.OpensTargetTerminal() {
 		runCtx = cmd.Context()

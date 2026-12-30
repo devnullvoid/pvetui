@@ -92,6 +92,7 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 	}
 	defer func() { _ = stdin.Close() }()
 	if action.LocalTools {
+		isolateLocalPlugin(cmd)
 		cmd.Dir = ""
 		cmd.Env = localToolEnv()
 		cmd.Cancel = stdin.Close
@@ -170,6 +171,7 @@ func pluginExecutable(dir, id string) (string, error) {
 }
 
 type pluginEvent struct {
+	LocalTerminal      *LocalTerminalRequest `json:"terminal"`
 	Type               string                `json:"type"`
 	Message            string                `json:"message"`
 	ID                 string                `json:"id"`

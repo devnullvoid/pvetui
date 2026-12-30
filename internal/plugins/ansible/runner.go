@@ -133,19 +133,25 @@ func (r *Runner) RunAdhocInventory(
 	opts AdhocOptions,
 	handler OutputLineHandler,
 ) CommandResult {
-	module := strings.TrimSpace(opts.Module)
-	if module == "" {
-		return CommandResult{Err: fmt.Errorf("module is required")}
-	}
-
-	inventoryPath, cleanup, err := writeTempInventoryResult(inventory)
+	args, cleanup, err := PrepareAdhocInventory(inventory, opts)
 	if err != nil {
-		return CommandResult{Err: fmt.Errorf("create temp inventory: %w", err)}
+		return CommandResult{Err: err}
 	}
 	defer cleanup()
-
-	args := buildAdhocArgs(inventoryPath, opts)
 	return runAnsibleCommand(ctx, mergeEnvMap(r.env, inventory.Env), args, handler)
+}
+
+// PrepareAdhocInventory builds argv and stages the inventory for an ad-hoc command.
+// The caller must invoke the returned cleanup after the tool exits.
+func PrepareAdhocInventory(inventory InventoryResult, opts AdhocOptions) (args []string, cleanup func(), err error) {
+	if strings.TrimSpace(opts.Module) == "" {
+		return nil, nil, fmt.Errorf("module is required")
+	}
+	path, cleanup, err := writeTempInventoryResult(inventory)
+	if err != nil {
+		return nil, nil, fmt.Errorf("create temp inventory: %w", err)
+	}
+	return buildAdhocArgs(path, opts), cleanup, nil
 }
 
 // RunPlaybookInventory executes ansible-playbook with an inventory source.
@@ -155,19 +161,26 @@ func (r *Runner) RunPlaybookInventory(
 	opts PlaybookOptions,
 	handler OutputLineHandler,
 ) CommandResult {
-	playbookPath := strings.TrimSpace(opts.PlaybookPath)
-	if playbookPath == "" {
-		return CommandResult{Err: fmt.Errorf("playbook path is required")}
-	}
-
-	inventoryPath, cleanup, err := writeTempInventoryResult(inventory)
+	args, cleanup, err := PreparePlaybookInventory(inventory, opts)
 	if err != nil {
-		return CommandResult{Err: fmt.Errorf("create temp inventory: %w", err)}
+		return CommandResult{Err: err}
 	}
 	defer cleanup()
-
-	args := buildPlaybookArgs(inventoryPath, playbookPath, opts)
 	return runAnsiblePlaybookCommand(ctx, mergeEnvMap(r.env, inventory.Env), args, handler)
+}
+
+// PreparePlaybookInventory stages a playbook inventory and returns argv.
+// The caller must invoke the returned cleanup after the tool exits.
+func PreparePlaybookInventory(inventory InventoryResult, opts PlaybookOptions) (args []string, cleanup func(), err error) {
+	playbookPath := strings.TrimSpace(opts.PlaybookPath)
+	if playbookPath == "" {
+		return nil, nil, fmt.Errorf("playbook path is required")
+	}
+	path, cleanup, err := writeTempInventoryResult(inventory)
+	if err != nil {
+		return nil, nil, fmt.Errorf("create temp inventory: %w", err)
+	}
+	return buildPlaybookArgs(path, playbookPath, opts), cleanup, nil
 }
 
 // AdhocOptions describes ansible ad-hoc module invocation options.

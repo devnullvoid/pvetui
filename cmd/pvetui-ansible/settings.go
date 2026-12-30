@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/devnullvoid/pvetui/internal/extensions"
@@ -29,6 +30,8 @@ func editSettings(decoder *json.Decoder, encoder *json.Encoder, dataDir string, 
 		{ID: "user", Label: "Default SSH User", Value: settings.DefaultUser},
 		{ID: "key", Label: "SSH Private Key", Value: settings.SSHPrivateKeyFile},
 		{ID: "limit", Label: "Default Limit", Value: limitMode, Choices: limits},
+		{ID: "ask-pass", Label: "Ask SSH Password", Value: strconv.FormatBool(settings.AskPass), Choices: []string{"false", "true"}},
+		{ID: "ask-become-pass", Label: "Ask Become Password", Value: strconv.FormatBool(settings.AskBecomePass), Choices: []string{"false", "true"}},
 	}
 	reply, err := toolkitPrompt(decoder, encoder, "settings-form", map[string]any{"form": fields, "allow_back": true})
 	if err != nil || reply == "" {
@@ -56,6 +59,15 @@ func editSettings(decoder *json.Decoder, encoder *json.Encoder, dataDir string, 
 		"user": "default_user", "key": "ssh_private_key_file", "limit": "default_limit_mode",
 	} {
 		existing[key] = strings.TrimSpace(values[id])
+	}
+	for id, key := range map[string]string{"ask-pass": "ask_pass", "ask-become-pass": "ask_become_pass"} {
+		if raw, supplied := values[id]; supplied {
+			value, err := strconv.ParseBool(raw)
+			if err != nil {
+				return false, fmt.Errorf("invalid %s setting", id)
+			}
+			existing[key] = value
+		}
 	}
 	updated, err := yaml.Marshal(existing)
 	if err != nil {

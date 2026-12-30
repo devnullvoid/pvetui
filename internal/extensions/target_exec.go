@@ -23,10 +23,11 @@ func (a Action) NeedsTargetExecution() bool {
 
 // CommandHost carries the host connections for an already resolved target.
 type CommandHost struct {
-	Client   *api.Client
-	Config   *config.Config
-	Address  string
-	Terminal func(context.Context, string) error
+	Client        *api.Client
+	Config        *config.Config
+	Address       string
+	Terminal      func(context.Context, string) error
+	LocalTerminal func(context.Context, LocalTerminalRequest) (LocalTerminalResult, error)
 }
 
 func runTargetCommand(ctx context.Context, input Input, scope string, host CommandHost, command string) ([][]string, error) {

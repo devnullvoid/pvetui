@@ -187,6 +187,12 @@ func ReadManifest(dir string) (Manifest, error) {
 			if operation == targetExecOperation && action.Scope == "global" {
 				return Manifest{}, fmt.Errorf("%s requires node or guest scope", operation)
 			}
+			if operation == LocalTerminalOperation {
+				if !action.LocalTools || action.StructuredResult {
+					return Manifest{}, fmt.Errorf("local.terminal requires a table action with local_tools")
+				}
+				continue
+			}
 			if operation == ProfileConnectionOperation {
 				if action.Scope != "global" || !action.LocalTools || action.StructuredResult {
 					return Manifest{}, fmt.Errorf("profile.connection requires a global table action with local_tools")

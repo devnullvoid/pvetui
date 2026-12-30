@@ -9,7 +9,7 @@
       "scope": "global",
       "cluster_inventory": true,
       "local_tools": true,
-      "host_operations": ["ui.prompt", "profile.connection"],
+      "host_operations": ["ui.prompt", "profile.connection", "local.terminal"],
       "fields": [
         {"id": "mode", "label": "Ansible Toolkit", "required": true},
         {"id": "path", "label": "Save Inventory"},
@@ -22,6 +22,7 @@
         {"id": "timeout", "label": "Timeout", "cli_only": true},
         {"id": "extra-args", "label": "Extra Args", "cli_only": true},
         {"id": "check", "label": "Check mode", "cli_only": true},
+        {"id": "terminal", "label": "Terminal mode", "cli_only": true},
         {"id": "inventory-source", "label": "Inventory source", "cli_only": true},
         {"id": "settings-form", "label": "General Settings"}
       ]

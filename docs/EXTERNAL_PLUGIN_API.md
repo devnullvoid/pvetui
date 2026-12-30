@@ -142,6 +142,17 @@ profile selector. Only request credentials for a tool that will use them
 with the same server and identity. Keep credentials out of progress,
 results, and exported files.
 
+A table action with `local_tools: true` can also declare `local.terminal`.
+Send a `host_request` with a `terminal` object containing `executable`,
+optional `args` and `env`, and `timeout_ms` between 1 and 1,800,000.
+pvetui starts the program directly in the caller’s directory and attaches
+terminal input and output. The CLI requires a TTY on stdin and sends tool
+output to stderr. The TUI suspends until the tool exits and the user returns.
+Each invocation can request one terminal or target command. The reply
+contains `exit_code` and an optional `failure` message. Ctrl+C interrupts
+the foreground run. The terminal operation forwards program output directly
+and does not retain it in the plugin result.
+
 ### Cluster inventory
 
 A global table action with `cluster_inventory: true` receives a read-only
@@ -174,7 +185,11 @@ source YAML and leaves active profile passwords and token secrets out of
 the file. Explicit endpoint and identity overrides use credentials from the
 plugin’s settings, if supplied. In the TUI, the plugin’s General Settings
 form edits the inventory source, format, style, default user, key file, and
-default limit in its own settings file.
+default limit in its own settings file. The Ask SSH Password and Ask Become
+Password settings open the terminal automatically, as do supported password
+and vault prompt flags. Use `--set terminal=true` for other interactive
+playbooks or ad hoc commands. Noninteractive runs continue to stream captured
+output.
 The TUI still selects the built-in Ansible Toolkit during the port.
 
 ## Community Scripts development preview
