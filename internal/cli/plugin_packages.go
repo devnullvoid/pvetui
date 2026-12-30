@@ -23,7 +23,7 @@ func newPluginInstallCmd() *cobra.Command {
 				if digest != "" {
 					return fmt.Errorf("--sha256 requires --file")
 				}
-				manifest, err = installRegistryPlugin(cmd, args[0], requestedVersion, yes)
+				manifest, err = changeRegistryPlugin(cmd, args[0], requestedVersion, yes, false)
 			} else {
 				if digest == "" || requestedVersion != "" {
 					return fmt.Errorf("local ZIP installation requires --sha256 and does not accept --version")
@@ -42,6 +42,27 @@ func newPluginInstallCmd() *cobra.Command {
 	cmd.Flags().StringVar(&requestedVersion, "version", "", "Select a specific registry release")
 	cmd.Flags().BoolVar(&yes, "yes", false, "Confirm registry installation")
 	_ = cmd.MarkFlagFilename("file", "zip")
+	return cmd
+}
+
+func newPluginUpdateCmd() *cobra.Command {
+	var requestedVersion string
+	var yes bool
+	cmd := &cobra.Command{
+		Use:   "update ID",
+		Short: "Update an installed registry plugin",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			manifest, err := changeRegistryPlugin(cmd, args[0], requestedVersion, yes, true)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Updated %s. Restart any open TUI session to load it.\n", manifest.ID)
+			return err
+		},
+	}
+	cmd.Flags().StringVar(&requestedVersion, "version", "", "Select a specific newer registry release")
+	cmd.Flags().BoolVar(&yes, "yes", false, "Confirm registry update")
 	return cmd
 }
 

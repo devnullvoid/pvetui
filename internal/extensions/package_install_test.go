@@ -88,7 +88,7 @@ func TestInstallRemovePackagePreservesData(t *testing.T) {
 	if err := RemovePackage(root, "demo"); err != nil {
 		t.Fatal(err)
 	}
-	if packages, err := os.ReadDir(root); err != nil || len(packages) != 0 {
+	if packages, err := os.ReadDir(root); err != nil || len(packages) != 1 || packages[0].Name() != ".package-lock" {
 		t.Fatalf("remaining files: %v, %v", packages, err)
 	}
 	install()
@@ -127,7 +127,7 @@ func TestInstallPackageRejectsInvalidArchive(t *testing.T) {
 			if _, err := InstallPackage(root, "demo", bytes.NewReader(raw), digest); err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("wanted error containing %q, got %v", test.want, err)
 			}
-			if files, err := os.ReadDir(root); !os.IsNotExist(err) && (err != nil || len(files) > 0) {
+			if files, err := os.ReadDir(root); !os.IsNotExist(err) && (err != nil || len(files) != 1 || files[0].Name() != ".package-lock") {
 				t.Fatalf("failed installation left files: %v, %v", files, err)
 			}
 			if _, err := os.Stat(filepath.Join(work, "escaped")); !os.IsNotExist(err) {

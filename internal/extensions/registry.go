@@ -43,6 +43,7 @@ func NewRegistryClient(transport http.RoundTripper) *RegistryClient {
 type RegistryIndex struct {
 	SchemaVersion int              `json:"schema_version"`
 	Plugins       []RegistryPlugin `json:"plugins"`
+	indexURL      string
 }
 
 // RegistryPlugin is a publisher's entry in a registry index.
@@ -81,6 +82,7 @@ type RegistrySelection struct {
 	Before      string        `json:"before_pvetui,omitempty"`
 	Platform    string        `json:"platform"`
 	Asset       RegistryAsset `json:"asset"`
+	indexURL    string
 }
 
 // Load fetches and validates a registry's versioned JSON index.
@@ -99,12 +101,30 @@ func (r *RegistryClient) Load(ctx context.Context, indexURL string) (RegistryInd
 	if len(data) > maxRegistryBytes {
 		return RegistryIndex{}, fmt.Errorf("plugin registry exceeds %d bytes", maxRegistryBytes)
 	}
-	return decodeRegistry(data)
+	index, err := decodeRegistry(data)
+	if err != nil {
+		return RegistryIndex{}, err
+	}
+	index.indexURL = indexURL
+	return index, nil
 }
 
 // Install downloads the selected archive and hands its verified contents to the
 // same package installer used for local archives.
 func (r *RegistryClient) Install(ctx context.Context, root string, selected RegistrySelection) (Manifest, error) {
+	return r.changePackage(ctx, root, selected, false)
+}
+
+// Update installs a newer verified release from the original registry and
+// repository, preserving the prior package if validation or activation fails.
+func (r *RegistryClient) Update(ctx context.Context, root string, selected RegistrySelection) (Manifest, error) {
+	return r.changePackage(ctx, root, selected, true)
+}
+
+func (r *RegistryClient) changePackage(ctx context.Context, root string, selected RegistrySelection, update bool) (Manifest, error) {
+	if selected.indexURL == "" {
+		return Manifest{}, fmt.Errorf("package release must come from a loaded registry")
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	res, err := r.get(ctx, selected.Asset.URL)
@@ -112,7 +132,8 @@ func (r *RegistryClient) Install(ctx context.Context, root string, selected Regi
 		return Manifest{}, fmt.Errorf("download plugin %q: %w", selected.ID, err)
 	}
 	defer func() { _ = res.Body.Close() }()
-	return InstallPackage(root, selected.ID, res.Body, selected.Asset.SHA256)
+	receipt := packageReceipt{Version: selected.Version, Index: selected.indexURL, Repository: selected.Repository}
+	return installPackage(root, selected.ID, res.Body, selected.Asset.SHA256, &receipt, update)
 }
 
 func (r *RegistryClient) get(ctx context.Context, rawURL string) (*http.Response, error) {
@@ -225,6 +246,7 @@ func (i RegistryIndex) Search(query, hostVersion, platform string) ([]RegistrySe
 		text := strings.Join([]string{plugin.ID, plugin.Name, plugin.Description, plugin.Publisher}, " ")
 		if strings.Contains(strings.ToLower(text), query) {
 			if selected, ok := plugin.selectRelease("", host, platform); ok {
+				selected.indexURL = i.indexURL
 				results = append(results, selected)
 			}
 		}
@@ -254,6 +276,7 @@ func (i RegistryIndex) Resolve(id, requestedVersion, hostVersion, platform strin
 		if !ok {
 			return RegistrySelection{}, fmt.Errorf("plugin %q has no matching release for pvetui %s on %s", id, host, platform)
 		}
+		selected.indexURL = i.indexURL
 		return selected, nil
 	}
 	return RegistrySelection{}, fmt.Errorf("plugin %q is absent from the registry", id)

@@ -17,6 +17,10 @@ const maxPackageBytes = 128 << 20
 // InstallPackage verifies a single-plugin ZIP against a trusted SHA-256 digest,
 // validates its manifest and native executable, and publishes it in root.
 func InstallPackage(root, id string, archive io.Reader, digest string) (Manifest, error) {
+	return installPackage(root, id, archive, digest, nil, false)
+}
+
+func installPackage(root, id string, archive io.Reader, digest string, receipt *packageReceipt, update bool) (Manifest, error) {
 	if !identifier.MatchString(id) || !filepath.IsLocal(id) {
 		return Manifest{}, fmt.Errorf("invalid plugin ID %q", id)
 	}
@@ -25,17 +29,32 @@ func InstallPackage(root, id string, archive io.Reader, digest string) (Manifest
 		return Manifest{}, fmt.Errorf("plugin checksum must be a 64-digit SHA-256 hex digest")
 	}
 
+	if !update {
+		if err := os.MkdirAll(root, 0o700); err != nil {
+			return Manifest{}, fmt.Errorf("create plugin directory: %w", err)
+		}
+	}
+	lock, err := lockPackageDirectory(root)
+	if err != nil {
+		return Manifest{}, err
+	}
+	defer func() { _ = lock.Close() }()
+
 	dest := filepath.Join(root, id)
-	switch _, err := os.Lstat(dest); {
-	case err == nil:
+	previous := filepath.Join(root, ".previous-"+id)
+	if err := recoverPackage(dest, previous); err != nil {
+		return Manifest{}, err
+	}
+	if update {
+		if err := checkPackageUpdate(dest, *receipt); err != nil {
+			return Manifest{}, err
+		}
+	} else if _, err := os.Lstat(dest); err == nil {
 		return Manifest{}, fmt.Errorf("plugin %q is already installed", id)
-	case !os.IsNotExist(err):
+	} else if !os.IsNotExist(err) {
 		return Manifest{}, fmt.Errorf("inspect plugin installation: %w", err)
 	}
 
-	if err := os.MkdirAll(root, 0o700); err != nil {
-		return Manifest{}, fmt.Errorf("create plugin directory: %w", err)
-	}
 	stage, err := os.MkdirTemp(root, ".install-")
 	if err != nil {
 		return Manifest{}, fmt.Errorf("stage plugin package: %w", err)
@@ -78,8 +97,13 @@ func InstallPackage(root, id string, archive io.Reader, digest string) (Manifest
 	if err := verifyPackageExecutable(dir, executableName("pvetui-plugin-"+id)); err != nil {
 		return Manifest{}, err
 	}
-	if err := os.Rename(dir, dest); err != nil {
-		return Manifest{}, fmt.Errorf("activate plugin %q: %w", id, err)
+	if receipt != nil {
+		if err := writePackageReceipt(dir, *receipt); err != nil {
+			return Manifest{}, err
+		}
+	}
+	if err := activatePackage(dir, dest, previous, update); err != nil {
+		return Manifest{}, err
 	}
 	return manifest, nil
 }
@@ -154,7 +178,16 @@ func RemovePackage(root, id string) error {
 	if !identifier.MatchString(id) || !filepath.IsLocal(id) {
 		return fmt.Errorf("invalid plugin ID %q", id)
 	}
+	lock, err := lockPackageDirectory(root)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+
 	path := filepath.Join(root, id)
+	if err := recoverPackage(path, filepath.Join(root, ".previous-"+id)); err != nil {
+		return err
+	}
 	info, err := os.Lstat(path)
 	if err != nil {
 		return fmt.Errorf("inspect installed plugin %q: %w", id, err)

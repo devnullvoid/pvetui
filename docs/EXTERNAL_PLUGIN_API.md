@@ -336,6 +336,10 @@ To install a single-plugin ZIP using pvetui, obtain its SHA-256 digest from the 
 
 Point `--registry` or `PVETUI_PLUGIN_REGISTRY` at a trusted HTTPS index. Run `pvetui plugin search [QUERY]` to see compatible stable releases for your pvetui version and platform. `pvetui plugin install ID` shows the selected version, publisher, source, and compatibility bounds. Add `--yes` to download and install the package. Use `--version VERSION` to select a specific release, including a prerelease. Registry downloads are checked using the same SHA-256 and package validation as local ZIPs. Registry entries vouch for the archive digest. Installed executables run with your privileges.
 
+Use `pvetui plugin update ID --yes` to install a newer compatible release from the original registry and repository. You can pin the new release with `--version VERSION`. Registry installs record their origin and version in the package directory. For a package installed from a ZIP or an earlier development build that lacks this record, remove the package and reinstall it from the registry. Its settings and data carry over.
+
+Updates verify and stage the new package before moving the installed directory. If activation fails, pvetui restores the previous directory. If the process is interrupted during the directory swap, the next package mutation can recover the backup. Restart any open TUI session after an update to refresh its plugin menus.
+
 The index is a public JSON document. Releases use full semantic versions. `min_pvetui` is inclusive and the optional `before_pvetui` is exclusive. Artifact keys use Go's `GOOS-GOARCH` pairs, such as `darwin-arm64`. Each artifact URL points to a single-plugin ZIP. Redirects must also use HTTPS. A pvetui binary built as unversioned `dev` needs to be rebuilt with a semantic version for compatibility selection.
 
 ```json

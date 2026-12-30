@@ -55,7 +55,7 @@ func newPluginSearchCmd() *cobra.Command {
 	}
 }
 
-func installRegistryPlugin(cmd *cobra.Command, id, requestedVersion string, yes bool) (extensions.Manifest, error) {
+func changeRegistryPlugin(cmd *cobra.Command, id, requestedVersion string, yes, update bool) (extensions.Manifest, error) {
 	registry := extensions.NewRegistryClient(nil)
 	index, err := loadPluginRegistry(cmd, registry)
 	if err != nil {
@@ -74,7 +74,10 @@ func installRegistryPlugin(cmd *cobra.Command, id, requestedVersion string, yes 
 	}
 	_, _ = fmt.Fprintln(cmd.ErrOrStderr())
 	if !yes {
-		return extensions.Manifest{}, fmt.Errorf("review the publisher and source, then pass --yes to install")
+		return extensions.Manifest{}, fmt.Errorf("review the publisher and source, then pass --yes to continue")
+	}
+	if update {
+		return registry.Update(cmd.Context(), extensions.Directory(), selected)
 	}
 	return registry.Install(cmd.Context(), extensions.Directory(), selected)
 }
