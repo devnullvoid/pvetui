@@ -20,21 +20,9 @@ func BuildBootstrapPlaybook(cfg config.AnsibleBootstrapConfig) (string, error) {
 		return "", fmt.Errorf("bootstrap uid must be a positive integer or omitted")
 	}
 
-	var keyContent string
-	if cfg.InstallAuthorizedKey {
-		keyPath := strings.TrimSpace(cfg.SSHPublicKeyFile)
-		if keyPath == "" {
-			return "", fmt.Errorf("ssh public key file is required when install_authorized_key is enabled")
-		}
-		// #nosec G304 -- path is a local, user-configured key file for bootstrap.
-		data, err := os.ReadFile(keyPath)
-		if err != nil {
-			return "", fmt.Errorf("read ssh public key file: %w", err)
-		}
-		keyContent = strings.TrimSpace(string(data))
-		if keyContent == "" {
-			return "", fmt.Errorf("ssh public key file is empty")
-		}
+	keyContent, err := BootstrapPublicKey(cfg)
+	if err != nil {
+		return "", err
 	}
 
 	password := ""
@@ -145,6 +133,28 @@ func BuildBootstrapPlaybook(cfg config.AnsibleBootstrapConfig) (string, error) {
 `, cfg.FailFast, quotedUsername, quotedUID, quotedShell, cfg.CreateHome, cfg.InstallAuthorizedKey, quotedKey, cfg.SetPassword, quotedPassword, cfg.GrantSudoNOPASSWD, quotedMode)
 
 	return playbook, nil
+}
+
+// BootstrapPublicKey reads the configured public key when installation is enabled.
+func BootstrapPublicKey(cfg config.AnsibleBootstrapConfig) (string, error) {
+	var keyContent string
+	if cfg.InstallAuthorizedKey {
+		keyPath := strings.TrimSpace(cfg.SSHPublicKeyFile)
+		if keyPath == "" {
+			return "", fmt.Errorf("ssh public key file is required when install_authorized_key is enabled")
+		}
+		// #nosec G304 -- path is a local, user-configured key file for bootstrap.
+		data, err := os.ReadFile(keyPath)
+		if err != nil {
+			return "", fmt.Errorf("read ssh public key file: %w", err)
+		}
+		keyContent = strings.TrimSpace(string(data))
+		if keyContent == "" {
+			return "", fmt.Errorf("ssh public key file is empty")
+		}
+	}
+
+	return keyContent, nil
 }
 
 // StageBootstrapPlaybook stores the generated playbook in a private temporary file.

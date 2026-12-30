@@ -175,7 +175,9 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 		promptStates := make(map[string]*externalPromptState)
 		selected := make(map[string]string)
 		changed := false
-		host := extensions.CommandHost{Client: client, Config: app.Config(), Address: address}
+		host := extensions.CommandHost{Client: client, Config: app.Config(), Address: address, ProfileClient: func(profile string) (*api.Client, error) {
+			return app.getClientForVM(&api.VM{SourceProfile: profile})
+		}}
 		if slices.Contains(action.HostOperations, extensions.TargetTerminalOperation) {
 			host.Terminal = func(ctx context.Context, command string) error {
 				if changed {

@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -151,6 +152,12 @@ func (c *SSHClientImpl) buildClientConfig(user, authValue, keyPath string) (*ssh
 }
 
 func (c *SSHClientImpl) dialHost(host string) (*ssh.Client, func(), error) {
+	return c.dialHostContext(context.Background(), host)
+}
+
+func (c *SSHClientImpl) dialHostContext(ctx context.Context, host string) (*ssh.Client, func(), error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
 	targetConfig, targetAuthCleanup, err := c.buildClientConfig(c.username, c.authValue, c.keyPath)
 	if err != nil {
 		return nil, nil, err
@@ -159,11 +166,11 @@ func (c *SSHClientImpl) dialHost(host string) (*ssh.Client, func(), error) {
 		defer targetAuthCleanup()
 	}
 
-	addr := fmt.Sprintf("%s:%d", host, c.port)
+	addr := net.JoinHostPort(host, strconv.Itoa(c.port))
 
 	if c.jumpHost.Addr == "" {
 		commandSSHLogger().Debug("SSH exec: direct dial host=%s port=%d", host, c.port)
-		client, err := ssh.Dial("tcp", addr, targetConfig)
+		client, err := dialSSHContext(ctx, addr, targetConfig)
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to connect to %s: %w", addr, err)
 		}
@@ -187,20 +194,20 @@ func (c *SSHClientImpl) dialHost(host string) (*ssh.Client, func(), error) {
 	if jumpPort == 0 {
 		jumpPort = c.port
 	}
-	jumpAddr := fmt.Sprintf("%s:%d", c.jumpHost.Addr, jumpPort)
+	jumpAddr := net.JoinHostPort(c.jumpHost.Addr, strconv.Itoa(jumpPort))
 	commandSSHLogger().Debug("SSH exec: dial via jump host=%s user=%s target=%s", jumpAddr, jumpUser, addr)
-	jumpClient, err := ssh.Dial("tcp", jumpAddr, jumpConfig)
+	jumpClient, err := dialSSHContext(ctx, jumpAddr, jumpConfig)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to connect to jump host %s: %w", jumpAddr, err)
 	}
 
-	conn, err := jumpClient.Dial("tcp", addr)
+	conn, err := jumpClient.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		_ = jumpClient.Close()
 		return nil, nil, fmt.Errorf("failed to connect to %s via jump host: %w", addr, err)
 	}
 
-	clientConn, chans, reqs, err := ssh.NewClientConn(conn, addr, targetConfig)
+	client, err := handshakeSSHContext(ctx, conn, addr, targetConfig)
 	if err != nil {
 		_ = jumpClient.Close()
 		return nil, nil, fmt.Errorf("failed to establish tunneled SSH connection to %s: %w", addr, err)
@@ -210,7 +217,31 @@ func (c *SSHClientImpl) dialHost(host string) (*ssh.Client, func(), error) {
 		_ = jumpClient.Close()
 	}
 
-	return ssh.NewClient(clientConn, chans, reqs), cleanup, nil
+	return client, cleanup, nil
+}
+
+func dialSSHContext(ctx context.Context, addr string, config *ssh.ClientConfig) (*ssh.Client, error) {
+	dialer := net.Dialer{}
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	return handshakeSSHContext(ctx, conn, addr, config)
+}
+
+func handshakeSSHContext(ctx context.Context, conn net.Conn, addr string, config *ssh.ClientConfig) (*ssh.Client, error) {
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	client, channels, requests, err := ssh.NewClientConn(conn, addr, config)
+	stop()
+	if ctx.Err() != nil {
+		_ = conn.Close()
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return ssh.NewClient(client, channels, requests), nil
 }
 
 // loadSSHKeys returns SSH signers from available sources in priority order:

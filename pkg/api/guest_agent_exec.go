@@ -42,57 +42,44 @@ func (c *Client) ExecuteGuestAgentCommand(ctx context.Context, vm *VM, command [
 		return "", "", -1, fmt.Errorf("guest agent is not enabled for this VM")
 	}
 
-	// Start the command execution
-	pid, err := c.ExecGuestAgentCommand(vm, command)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	pid, err := c.execGuestAgentCommand(ctx, vm, command)
 	if err != nil {
 		return "", "", -1, fmt.Errorf("failed to start command: %w", err)
 	}
 
-	// Poll for command completion
-	pollInterval := 500 * time.Millisecond
-	deadline := time.Now().Add(timeout)
-	pollCount := 0
-
+	poll := time.NewTicker(500 * time.Millisecond)
+	defer poll.Stop()
 	for {
-		select {
-		case <-ctx.Done():
-			return "", "", -1, ctx.Err()
-		default:
-		}
-
-		if time.Now().After(deadline) {
-			return "", "", -1, fmt.Errorf("command execution timed out after %v", timeout)
-		}
-
-		pollCount++
-		c.logger.Debug("=== Poll %d: Calling exec-status for PID %d ===", pollCount, pid)
-
-		status, err := c.GetGuestAgentExecStatus(vm, pid)
+		status, err := c.getGuestAgentExecStatus(ctx, vm, pid)
 		if err != nil {
-			c.logger.Debug("=== Poll %d: FAILED with error: %v ===", pollCount, err)
 			return "", "", -1, fmt.Errorf("failed to get command status (PID: %d): %w", pid, err)
 		}
-
-		c.logger.Debug("=== Poll %d: SUCCESS - exited=%d ===", pollCount, status.Exited)
-
 		if status.Exited == 1 {
 			code := -1
 			if status.ExitCode != nil {
 				code = *status.ExitCode
 			}
-
-			c.logger.Debug("Command completed with exit code %d", code)
 			return status.OutData, status.ErrData, code, nil
 		}
-
-		c.logger.Debug("=== Poll %d: Process still running, sleeping %v ===", pollCount, pollInterval)
-		time.Sleep(pollInterval)
+		select {
+		case <-ctx.Done():
+			return "", "", -1, ctx.Err()
+		case <-poll.C:
+		}
 	}
 }
 
 // ExecGuestAgentCommand starts command execution via QEMU guest agent.
 // Returns the PID of the started process.
 func (c *Client) ExecGuestAgentCommand(vm *VM, command []string) (int, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), DefaultAPITimeout)
+	defer cancel()
+	return c.execGuestAgentCommand(ctx, vm, command)
+}
+
+func (c *Client) execGuestAgentCommand(ctx context.Context, vm *VM, command []string) (int, error) {
 	if vm.Type != VMTypeQemu {
 		return 0, fmt.Errorf("guest agent commands only supported for QEMU VMs")
 	}
@@ -105,7 +92,7 @@ func (c *Client) ExecGuestAgentCommand(vm *VM, command []string) (int, error) {
 	}
 
 	var res map[string]interface{}
-	if err := c.PostWithResponse(endpoint, reqData, &res); err != nil {
+	if err := c.httpClient.Post(ctx, endpoint, reqData, &res); err != nil {
 		return 0, fmt.Errorf("failed to execute guest agent command: %w", err)
 	}
 
@@ -125,6 +112,12 @@ func (c *Client) ExecGuestAgentCommand(vm *VM, command []string) (int, error) {
 
 // GetGuestAgentExecStatus retrieves the status of a command executed via guest agent.
 func (c *Client) GetGuestAgentExecStatus(vm *VM, pid int) (*GuestAgentExecStatus, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), DefaultAPITimeout)
+	defer cancel()
+	return c.getGuestAgentExecStatus(ctx, vm, pid)
+}
+
+func (c *Client) getGuestAgentExecStatus(ctx context.Context, vm *VM, pid int) (*GuestAgentExecStatus, error) {
 	if vm.Type != VMTypeQemu {
 		return nil, fmt.Errorf("guest agent commands only supported for QEMU VMs")
 	}
@@ -133,19 +126,15 @@ func (c *Client) GetGuestAgentExecStatus(vm *VM, pid int) (*GuestAgentExecStatus
 
 	// Use GetNoRetry to prevent multiple calls - exec-status can only be called once per PID
 	var res map[string]interface{}
-	if err := c.GetNoRetry(endpoint, &res); err != nil {
+	if err := c.httpClient.Get(ctx, endpoint, &res); err != nil {
 		return nil, fmt.Errorf("failed to get guest agent exec status: %w", err)
 	}
-
-	c.logger.Debug("exec-status raw response: %+v", res)
 
 	// Extract status from response
 	data, ok := res["data"].(map[string]interface{})
 	if !ok {
 		return nil, fmt.Errorf("unexpected response format: missing 'data' field")
 	}
-
-	c.logger.Debug("exec-status data field: %+v", data)
 
 	status := &GuestAgentExecStatus{}
 

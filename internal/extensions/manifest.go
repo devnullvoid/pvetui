@@ -207,6 +207,12 @@ func ReadManifest(dir string) (Manifest, error) {
 			if operation == targetExecOperation && action.Scope == "global" {
 				return Manifest{}, fmt.Errorf("%s requires node or guest scope", operation)
 			}
+			if operation == InventoryScriptOperation {
+				if !action.ClusterInventory || !action.LocalTools {
+					return Manifest{}, fmt.Errorf("inventory.script requires cluster_inventory and local_tools")
+				}
+				continue
+			}
 			if operation == LocalTerminalOperation {
 				if !action.LocalTools || action.StructuredResult {
 					return Manifest{}, fmt.Errorf("local.terminal requires a table action with local_tools")

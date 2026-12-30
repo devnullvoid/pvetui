@@ -111,7 +111,7 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 					runAdhoc:          "Run an Ansible module against the inventory",
 					runPlaybook:       "Execute a playbook on the inventory",
 					setupGuide:        "Show commands to prepare key-based SSH access",
-					bootstrapAccess:   "Prepare hosts for Ansible using a generated playbook",
+					bootstrapAccess:   "Prepare hosts for Ansible directly or using a generated playbook",
 					generalSettings:   "Configure inventory and run defaults",
 					bootstrapSettings: "Configure access bootstrap defaults",
 				},
@@ -211,8 +211,8 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 				continue
 			}
 			result.Rows = [][]string{{"Bootstrap settings saved."}}
-		case bootstrapAccess, "bootstrap":
-			report, err := runBootstrap(decoder, encoder, input, inventory, settings, interactive)
+		case bootstrapAccess, "bootstrap", "bootstrap-direct":
+			report, err := runBootstrap(decoder, encoder, input, inventory, settings, interactive, mode == "bootstrap-direct")
 			if errors.Is(err, errBack) {
 				continue
 			}

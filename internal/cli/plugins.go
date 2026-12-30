@@ -138,7 +138,9 @@ func runPluginAction(cmd *cobra.Command, args []string) error {
 		}
 		input.Values[id] = value
 	}
-	commandHost := extensions.CommandHost{Config: session.cfg}
+	commandHost := extensions.CommandHost{Config: session.cfg, ProfileClient: func(profile string) (*api.Client, error) {
+		return session.clientForVM(&api.VM{SourceProfile: profile})
+	}}
 	if action.NeedsTargetExecution() {
 		client, err := session.clientForVM(&api.VM{SourceProfile: input.SourceProfile})
 		if err != nil {

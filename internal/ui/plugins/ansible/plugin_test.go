@@ -5,13 +5,14 @@ import (
 	"testing"
 
 	cfgpkg "github.com/devnullvoid/pvetui/internal/config"
+	coreansible "github.com/devnullvoid/pvetui/internal/plugins/ansible"
 	"github.com/stretchr/testify/require"
 )
 
 func TestBuildDirectBootstrapScriptIncludesUID(t *testing.T) {
 	t.Parallel()
 
-	script := buildDirectBootstrapScript(cfgpkg.AnsibleBootstrapConfig{
+	script, err := coreansible.BuildDirectBootstrapScript(cfgpkg.AnsibleBootstrapConfig{
 		Username:        "ansible",
 		UID:             1001,
 		Shell:           "/bin/bash",
@@ -19,6 +20,7 @@ func TestBuildDirectBootstrapScriptIncludesUID(t *testing.T) {
 		SudoersFileMode: "0440",
 	}, "", false)
 
+	require.NoError(t, err)
 	require.Contains(t, script, "BOOTSTRAP_UID='1001'")
 	require.Contains(t, script, `useradd -m -u "$BOOTSTRAP_UID" -s "$BOOTSTRAP_SHELL" "$BOOTSTRAP_USER"`)
 	require.Contains(t, script, `usermod -u "$BOOTSTRAP_UID" "$BOOTSTRAP_USER"`)
@@ -27,13 +29,14 @@ func TestBuildDirectBootstrapScriptIncludesUID(t *testing.T) {
 func TestBuildDirectBootstrapScriptOmitsUIDWhenUnset(t *testing.T) {
 	t.Parallel()
 
-	script := buildDirectBootstrapScript(cfgpkg.AnsibleBootstrapConfig{
+	script, err := coreansible.BuildDirectBootstrapScript(cfgpkg.AnsibleBootstrapConfig{
 		Username:        "ansible",
 		Shell:           "/bin/bash",
 		CreateHome:      true,
 		SudoersFileMode: "0440",
 	}, "", false)
 
+	require.NoError(t, err)
 	require.Contains(t, script, "BOOTSTRAP_UID=''")
 	require.False(t, strings.Contains(script, "BOOTSTRAP_UID='0'"))
 }

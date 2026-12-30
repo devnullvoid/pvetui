@@ -173,6 +173,26 @@ contains `exit_code` and an optional `failure` message. Ctrl+C interrupts
 the foreground run. The terminal operation forwards program output directly
 and does not retain it in the plugin result.
 
+### Inventory script execution
+
+A global table action declaring `cluster_inventory: true` and
+`local_tools: true` can request `inventory.script`. The request runs a POSIX shell script and includes an
+`inventory_script` object with `script`, `targets` (up to 32),
+`parallelism` (1–16), and `timeout_ms` (1–1,800,000). Each target uses
+`source_profile` and `node` from the action snapshot, plus `guest_type` and
+`guest_id` for a guest. The host resolves profile credentials and validates
+the entire batch before execution. Nodes use SSH, containers use `pct exec`,
+and QEMU guests use the guest agent. Set `guest_ssh: true` to use guest SSH
+addresses from the snapshot. Set `elevated: true` to use noninteractive sudo
+for non-root SSH users.
+
+The result contains one entry per target, in request order, with
+`transport`, optional `output` and `error`, and `unsupported: true` when a
+guest agent was unavailable before execution. Output is bounded to 16 KiB
+per target. Keep script contents and sensitive output out of result tables
+and diagnostics. Cancellation stops the host from waiting and prevents
+queued targets from starting. A remote command already dispatched may finish.
+
 ### Cluster inventory
 
 A global table action with `cluster_inventory: true` receives a read-only
@@ -220,12 +240,15 @@ variables, and extra arguments using an age identity under the plugin’s data
 directory. Leave a new password blank to keep the current value or select
 the matching clear option. Leave the environment editor blank to keep the
 current mapping. Enter `{}` to clear it.
-The external toolkit’s **Bootstrap Access** action generates an Ansible
-playbook from the saved bootstrap settings. Enable it in **Bootstrap
-Settings** and use the `pvetui` inventory source. The TUI asks for
-confirmation before applying changes. In the CLI,
-`--set mode=bootstrap` uses check mode unless you explicitly pass
-`--set check=false`.
+The external toolkit’s **Bootstrap Access** action offers direct execution
+and a generated Ansible playbook. Enable it in **Bootstrap Settings** and
+use the `pvetui` inventory source. The TUI asks for confirmation before
+applying changes. Use `--set mode=bootstrap-direct` for direct execution or
+`--set mode=bootstrap` for a playbook. Both CLI modes default to dry run.
+Pass `--set check=false` to apply changes. Direct bootstrap can fall back
+to guest SSH during dry run. During apply it only attempts fallback when
+the guest agent is unavailable before execution, which avoids replaying a
+possibly partial change.
 The TUI still selects the built-in Ansible Toolkit during the port.
 
 ## Community Scripts development preview

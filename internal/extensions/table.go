@@ -233,6 +233,12 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 			}
 			return promptValue(ctx, dir, action, &input, event, prompt)
 		}
+		if operation == InventoryScriptOperation {
+			if event.InventoryScript == nil {
+				return nil, fmt.Errorf("missing inventory script request")
+			}
+			return runInventoryScript(ctx, wire.Inventory, commandHost, *event.InventoryScript)
+		}
 		if operation == LocalTerminalOperation {
 			if commandHost.LocalTerminal == nil || event.LocalTerminal == nil {
 				return nil, fmt.Errorf("interactive local execution is unavailable")

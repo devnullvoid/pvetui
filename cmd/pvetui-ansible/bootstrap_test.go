@@ -23,7 +23,7 @@ func TestBootstrapDefaultsToCheckAndCleansStagedFiles(t *testing.T) {
 	}
 	settings := inventorySettings{Bootstrap: config.AnsibleBootstrapConfig{Enabled: true, Username: "automation", Parallelism: 4}}
 	inventory := renderInventory(input.Inventory, settings)
-	result, err := runBootstrap(json.NewDecoder(strings.NewReader(reply)), json.NewEncoder(&out), input, inventory, settings, false)
+	result, err := runBootstrap(json.NewDecoder(strings.NewReader(reply)), json.NewEncoder(&out), input, inventory, settings, false, false)
 	if err != nil || result.Title != bootstrapDryRun+" · Terminal Result" || result.CommandFailed {
 		t.Fatalf("unexpected bootstrap result: %+v (%v)", result, err)
 	}

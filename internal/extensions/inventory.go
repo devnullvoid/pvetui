@@ -28,13 +28,7 @@ type Node struct {
 // ProjectInventory copies visible cluster resources and SSH usernames into the plugin schema.
 func ProjectInventory(cfg *config.Config, nodes []*api.Node, guests []*api.VM) *Inventory {
 	ssh := cfg.ResolveSSHSettings("")
-	nodeUser := strings.TrimSpace(ssh.SSHUser)
-	if nodeUser == "" {
-		nodeUser = strings.TrimSpace(cfg.GetUser())
-	}
-	if nodeUser == "" {
-		nodeUser = "root"
-	}
+	nodeUser := inventorySSHUser(cfg, "")
 	guestUser := strings.TrimSpace(ssh.VMSSHUser)
 	if guestUser == "" {
 		guestUser = nodeUser
@@ -70,4 +64,18 @@ func (inventory *Inventory) Select(node *api.Node, guest *api.VM) {
 		selected := projectGuest(guest)
 		inventory.SelectedGuest = &selected
 	}
+}
+
+func inventorySSHUser(cfg *config.Config, profile string) string {
+	if user := strings.TrimSpace(cfg.ResolveSSHSettings(profile).SSHUser); user != "" {
+		return user
+	}
+	user := strings.TrimSpace(cfg.GetUser())
+	if source, ok := cfg.Profiles[profile]; ok {
+		user = strings.TrimSpace(source.User)
+	}
+	if user == "" {
+		return "root"
+	}
+	return user
 }

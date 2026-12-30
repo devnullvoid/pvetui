@@ -18,7 +18,7 @@ const (
 )
 
 func runBootstrap(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input, inventory ansible.InventoryResult,
-	settings inventorySettings, interactive bool,
+	settings inventorySettings, interactive, direct bool,
 ) (extensions.Table, error) {
 	if inventory.Source == ansible.InventorySourceProxmox {
 		return extensions.Table{}, fmt.Errorf("bootstrap access requires the pvetui inventory source")
@@ -32,6 +32,7 @@ func runBootstrap(decoder *json.Decoder, encoder *json.Encoder, input extensions
 		snapshot.Guests = slices.DeleteFunc(slices.Clone(snapshot.Guests), func(guest extensions.Guest) bool {
 			return ansible.IsWindowsGuest(guest.Type, guest.OSType, guest.Name)
 		})
+		input.Inventory = &snapshot
 		inventory = renderInventory(&snapshot, settings)
 	}
 	if len(inventory.Hosts) == 0 {
@@ -39,7 +40,8 @@ func runBootstrap(decoder *json.Decoder, encoder *json.Encoder, input extensions
 	}
 	values := input.Values
 	if interactive {
-		fields := automationForm(runPing, inventory.Hosts, "")
+		fields := []extensions.FormField{{ID: "method", Label: "Method", Value: "Direct", Choices: []string{"Direct", "Ansible Playbook"}}}
+		fields = append(fields, automationForm(runPing, inventory.Hosts, "")...)
 		for i := range fields {
 			if fields[i].ID == "timeout" {
 				fields[i].Value = cfg.Timeout
@@ -54,6 +56,7 @@ func runBootstrap(decoder *json.Decoder, encoder *json.Encoder, input extensions
 		if values == nil {
 			return extensions.Table{}, errBack
 		}
+		direct = values["method"] == "Direct"
 	}
 	limit, err := runLimit(values)
 	if err != nil {
@@ -80,14 +83,6 @@ func runBootstrap(decoder *json.Decoder, encoder *json.Encoder, input extensions
 			return extensions.Table{}, fmt.Errorf("timeout must be a positive duration of at most 30 minutes")
 		}
 	}
-	extra := automationExtraArgs(settings, values["extra-args"])
-	if cfg.Parallelism > 0 {
-		extra = append(extra, "--forks", strconv.Itoa(cfg.Parallelism))
-	}
-	terminal, err := automationTerminal(values["terminal"], extra)
-	if err != nil {
-		return extensions.Table{}, err
-	}
 	if !dryRun && interactive {
 		confirm, err := toolkitPrompt(decoder, encoder, "bootstrap-run", map[string]any{
 			"title": "Apply Bootstrap Access", "choices": []string{"Cancel", "Apply"},
@@ -100,6 +95,17 @@ func runBootstrap(decoder *json.Decoder, encoder *json.Encoder, input extensions
 		if confirm != "Apply" {
 			return extensions.Table{}, errBack
 		}
+	}
+	if direct {
+		return runDirectBootstrap(decoder, encoder, input.Inventory, settings, limit, dryRun, timeout, interactive)
+	}
+	extra := automationExtraArgs(settings, values["extra-args"])
+	if cfg.Parallelism > 0 {
+		extra = append(extra, "--forks", strconv.Itoa(cfg.Parallelism))
+	}
+	terminal, err := automationTerminal(values["terminal"], extra)
+	if err != nil {
+		return extensions.Table{}, err
 	}
 
 	content, err := ansible.BuildBootstrapPlaybook(cfg)
