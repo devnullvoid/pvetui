@@ -143,7 +143,13 @@ Install native plugins from sources you trust. They execute with the current use
 Test discovery and invocation separately. Exercise successful and empty tables, disabled packages, unavailable host operations, nonzero exits, cancellation, and profile routing. Verify TUI and CLI behavior on the platforms you publish artifacts for. Cross-compilation checks portability at build time. Native tests verify launch, paths, timeouts, and cancellation.
 
 
-The first-party Community Scripts package may declare `community-scripts.install` for node and LXC actions. After the `install-choice` prompt confirms the action, it sends a host request with an exact repository-relative `reference` and a `profile_defaults` boolean. The host validates the reference, verifies the upstream file exists, and uses the already selected node or LXC and its SSH settings. A guest request only accepts an addon path. The host returns `true` on successful installation and refreshes inventory. The interactive session has a 30-minute limit.
+Community Scripts verifies the exact installer URL and builds the command in
+its executable after the user confirms the install. It uses `target.terminal`
+to reach the selected node or LXC. The host supplies the scoped SSH username and
+configuration directory, and retains the terminal, credentials, and inventory
+refresh. The plugin reads and saves its own per-profile defaults using that
+directory. Legacy inline defaults are passed only to Community Scripts during
+migration.
 
 
 Actions marked `structured_result: true` return JSON to a dedicated CLI adapter through a `result` frame. These actions are hidden from TUI menus and require a dedicated command. Community Scripts uses this for catalog search, inspection, installer resolution, command previews, and completion.

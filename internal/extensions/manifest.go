@@ -63,9 +63,6 @@ func (a Action) MenuShortcut() rune {
 
 const promptOperation = "ui.prompt"
 
-// CommunityScriptDefaultsOperation loads or saves defaults for a selected profile.
-const CommunityScriptDefaultsOperation = "community-scripts.defaults"
-
 // FormField describes one text or select field in an interactive form.
 type FormField struct {
 	ID      string   `json:"id"`
@@ -73,9 +70,6 @@ type FormField struct {
 	Value   string   `json:"value"`
 	Choices []string `json:"choices,omitempty"`
 }
-
-// CommunityScriptInstallOperation requests a terminal install on the resolved target.
-const CommunityScriptInstallOperation = "community-scripts.install"
 
 // TargetTerminalOperation opens a terminal for a command on the resolved target.
 const TargetTerminalOperation = "target.terminal"
@@ -187,24 +181,14 @@ func ReadManifest(dir string) (Manifest, error) {
 				}
 				continue
 			}
-			if operation == CommunityScriptDefaultsOperation {
-				if manifest.ID != "community-scripts" || action.Scope != "global" || !action.Profiles {
-					return Manifest{}, fmt.Errorf("invalid scope or package for %s", operation)
-				}
-				continue
-			}
+
 			if operation == TargetTerminalOperation {
 				if action.Scope != "node" && (action.Scope != "guest" || action.GuestType != "lxc") {
 					return Manifest{}, fmt.Errorf("invalid scope or package for %s", operation)
 				}
 				continue
 			}
-			if operation == CommunityScriptInstallOperation {
-				if manifest.ID != "community-scripts" || action.Scope == "global" || action.Scope == "guest" && action.GuestType != "lxc" {
-					return Manifest{}, fmt.Errorf("invalid scope or package for %s", operation)
-				}
-				continue
-			}
+
 			if operation != "node.guests" && operation != commandRunOperation && operation != targetExecOperation && operation != promptOperation {
 				return Manifest{}, fmt.Errorf("unsupported host operation %q", operation)
 			}

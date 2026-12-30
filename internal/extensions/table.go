@@ -18,15 +18,16 @@ import (
 
 // Input describes the resolved target and any inventory requested by the action.
 type Input struct {
-	savedCommands        map[string]string
-	Values               map[string]string `json:"values,omitempty"`
-	InstallDefaults      []string          `json:"install_defaults,omitempty"`
-	InstallDefaultsError string            `json:"install_defaults_error,omitempty"`
-	Profiles             []string          `json:"profiles,omitempty"`
-	SourceProfile        string            `json:"source_profile,omitempty"`
-	Node                 string            `json:"node,omitempty"`
-	Guest                *Guest            `json:"guest,omitempty"`
-	Guests               []Guest           `json:"guests,omitempty"`
+	savedCommands  map[string]string
+	Values         map[string]string          `json:"values,omitempty"`
+	ConfigDir      string                     `json:"config_dir,omitempty"`
+	SSHUser        string                     `json:"ssh_user,omitempty"`
+	LegacyProfiles map[string]json.RawMessage `json:"legacy_profiles,omitempty"`
+	Profiles       []string                   `json:"profiles,omitempty"`
+	SourceProfile  string                     `json:"source_profile,omitempty"`
+	Node           string                     `json:"node,omitempty"`
+	Guest          *Guest                     `json:"guest,omitempty"`
+	Guests         []Guest                    `json:"guests,omitempty"`
 }
 
 // Guest is the read-only inventory projection exposed to plugins.
@@ -223,18 +224,6 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 			}
 			return promptValue(ctx, action, &input, event, prompt, storage)
 		}
-		if operation == CommunityScriptDefaultsOperation {
-			profile := input.Values["profile"]
-			if commandHost.CommunityScriptDefaults == nil || !slices.Contains(input.Profiles, profile) {
-				return nil, fmt.Errorf("select a connection profile first")
-			}
-			values := input.Values["settings"]
-			if event.Save && values == "" {
-				return nil, fmt.Errorf("submit the settings form first")
-			}
-			delete(input.Values, "settings")
-			return commandHost.CommunityScriptDefaults(profile, values, event.Save)
-		}
 		if operation == TargetTerminalOperation {
 			if commandHost.Terminal == nil {
 				return nil, fmt.Errorf("interactive target execution is unavailable")
@@ -244,23 +233,6 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 			}
 			commandRequested = true
 			if err := commandHost.Terminal(ctx, event.Command); err != nil {
-				return nil, err
-			}
-			return true, nil
-		}
-		if operation == CommunityScriptInstallOperation {
-			if commandHost.InstallCommunityScript == nil {
-				return nil, fmt.Errorf("interactive Community Scripts installation requires the TUI")
-			}
-			choice := "Install"
-			if event.Defaults {
-				choice = "Install with profile defaults"
-			}
-			if input.Values["install-choice"] != choice || event.Reference == "" || len(event.Reference) > 512 {
-				return nil, fmt.Errorf("installation requires an explicit choice and repository reference")
-			}
-			delete(input.Values, "install-choice")
-			if err := commandHost.InstallCommunityScript(ctx, event.Reference, event.Defaults); err != nil {
 				return nil, err
 			}
 			return true, nil

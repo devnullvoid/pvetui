@@ -52,7 +52,7 @@ func resolveInstallerSettings(req InstallerSettingsRequest) (InstallerSettings, 
 	if !filepath.IsAbs(req.ConfigDir) {
 		return result, fmt.Errorf("installer settings requires an absolute configuration directory")
 	}
-	settings, err := loadProfileDefaultsAt(req.ConfigDir, req.Profile, req.Legacy)
+	settings, err := LoadProfileDefaultsAt(req.ConfigDir, req.Profile, req.Legacy)
 	if err != nil {
 		return result, err
 	}

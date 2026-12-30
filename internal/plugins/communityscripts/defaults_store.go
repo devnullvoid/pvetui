@@ -17,10 +17,11 @@ func LoadProfileDefaults(cfg *config.Config, profile string) (config.CommunitySc
 	if profile == "" {
 		profile = cfg.ActiveProfile
 	}
-	return loadProfileDefaultsAt(filepath.Dir(config.GetDefaultConfigPath()), profile, cfg.ResolveCommunityScriptDefaults(profile))
+	return LoadProfileDefaultsAt(filepath.Dir(config.GetDefaultConfigPath()), profile, cfg.ResolveCommunityScriptDefaults(profile))
 }
 
-func loadProfileDefaultsAt(configDir, profile string, legacy config.CommunityScriptDefaults) (config.CommunityScriptDefaults, error) {
+// LoadProfileDefaultsAt loads or migrates settings using the host configuration directory.
+func LoadProfileDefaultsAt(configDir, profile string, legacy config.CommunityScriptDefaults) (config.CommunityScriptDefaults, error) {
 	path := profileDefaultsPath(configDir, profile)
 	defaults, err := readProfileDefaults(path)
 	if !os.IsNotExist(err) {
@@ -37,7 +38,12 @@ func loadProfileDefaultsAt(configDir, profile string, legacy config.CommunityScr
 
 // SaveProfileDefaults saves a profile's settings, including an explicit reset.
 func SaveProfileDefaults(profile string, defaults config.CommunityScriptDefaults) error {
-	return writeProfileDefaults(profileDefaultsPath(filepath.Dir(config.GetDefaultConfigPath()), profile), defaults, false)
+	return SaveProfileDefaultsAt(filepath.Dir(config.GetDefaultConfigPath()), profile, defaults)
+}
+
+// SaveProfileDefaultsAt saves profile settings in the plugin data directory.
+func SaveProfileDefaultsAt(configDir, profile string, defaults config.CommunityScriptDefaults) error {
+	return writeProfileDefaults(profileDefaultsPath(configDir, profile), defaults, false)
 }
 
 func profileDefaultsPath(configDir, profile string) string {

@@ -3,11 +3,13 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 
 	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 )
 
 func editDefaults(decoder *json.Decoder, encoder *json.Encoder, raw json.RawMessage) error {
@@ -35,12 +37,9 @@ func editDefaults(decoder *json.Decoder, encoder *json.Encoder, raw json.RawMess
 		if !slices.Contains(input.Profiles, profile) {
 			return fmt.Errorf("unknown connection profile")
 		}
-		defaults, failure, err := requestDefaults(decoder, encoder, false)
+		defaults, err := loadDefaults(input, profile)
 		if err != nil {
-			return err
-		}
-		if failure != "" {
-			return encoder.Encode(map[string]string{"type": "error", "message": failure})
+			return encoder.Encode(map[string]string{"type": "error", "message": err.Error()})
 		}
 		fields := defaultsFields(defaults)
 		for {
@@ -57,17 +56,17 @@ func editDefaults(decoder *json.Decoder, encoder *json.Encoder, raw json.RawMess
 			if values == "" {
 				break
 			}
-			_, failure, err := requestDefaults(decoder, encoder, true)
-			if err != nil {
-				return err
+			next, err := communityscripts.ParseDefaultsForm(values)
+			if err == nil {
+				err = communityscripts.SaveProfileDefaultsAt(input.ConfigDir, profile, next)
 			}
-			if failure == "" {
+			if err == nil {
 				return encoder.Encode(extensions.Table{
 					Title: "Community Scripts Defaults", Columns: []string{"Profile", "Status"},
 					Rows: [][]string{{profile, "Defaults saved."}}, OutputView: true,
 				})
 			}
-			if _, err := prompt(decoder, encoder, "settings", nil, true, false, failure); err != nil {
+			if _, err := prompt(decoder, encoder, "settings", nil, true, false, err.Error()); err != nil {
 				return err
 			}
 			var edits map[string]string
@@ -81,28 +80,17 @@ func editDefaults(decoder *json.Decoder, encoder *json.Encoder, raw json.RawMess
 	}
 }
 
-func requestDefaults(decoder *json.Decoder, encoder *json.Encoder, save bool) (config.CommunityScriptDefaults, string, error) {
-	var reply struct {
-		Type   string                          `json:"type"`
-		ID     string                          `json:"id"`
-		Error  string                          `json:"error"`
-		Result *config.CommunityScriptDefaults `json:"result"`
+func loadDefaults(input extensions.Input, profile string) (config.CommunityScriptDefaults, error) {
+	var legacy config.CommunityScriptDefaults
+	if !filepath.IsAbs(input.ConfigDir) {
+		return legacy, fmt.Errorf("profile defaults require a host configuration directory")
 	}
-	if err := encoder.Encode(map[string]any{
-		"type": "host_request", "id": "defaults", "operation": extensions.CommunityScriptDefaultsOperation, "save": save,
-	}); err != nil {
-		return config.CommunityScriptDefaults{}, "", err
+	if raw := input.LegacyProfiles[profile]; len(raw) != 0 {
+		if err := json.Unmarshal(raw, &legacy); err != nil {
+			return legacy, err
+		}
 	}
-	if err := decoder.Decode(&reply); err != nil {
-		return config.CommunityScriptDefaults{}, "", err
-	}
-	if reply.Type != "host_response" || reply.ID != "defaults" || (reply.Error == "" && reply.Result == nil) {
-		return config.CommunityScriptDefaults{}, "", fmt.Errorf("unexpected defaults response")
-	}
-	if reply.Error != "" {
-		return config.CommunityScriptDefaults{}, reply.Error, nil
-	}
-	return *reply.Result, "", nil
+	return communityscripts.LoadProfileDefaultsAt(input.ConfigDir, profile, legacy)
 }
 
 func defaultsFields(defaults config.CommunityScriptDefaults) []extensions.FormField {

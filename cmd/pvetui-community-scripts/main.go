@@ -94,7 +94,7 @@ func report(in io.Reader, out io.Writer, fetch func() ([]communityscripts.Script
 		if !communityscripts.CanUpdateLXC(target.ID, target.Type, target.Status, target.Tags, target.Template) {
 			return failure(fmt.Errorf("updates require a running LXC tagged as a Community Scripts guest"))
 		}
-		message, err := runScriptOperation(decoder, encoder, "update", extensions.TargetTerminalOperation, communityscripts.LXCUpdateCommand, false)
+		message, err := runTerminalOperation(decoder, encoder, "update", communityscripts.LXCUpdateCommand)
 		if err != nil {
 			return failure(err)
 		}
@@ -277,19 +277,27 @@ func previewScript(decoder *json.Decoder, encoder *json.Encoder, script communit
 	}
 	guest := input.Guest != nil
 	var actions []string
+	var installEnv []communityscripts.EnvOverride
 	if !script.IsDisabled && !script.IsDeleted && script.ScriptPath != "" && (!guest || script.SupportsGuestInstall()) {
 		actions = append(actions, "Install")
 		if !guest && communityscripts.UnattendedPreset(script, false) == "generated" {
+			settings, err := loadDefaults(input, input.SourceProfile)
+			var configured bool
+			if err == nil {
+				installEnv, configured, err = communityscripts.ProfileInstallEnv(settings, nil)
+			}
 			switch {
-			case len(input.InstallDefaults) > 0:
+			case err != nil:
+				fmt.Fprintf(&text, "\nProfile defaults unavailable: %s\n", err)
+			case configured:
 				actions = append(actions, "Install with profile defaults")
 				fmt.Fprintln(&text, "\nSettings applied by Install with profile defaults:")
-				for _, value := range input.InstallDefaults {
-					fmt.Fprintf(&text, "  %s\n", value)
+				for _, value := range communityscripts.RedactEnvOverrides(installEnv) {
+					fmt.Fprintf(&text, "  %s=%s\n", value.Name, value.Value)
 				}
 				fmt.Fprintln(&text, "The installer may prompt for storage that you leave unset.")
-			case input.InstallDefaultsError != "":
-				fmt.Fprintf(&text, "\nProfile defaults unavailable: %s\n", input.InstallDefaultsError)
+			default:
+				fmt.Fprintln(&text, "\nNo Community Scripts defaults are configured for this profile.")
 			}
 		}
 	}
@@ -304,9 +312,21 @@ func previewScript(decoder *json.Decoder, encoder *json.Encoder, script communit
 	if script.IsDev {
 		reference = "dev:" + reference
 	}
-	failure, err := runScriptOperation(decoder, encoder, "install", extensions.CommunityScriptInstallOperation, reference, choice == "Install with profile defaults")
+	preset := ""
+	if choice == "Install with profile defaults" {
+		preset = "default"
+	} else {
+		installEnv = nil
+	}
+	command, err := prepareTUIInstall(input, reference, installEnv, preset, communityscripts.VerifyScriptURL)
+	failure := ""
 	if err != nil {
-		return err
+		failure = err.Error()
+	} else {
+		failure, err = runTerminalOperation(decoder, encoder, "install", command)
+		if err != nil {
+			return err
+		}
 	}
 	if failure == "" {
 		return errInstalled
@@ -332,7 +352,7 @@ func previewUpdate(decoder *json.Decoder, encoder *json.Encoder, input extension
 	if choice != "Run update" {
 		return fmt.Errorf("invalid update choice")
 	}
-	failure, err := runScriptOperation(decoder, encoder, "update", extensions.TargetTerminalOperation, communityscripts.LXCUpdateCommand, false)
+	failure, err := runTerminalOperation(decoder, encoder, "update", communityscripts.LXCUpdateCommand)
 	if err != nil {
 		return err
 	}
@@ -343,14 +363,8 @@ func previewUpdate(decoder *json.Decoder, encoder *json.Encoder, input extension
 	return err
 }
 
-func runScriptOperation(decoder *json.Decoder, encoder *json.Encoder, id, operation, reference string, defaults bool) (string, error) {
-	request := map[string]any{"type": "host_request", "id": id, "operation": operation}
-	if operation == extensions.TargetTerminalOperation {
-		request["command"] = reference
-	} else if reference != "" {
-		request["reference"] = reference
-		request["profile_defaults"] = defaults
-	}
+func runTerminalOperation(decoder *json.Decoder, encoder *json.Encoder, id, command string) (string, error) {
+	request := map[string]any{"type": "host_request", "id": id, "operation": extensions.TargetTerminalOperation, "command": command}
 	if err := encoder.Encode(request); err != nil {
 		return "", fmt.Errorf("request Community Scripts operation: %w", err)
 	}

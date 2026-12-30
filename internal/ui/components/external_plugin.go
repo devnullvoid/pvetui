@@ -2,12 +2,15 @@ package components
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
+	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/ui/utils"
 	"github.com/devnullvoid/pvetui/pkg/api"
@@ -93,6 +96,29 @@ func (p *externalPlugin) run(ctx context.Context, app *App, action extensions.Ac
 	if action.Profiles {
 		input.Profiles = slices.Sorted(maps.Keys(app.Config().Profiles))
 	}
+	if action.Profiles || action.OpensTargetTerminal() {
+		dir, err := filepath.Abs(filepath.Dir(config.GetDefaultConfigPath()))
+		if err != nil {
+			app.ShowMessageSafe(tview.Escape(err.Error()))
+			return
+		}
+		input.ConfigDir = dir
+	}
+	if action.OpensTargetTerminal() {
+		input.SSHUser = app.Config().ResolveSSHSettings(input.SourceProfile).SSHUser
+	}
+	// Legacy settings are sent only to their owning plugin for migration.
+	if p.manifest.ID == "community-scripts" && input.ConfigDir != "" {
+		input.LegacyProfiles = make(map[string]json.RawMessage)
+		for _, profile := range append(slices.Clone(input.Profiles), input.SourceProfile) {
+			raw, err := json.Marshal(app.Config().ResolveCommunityScriptDefaults(profile))
+			if err != nil {
+				app.ShowMessageSafe(tview.Escape(err.Error()))
+				return
+			}
+			input.LegacyProfiles[profile] = raw
+		}
+	}
 	var client *api.Client
 	if vm != nil && action.NeedsTargetExecution() {
 		client, _ = app.getClientForVM(vm)
@@ -158,13 +184,10 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 		promptStates := make(map[string]*externalPromptState)
 		changed := false
 		host := extensions.CommandHost{Client: client, Config: app.Config(), Address: address}
-		if slices.Contains(action.HostOperations, extensions.CommunityScriptDefaultsOperation) {
-			host.CommunityScriptDefaults = app.externalCommunityScriptDefaults
-		}
 		if slices.Contains(action.HostOperations, extensions.TargetTerminalOperation) {
 			host.Terminal = func(ctx context.Context, command string) error {
 				if changed {
-					return fmt.Errorf("this session already ran a Community Scripts operation")
+					return fmt.Errorf("this session already ran a terminal command")
 				}
 				err := app.runExternalTerminal(ctx, func() error {
 					err := extensions.RunTargetTerminal(ctx, app.Config(), input, address, command, os.Stdout)
@@ -173,19 +196,6 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 					}
 					return err
 				})
-				changed = err == nil
-				return err
-			}
-		}
-		if slices.Contains(action.HostOperations, extensions.CommunityScriptInstallOperation) {
-			if input.Guest == nil {
-				app.previewCommunityScriptDefaults(&input)
-			}
-			host.InstallCommunityScript = func(ctx context.Context, reference string, defaults bool) error {
-				if changed {
-					return fmt.Errorf("this action already installed a script")
-				}
-				err := app.installExternalCommunityScript(ctx, input, address, reference, defaults)
 				changed = err == nil
 				return err
 			}

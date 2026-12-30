@@ -10,7 +10,7 @@
       "shortcut": "i",
       "host_operations": [
         "ui.prompt",
-        "community-scripts.install"
+        "target.terminal"
       ],
       "fields": [
         {
@@ -42,7 +42,6 @@
       "shortcut": "i",
       "host_operations": [
         "ui.prompt",
-        "community-scripts.install",
         "target.terminal"
       ],
       "fields": [
@@ -91,8 +90,7 @@
       "shortcut": "d",
       "profiles": true,
       "host_operations": [
-        "ui.prompt",
-        "community-scripts.defaults"
+        "ui.prompt"
       ],
       "fields": [
         {

@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 )
@@ -91,44 +93,37 @@ func TestLXCBrowseOnlyOffersAddons(t *testing.T) {
 	}
 }
 
-func TestInteractiveInstallUsesExactFallbackReference(t *testing.T) {
-	in := strings.NewReader(`{"protocol_version":1,"action":"install","input":{"node":"pve2","source_profile":"lab","install_defaults":["var_vlan=10","var_ssh_authorized_key=[redacted]"]}}
-{"type":"host_response","id":"mode","result":"Search All Scripts"}
-{"type":"host_response","id":"script","result":"1. Alpine [ct/alpine.sh]"}
-{"type":"host_response","id":"install-choice","result":"Install"}
-{"type":"host_response","id":"install","result":true}
-`)
-	var out bytes.Buffer
-	err := report(in, &out, func() ([]communityscripts.Script, error) {
-		return []communityscripts.Script{
-			{Name: "Alpine", Slug: "alpine", Type: "ct", ScriptPath: "ct/alpine.sh", DiscoveryOnly: true},
-		}, nil
-	}, unchangedDetails)
-	if err != nil || !strings.Contains(out.String(), `"operation":"community-scripts.install","profile_defaults":false,"reference":"ct/alpine.sh"`) ||
-		!strings.Contains(out.String(), "Installation completed successfully.") ||
-		!strings.Contains(out.String(), "Target node: pve2") ||
-		!strings.Contains(out.String(), "Install with profile defaults") ||
-		!strings.Contains(out.String(), "var_ssh_authorized_key=[redacted]") {
-		t.Fatalf("unexpected installation response: %s, %v", &out, err)
+func TestPrepareTUIInstallVerifiesExactDevelopmentPath(t *testing.T) {
+	command, err := prepareTUIInstall(extensions.Input{SSHUser: "root"}, "dev:ct/alpine.sh", nil, "", func(script communityscripts.Script) error {
+		if script.ScriptPath != "ct/alpine.sh" || !script.IsDev {
+			t.Fatalf("unexpected script: %+v", script)
+		}
+		return nil
+	})
+	if err != nil || !strings.Contains(command, "DevScripts/main/ct/alpine.sh") {
+		t.Fatalf("unexpected install command: %q, %v", command, err)
 	}
 }
 
 func TestDefaultsActionSelectsProfileAndSavesForm(t *testing.T) {
-	in := strings.NewReader(`{"protocol_version":1,"action":"defaults","input":{"profiles":["default","pve2"],"source_profile":"pve2"}}
+	dir := t.TempDir()
+	in := strings.NewReader(fmt.Sprintf(`{"protocol_version":1,"action":"defaults","input":{"profiles":["default","pve2"],"source_profile":"pve2","config_dir":%q,"legacy_profiles":{"pve2":{"VLAN":10}}}}
 {"type":"host_response","id":"profile","result":"pve2"}
-{"type":"host_response","id":"defaults","result":{"VLAN":10}}
 {"type":"host_response","id":"settings","result":"{\"vlan\":\"20\"}"}
-{"type":"host_response","id":"defaults","result":{"VLAN":20}}
-`)
+`, dir))
 	var out bytes.Buffer
 	err := report(in, &out, nil, nil)
 	for _, want := range []string{
 		`"selected":"pve2"`, `"id":"vlan","label":"VLAN Tag","value":"10"`,
-		`"save":true`, `["pve2","Defaults saved."]`,
+		`["pve2","Defaults saved."]`,
 	} {
 		if err != nil || !strings.Contains(out.String(), want) {
 			t.Fatalf("expected %s in %s, %v", want, &out, err)
 		}
+	}
+	settings, err := communityscripts.LoadProfileDefaultsAt(dir, "pve2", config.CommunityScriptDefaults{})
+	if err != nil || settings.VLAN != 20 {
+		t.Fatalf("expected saved VLAN 20, got %+v, %v", settings, err)
 	}
 }
 
