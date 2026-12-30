@@ -332,6 +332,38 @@ Run `make package-plugins` with Info-ZIP `zip` installed to build a first-party 
 
 To install a single-plugin ZIP using pvetui, obtain its SHA-256 digest from the publisher through a trusted source. Use `pvetui plugin install ID --file PACKAGE.zip --sha256 DIGEST`. The installer checks the digest and validates the manifest and native executable header. Installation requires a new package ID in the plugin directory. Enable it in `plugins.enabled` and restart any open TUI session to load it. `pvetui plugin remove ID` removes the installed package directory and preserves its plugin data and existing enablement setting.
 
+### Registry index
+
+Point `--registry` or `PVETUI_PLUGIN_REGISTRY` at a trusted HTTPS index. Run `pvetui plugin search [QUERY]` to see compatible stable releases for your pvetui version and platform. `pvetui plugin install ID` shows the selected version, publisher, source, and compatibility bounds. Add `--yes` to download and install the package. Use `--version VERSION` to select a specific release, including a prerelease. Registry downloads are checked using the same SHA-256 and package validation as local ZIPs. Registry entries vouch for the archive digest. Installed executables run with your privileges.
+
+The index is a public JSON document. Releases use full semantic versions. `min_pvetui` is inclusive and the optional `before_pvetui` is exclusive. Artifact keys use Go's `GOOS-GOARCH` pairs, such as `darwin-arm64`. Each artifact URL points to a single-plugin ZIP. Redirects must also use HTTPS. A pvetui binary built as unversioned `dev` needs to be rebuilt with a semantic version for compatibility selection.
+
+```json
+{
+  "schema_version": 1,
+  "plugins": [{
+    "id": "hello",
+    "name": "Hello",
+    "publisher": "example",
+    "repository": "https://github.com/example/hello",
+    "description": "Show a greeting",
+    "releases": [{
+      "version": "1.0.0",
+      "min_pvetui": "1.5.0",
+      "before_pvetui": "2.0.0",
+      "artifacts": {
+        "linux-amd64": {
+          "url": "https://github.com/example/hello/releases/download/v1.0.0/hello-linux-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      }
+    }]
+  }]
+}
+```
+
+Replace the example digest with the release archive's SHA-256. Publish an artifact entry for each platform you build and test. The CLI uses an explicitly configured registry during development ahead of the official registry rollout.
+
 ### Target execution
 
 A node or guest action can declare `target.exec` and send a host request with a single-line `command` string. The action may run one command against its resolved target. The host uses SSH for nodes and LXCs or the QEMU guest agent for QEMU guests. The response uses the command result rows (command, duration, exit code, and optional error and output rows). The plugin cannot supply a replacement target or obtain connection credentials through this operation. Request this capability only for actions that intentionally execute commands on managed systems.

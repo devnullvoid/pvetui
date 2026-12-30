@@ -10,21 +10,26 @@ import (
 )
 
 func newPluginInstallCmd() *cobra.Command {
-	var path, digest string
+	var path, digest, requestedVersion string
+	var yes bool
 	cmd := &cobra.Command{
 		Use:   "install ID",
-		Short: "Install an external plugin from a verified local ZIP",
+		Short: "Install an external plugin from the registry or a verified local ZIP",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if path == "" || digest == "" {
-				return fmt.Errorf("install requires --file and --sha256")
+			var manifest extensions.Manifest
+			var err error
+			if path == "" {
+				if digest != "" {
+					return fmt.Errorf("--sha256 requires --file")
+				}
+				manifest, err = installRegistryPlugin(cmd, args[0], requestedVersion, yes)
+			} else {
+				if digest == "" || requestedVersion != "" {
+					return fmt.Errorf("local ZIP installation requires --sha256 and does not accept --version")
+				}
+				manifest, err = installLocalPlugin(args[0], path, digest)
 			}
-			archive, err := os.Open(path) // #nosec G304 -- path is the archive explicitly supplied with --file.
-			if err != nil {
-				return fmt.Errorf("open plugin ZIP: %w", err)
-			}
-			defer func() { _ = archive.Close() }()
-			manifest, err := extensions.InstallPackage(extensions.Directory(), args[0], archive, digest)
 			if err != nil {
 				return err
 			}
@@ -34,8 +39,19 @@ func newPluginInstallCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&path, "file", "", "Path to a single-plugin ZIP")
 	cmd.Flags().StringVar(&digest, "sha256", "", "Trusted SHA-256 checksum for the ZIP")
+	cmd.Flags().StringVar(&requestedVersion, "version", "", "Select a specific registry release")
+	cmd.Flags().BoolVar(&yes, "yes", false, "Confirm registry installation")
 	_ = cmd.MarkFlagFilename("file", "zip")
 	return cmd
+}
+
+func installLocalPlugin(id, path, digest string) (extensions.Manifest, error) {
+	archive, err := os.Open(path) // #nosec G304 -- path is the archive explicitly supplied with --file.
+	if err != nil {
+		return extensions.Manifest{}, fmt.Errorf("open plugin ZIP: %w", err)
+	}
+	defer func() { _ = archive.Close() }()
+	return extensions.InstallPackage(extensions.Directory(), id, archive, digest)
 }
 
 func newPluginRemoveCmd() *cobra.Command {

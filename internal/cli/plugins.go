@@ -42,7 +42,8 @@ func newPluginCmd() *cobra.Command {
 			return nil
 		},
 	})
-	cmd.AddCommand(newPluginRunCmd(), newPluginInstallCmd(), newPluginRemoveCmd())
+	cmd.PersistentFlags().String("registry", "", "HTTPS plugin registry index (overrides PVETUI_PLUGIN_REGISTRY)")
+	cmd.AddCommand(newPluginRunCmd(), newPluginSearchCmd(), newPluginInstallCmd(), newPluginRemoveCmd())
 	return cmd
 }
 
