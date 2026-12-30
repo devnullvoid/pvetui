@@ -17,12 +17,15 @@ func LoadProfileDefaults(cfg *config.Config, profile string) (config.CommunitySc
 	if profile == "" {
 		profile = cfg.ActiveProfile
 	}
-	path := profileDefaultsPath(profile)
+	return loadProfileDefaultsAt(filepath.Dir(config.GetDefaultConfigPath()), profile, cfg.ResolveCommunityScriptDefaults(profile))
+}
+
+func loadProfileDefaultsAt(configDir, profile string, legacy config.CommunityScriptDefaults) (config.CommunityScriptDefaults, error) {
+	path := profileDefaultsPath(configDir, profile)
 	defaults, err := readProfileDefaults(path)
 	if !os.IsNotExist(err) {
 		return defaults, err
 	}
-	legacy := cfg.ResolveCommunityScriptDefaults(profile)
 	if legacy == (config.CommunityScriptDefaults{}) {
 		return legacy, nil
 	}
@@ -34,12 +37,12 @@ func LoadProfileDefaults(cfg *config.Config, profile string) (config.CommunitySc
 
 // SaveProfileDefaults saves a profile's settings, including an explicit reset.
 func SaveProfileDefaults(profile string, defaults config.CommunityScriptDefaults) error {
-	return writeProfileDefaults(profileDefaultsPath(profile), defaults, false)
+	return writeProfileDefaults(profileDefaultsPath(filepath.Dir(config.GetDefaultConfigPath()), profile), defaults, false)
 }
 
-func profileDefaultsPath(profile string) string {
+func profileDefaultsPath(configDir, profile string) string {
 	name := hex.EncodeToString([]byte(profile))
-	return filepath.Join(filepath.Dir(config.GetDefaultConfigPath()), "plugin-data", PluginID, "profiles", name+".json")
+	return filepath.Join(configDir, "plugin-data", PluginID, "profiles", name+".json")
 }
 
 func readProfileDefaults(path string) (config.CommunityScriptDefaults, error) {

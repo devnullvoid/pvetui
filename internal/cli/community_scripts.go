@@ -73,10 +73,6 @@ func runCommunityScriptsInstall(cmd *cobra.Command, args []string) error {
 	nodeName, _ := cmd.Flags().GetString("node")
 	guestTarget, _ := cmd.Flags().GetString("guest")
 	skipURLCheck, _ := cmd.Flags().GetBool("skip-url-check")
-	env, err := parseCommunityScriptEnvFlags(cmd)
-	if err != nil {
-		return printError(err)
-	}
 	nonInteractive := communityScriptNonInteractive(cmd)
 
 	script, err := communityScriptCatalogLookup(cmd.Context(), "resolve", args[0], skipURLCheck)
@@ -95,7 +91,7 @@ func runCommunityScriptsInstall(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return printError(err)
 	}
-	env, preset, err := communityScriptInstallSettings(cmd, session.cfg, node.SourceProfile, script, guestTarget, env)
+	env, preset, err := communityScriptInstallSettings(cmd, session.cfg, node.SourceProfile, script, guestTarget)
 	if err != nil {
 		return printError(err)
 	}
@@ -189,11 +185,6 @@ func buildCommunityScriptPlan(cmd *cobra.Command, nameOrSlug string) (*community
 
 	nodeName, _ := cmd.Flags().GetString("node")
 	guestTarget, _ := cmd.Flags().GetString("guest")
-	env, err := parseCommunityScriptEnvFlags(cmd)
-	if err != nil {
-		return nil, err
-	}
-
 	script, err := communityScriptCatalogLookup(cmd.Context(), "resolve", nameOrSlug, !core.IsScriptPath(nameOrSlug))
 	if err != nil {
 		return nil, err
@@ -227,7 +218,7 @@ func buildCommunityScriptPlan(cmd *cobra.Command, nameOrSlug string) (*community
 	}
 
 	nonInteractive := communityScriptNonInteractive(cmd)
-	env, preset, err := communityScriptInstallSettings(cmd, session.cfg, node.SourceProfile, script, guestTarget, env)
+	env, preset, err := communityScriptInstallSettings(cmd, session.cfg, node.SourceProfile, script, guestTarget)
 	if err != nil {
 		return nil, err
 	}
@@ -288,26 +279,6 @@ func printCommunityScriptPlanTable(plan communityScriptPlanOutput) {
 	})
 }
 
-func parseCommunityScriptEnvFlags(cmd *cobra.Command) ([]core.EnvOverride, error) {
-	rawOverrides, _ := cmd.Flags().GetStringArray("set")
-	overrides := make([]core.EnvOverride, 0, len(rawOverrides))
-
-	seen := map[string]struct{}{}
-	for _, raw := range rawOverrides {
-		override, err := core.ParseEnvOverride(raw)
-		if err != nil {
-			return nil, err
-		}
-		if _, exists := seen[override.Name]; exists {
-			return nil, fmt.Errorf("duplicate community script override %q", override.Name)
-		}
-		seen[override.Name] = struct{}{}
-		overrides = append(overrides, override)
-	}
-
-	return overrides, nil
-}
-
 func communityScriptNonInteractive(cmd *cobra.Command) bool {
 	yes, _ := cmd.Flags().GetBool("yes")
 	nonInteractive, _ := cmd.Flags().GetBool("non-interactive")
@@ -315,33 +286,18 @@ func communityScriptNonInteractive(cmd *cobra.Command) bool {
 	return yes || nonInteractive
 }
 
-func communityScriptInstallSettings(cmd *cobra.Command, cfg *config.Config, source string, script core.Script, guestTarget string, env []core.EnvOverride) ([]core.EnvOverride, string, error) {
-	preset, err := communityScriptPreset(cmd, script, guestTarget)
-	ignore, _ := cmd.Flags().GetBool("ignore-profile-defaults")
-	if err != nil || ignore || preset == "mydefaults" || guestTarget != "" || core.UnattendedPreset(script, false) != "generated" {
-		return env, preset, err
+func communityScriptInstallSettings(cmd *cobra.Command, cfg *config.Config, source string, script core.Script, guestTarget string) ([]core.EnvOverride, string, error) {
+	if source == "" {
+		source = cfg.ActiveProfile
 	}
-	settings, err := core.LoadProfileDefaults(cfg, source)
-	if err != nil {
-		return nil, "", err
-	}
-	env, configured, err := core.ProfileInstallEnv(settings, env)
-	if configured && preset == "" {
-		preset = "default"
-	}
-	return env, preset, err
-}
-
-func communityScriptPreset(cmd *cobra.Command, script core.Script, guestTarget string) (string, error) {
 	hostDefaults, _ := cmd.Flags().GetBool("host-defaults")
-	unattended := communityScriptNonInteractive(cmd)
-	if hostDefaults && (!unattended || guestTarget != "" || core.UnattendedPreset(script, true) != "mydefaults") {
-		return "", fmt.Errorf("--host-defaults requires an unattended LXC install on the node")
-	}
-	if unattended {
-		return core.UnattendedPreset(script, hostDefaults), nil
-	}
-	return "", nil
+	ignore, _ := cmd.Flags().GetBool("ignore-profile-defaults")
+	raw, _ := cmd.Flags().GetStringArray("set")
+	return pluginInstallSettings(cmd.Context(), core.InstallerSettingsRequest{
+		Script: script, Guest: guestTarget != "", NonInteractive: communityScriptNonInteractive(cmd),
+		HostDefaults: hostDefaults, IgnoreDefaults: ignore, Overrides: raw, Profile: source,
+		Legacy: cfg.ResolveCommunityScriptDefaults(source),
+	})
 }
 
 func resolveCommunityScriptTarget(ctx context.Context, session *cliSession, nodeName string, guestTarget string) (*api.Node, *api.VM, *guestOutput, error) {

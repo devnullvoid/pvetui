@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	core "github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 	"github.com/devnullvoid/pvetui/internal/ssh"
@@ -44,4 +45,20 @@ func executePluginInstaller(ctx context.Context, opts core.InstallOptions, guest
 	}
 	return ssh.RunNodeCommand(ctx, ssh.NewDefaultExecutor(), opts.User, opts.Host, opts.JumpHost, opts.Keyfile,
 		result.RemoteCommand, opts.NonInteractive, os.Stderr, os.Stderr)
+}
+
+func pluginInstallSettings(ctx context.Context, request core.InstallerSettingsRequest) ([]core.EnvOverride, string, error) {
+	var err error
+	request.ConfigDir, err = filepath.Abs(filepath.Dir(config.GetDefaultConfigPath()))
+	if err != nil {
+		return nil, "", err
+	}
+	result, err := runCommunityScriptCatalog(ctx, core.CatalogRequest{Mode: "settings", Settings: &request})
+	if err != nil {
+		return nil, "", err
+	}
+	if result.Settings == nil {
+		return nil, "", fmt.Errorf("plugin returned no installer settings")
+	}
+	return result.Settings.Env, result.Settings.Preset, nil
 }

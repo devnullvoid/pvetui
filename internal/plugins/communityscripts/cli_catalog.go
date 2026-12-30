@@ -82,10 +82,11 @@ func InspectCatalogScript(reference string) (Script, error) {
 
 // CatalogRequest describes a read-only lookup for Community Scripts CLI integration.
 type CatalogRequest struct {
-	Mode         string       `json:"mode"`
-	Reference    string       `json:"reference"`
-	Plan         *CatalogPlan `json:"plan,omitempty"`
-	SkipURLCheck bool         `json:"skip_url_check,omitempty"`
+	Settings     *InstallerSettingsRequest `json:"settings,omitempty"`
+	Mode         string                    `json:"mode"`
+	Reference    string                    `json:"reference"`
+	Plan         *CatalogPlan              `json:"plan,omitempty"`
+	SkipURLCheck bool                      `json:"skip_url_check,omitempty"`
 }
 
 // CatalogPlan contains the display inputs for a redacted installer command preview.
@@ -100,14 +101,21 @@ type CatalogPlan struct {
 
 // CatalogResult is the structured response from a catalog lookup.
 type CatalogResult struct {
-	RemoteCommand string   `json:"remote_command,omitempty"`
-	Scripts       []Script `json:"scripts,omitempty"`
-	Script        Script   `json:"script"`
+	Settings      *InstallerSettings `json:"settings,omitempty"`
+	RemoteCommand string             `json:"remote_command,omitempty"`
+	Scripts       []Script           `json:"scripts,omitempty"`
+	Script        Script             `json:"script"`
 }
 
 // QueryCatalog processes CLI search, completion, inspection, and installer resolution.
 func QueryCatalog(req CatalogRequest) (CatalogResult, error) {
 	switch req.Mode {
+	case "settings":
+		if req.Settings == nil {
+			return CatalogResult{}, fmt.Errorf("installer settings input is required")
+		}
+		settings, err := resolveInstallerSettings(*req.Settings)
+		return CatalogResult{Settings: &settings}, err
 	case "plan", "prepare":
 		if req.Plan == nil {
 			return CatalogResult{}, fmt.Errorf("installer plan inputs are required")

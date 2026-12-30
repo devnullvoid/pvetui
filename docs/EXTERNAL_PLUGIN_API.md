@@ -192,3 +192,9 @@ the same provider. The provider validates overrides and converts the guest
 settings into installer-specific variables before returning an unattended SSH
 command. A validation-only request checks user overrides during stack planning. The host checks VMID availability immediately before
 execution and retains inventory refresh, validation, and guest adoption.
+
+For standalone Community Scripts installs, the catalog action's `settings`
+mode resolves CLI overrides, profile defaults, and the installer preset in the
+plugin process. The host supplies installer flags, the resolved profile, and
+the legacy defaults needed for migration. The host redacts effective values
+before displaying them in CLI output.
