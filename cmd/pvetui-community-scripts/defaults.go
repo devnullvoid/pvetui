@@ -3,16 +3,14 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strconv"
 
-	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 )
 
-func editDefaults(decoder *json.Decoder, encoder *json.Encoder, raw json.RawMessage) error {
+func editDefaults(decoder *json.Decoder, encoder *json.Encoder, raw json.RawMessage, dataDir string) error {
 	var input extensions.Input
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return err
@@ -37,7 +35,7 @@ func editDefaults(decoder *json.Decoder, encoder *json.Encoder, raw json.RawMess
 		if !slices.Contains(input.Profiles, profile) {
 			return fmt.Errorf("unknown connection profile")
 		}
-		defaults, err := loadDefaults(input, profile)
+		defaults, err := communityscripts.LoadProfileDefaultsAt(dataDir, profile, input.LegacyProfiles[profile])
 		if err != nil {
 			return encoder.Encode(map[string]string{"type": "error", "message": err.Error()})
 		}
@@ -58,7 +56,7 @@ func editDefaults(decoder *json.Decoder, encoder *json.Encoder, raw json.RawMess
 			}
 			next, err := communityscripts.ParseDefaultsForm(values)
 			if err == nil {
-				err = communityscripts.SaveProfileDefaultsAt(input.ConfigDir, profile, next)
+				err = communityscripts.SaveProfileDefaultsAt(dataDir, profile, next)
 			}
 			if err == nil {
 				return encoder.Encode(extensions.Table{
@@ -80,20 +78,7 @@ func editDefaults(decoder *json.Decoder, encoder *json.Encoder, raw json.RawMess
 	}
 }
 
-func loadDefaults(input extensions.Input, profile string) (config.CommunityScriptDefaults, error) {
-	var legacy config.CommunityScriptDefaults
-	if !filepath.IsAbs(input.ConfigDir) {
-		return legacy, fmt.Errorf("profile defaults require a host configuration directory")
-	}
-	if raw := input.LegacyProfiles[profile]; len(raw) != 0 {
-		if err := json.Unmarshal(raw, &legacy); err != nil {
-			return legacy, err
-		}
-	}
-	return communityscripts.LoadProfileDefaultsAt(input.ConfigDir, profile, legacy)
-}
-
-func defaultsFields(defaults config.CommunityScriptDefaults) []extensions.FormField {
+func defaultsFields(defaults communityscripts.ProfileDefaults) []extensions.FormField {
 	vlan := ""
 	if defaults.VLAN != 0 {
 		vlan = strconv.Itoa(defaults.VLAN)

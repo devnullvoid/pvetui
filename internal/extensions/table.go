@@ -17,15 +17,14 @@ import (
 
 // Input describes the resolved target and any inventory requested by the action.
 type Input struct {
-	Values         map[string]string          `json:"values,omitempty"`
-	ConfigDir      string                     `json:"config_dir,omitempty"`
-	SSHUser        string                     `json:"ssh_user,omitempty"`
-	LegacyProfiles map[string]json.RawMessage `json:"legacy_profiles,omitempty"`
-	Profiles       []string                   `json:"profiles,omitempty"`
-	SourceProfile  string                     `json:"source_profile,omitempty"`
-	Node           string                     `json:"node,omitempty"`
-	Guest          *Guest                     `json:"guest,omitempty"`
-	Guests         []Guest                    `json:"guests,omitempty"`
+	Values         map[string]string `json:"values,omitempty"`
+	SSHUser        string            `json:"ssh_user,omitempty"`
+	LegacyProfiles map[string]string `json:"legacy_profiles,omitempty"`
+	Profiles       []string          `json:"profiles,omitempty"`
+	SourceProfile  string            `json:"source_profile,omitempty"`
+	Node           string            `json:"node,omitempty"`
+	Guest          *Guest            `json:"guest,omitempty"`
+	Guests         []Guest           `json:"guests,omitempty"`
 }
 
 // Guest is the read-only inventory projection exposed to plugins.

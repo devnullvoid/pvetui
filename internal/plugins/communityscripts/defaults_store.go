@@ -9,25 +9,24 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/devnullvoid/pvetui/internal/config"
+	"gopkg.in/yaml.v3"
 )
 
-// LoadProfileDefaults reads plugin settings, seeding them from legacy profile settings on first use.
-func LoadProfileDefaults(cfg *config.Config, profile string) (config.CommunityScriptDefaults, error) {
-	if profile == "" {
-		profile = cfg.ActiveProfile
+// LoadProfileDefaultsAt loads or migrates settings in the package data directory.
+func LoadProfileDefaultsAt(dataDir, profile, legacyYAML string) (ProfileDefaults, error) {
+	if !filepath.IsAbs(dataDir) {
+		return ProfileDefaults{}, fmt.Errorf("profile defaults require an absolute plugin data directory")
 	}
-	return LoadProfileDefaultsAt(filepath.Dir(config.GetDefaultConfigPath()), profile, cfg.ResolveCommunityScriptDefaults(profile))
-}
-
-// LoadProfileDefaultsAt loads or migrates settings using the host configuration directory.
-func LoadProfileDefaultsAt(configDir, profile string, legacy config.CommunityScriptDefaults) (config.CommunityScriptDefaults, error) {
-	path := profileDefaultsPath(configDir, profile)
+	path := profileDefaultsPath(dataDir, profile)
 	defaults, err := readProfileDefaults(path)
 	if !os.IsNotExist(err) {
 		return defaults, err
 	}
-	if legacy == (config.CommunityScriptDefaults{}) {
+	var legacy ProfileDefaults
+	if err := yaml.Unmarshal([]byte(legacyYAML), &legacy); err != nil {
+		return defaults, fmt.Errorf("decode legacy profile defaults: %w", err)
+	}
+	if legacy == (ProfileDefaults{}) {
 		return legacy, nil
 	}
 	if err := writeProfileDefaults(path, legacy, true); err != nil {
@@ -36,23 +35,21 @@ func LoadProfileDefaultsAt(configDir, profile string, legacy config.CommunityScr
 	return readProfileDefaults(path)
 }
 
-// SaveProfileDefaults saves a profile's settings, including an explicit reset.
-func SaveProfileDefaults(profile string, defaults config.CommunityScriptDefaults) error {
-	return SaveProfileDefaultsAt(filepath.Dir(config.GetDefaultConfigPath()), profile, defaults)
-}
-
 // SaveProfileDefaultsAt saves profile settings in the plugin data directory.
-func SaveProfileDefaultsAt(configDir, profile string, defaults config.CommunityScriptDefaults) error {
-	return writeProfileDefaults(profileDefaultsPath(configDir, profile), defaults, false)
+func SaveProfileDefaultsAt(dataDir, profile string, defaults ProfileDefaults) error {
+	if !filepath.IsAbs(dataDir) {
+		return fmt.Errorf("profile defaults require an absolute plugin data directory")
+	}
+	return writeProfileDefaults(profileDefaultsPath(dataDir, profile), defaults, false)
 }
 
-func profileDefaultsPath(configDir, profile string) string {
+func profileDefaultsPath(dataDir, profile string) string {
 	name := hex.EncodeToString([]byte(profile))
-	return filepath.Join(configDir, "plugin-data", PluginID, "profiles", name+".json")
+	return filepath.Join(dataDir, "profiles", name+".json")
 }
 
-func readProfileDefaults(path string) (config.CommunityScriptDefaults, error) {
-	var defaults config.CommunityScriptDefaults
+func readProfileDefaults(path string) (ProfileDefaults, error) {
+	var defaults ProfileDefaults
 	data, err := os.ReadFile(path) // #nosec G304 -- path is derived from the encoded profile name.
 	if err != nil {
 		return defaults, err
@@ -63,7 +60,7 @@ func readProfileDefaults(path string) (config.CommunityScriptDefaults, error) {
 	return defaults, nil
 }
 
-func writeProfileDefaults(path string, defaults config.CommunityScriptDefaults, seed bool) error {
+func writeProfileDefaults(path string, defaults ProfileDefaults, seed bool) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create Community Scripts settings directory: %w", err)
@@ -91,12 +88,12 @@ func writeProfileDefaults(path string, defaults config.CommunityScriptDefaults, 
 }
 
 // ParseDefaultsForm validates values collected from the Community Scripts defaults editor.
-func ParseDefaultsForm(encoded string) (config.CommunityScriptDefaults, error) {
+func ParseDefaultsForm(encoded string) (ProfileDefaults, error) {
 	var values map[string]string
 	if err := json.Unmarshal([]byte(encoded), &values); err != nil {
-		return config.CommunityScriptDefaults{}, fmt.Errorf("decode defaults form: %w", err)
+		return ProfileDefaults{}, fmt.Errorf("decode defaults form: %w", err)
 	}
-	defaults := config.CommunityScriptDefaults{
+	defaults := ProfileDefaults{
 		Bridge:           strings.TrimSpace(values["bridge"]),
 		DNSServers:       strings.TrimSpace(values["dns"]),
 		SearchDomain:     strings.TrimSpace(values["domain"]),

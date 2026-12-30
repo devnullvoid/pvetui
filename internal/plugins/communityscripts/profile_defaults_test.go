@@ -9,12 +9,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
-
-	"github.com/devnullvoid/pvetui/internal/config"
 )
 
 func TestProfileInstallNetworkDefaults(t *testing.T) {
-	defaults := config.CommunityScriptDefaults{
+	defaults := ProfileDefaults{
 		Bridge: "vmbr0", IPv4: "dhcp", IPv6: "auto",
 		DNSServers: "192.0.2.53,2001:db8::53", SearchDomain: "example.test",
 	}
@@ -40,7 +38,7 @@ func TestProfileInstallPublicKey(t *testing.T) {
 	require.NoError(t, err)
 	path := filepath.Join(t.TempDir(), "id_ed25519.pub")
 	require.NoError(t, os.WriteFile(path, ssh.MarshalAuthorizedKey(key), 0o600))
-	defaults := config.CommunityScriptDefaults{SSHPublicKeyFile: path}
+	defaults := ProfileDefaults{SSHPublicKeyFile: path}
 	env, configured, err := ProfileInstallEnv(defaults, nil)
 	require.NoError(t, err)
 	require.True(t, configured)

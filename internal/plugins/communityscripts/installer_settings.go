@@ -2,22 +2,19 @@ package communityscripts
 
 import (
 	"fmt"
-	"path/filepath"
-
-	"github.com/devnullvoid/pvetui/internal/config"
 )
 
 // InstallerSettingsRequest carries installer flags and the selected profile's migration input.
 type InstallerSettingsRequest struct {
-	Script         Script                         `json:"script"`
-	Guest          bool                           `json:"guest"`
-	NonInteractive bool                           `json:"non_interactive"`
-	HostDefaults   bool                           `json:"host_defaults"`
-	IgnoreDefaults bool                           `json:"ignore_defaults"`
-	Overrides      []string                       `json:"overrides,omitempty"`
-	ConfigDir      string                         `json:"config_dir"`
-	Profile        string                         `json:"profile"`
-	Legacy         config.CommunityScriptDefaults `json:"legacy"`
+	Script         Script   `json:"script"`
+	Guest          bool     `json:"guest"`
+	NonInteractive bool     `json:"non_interactive"`
+	HostDefaults   bool     `json:"host_defaults"`
+	IgnoreDefaults bool     `json:"ignore_defaults"`
+	Overrides      []string `json:"overrides,omitempty"`
+	DataDir        string   `json:"data_dir"`
+	Profile        string   `json:"profile"`
+	Legacy         string   `json:"legacy"`
 }
 
 // InstallerSettings contains the effective override values and installer preset.
@@ -49,10 +46,7 @@ func resolveInstallerSettings(req InstallerSettingsRequest) (InstallerSettings, 
 	if req.IgnoreDefaults || req.HostDefaults || req.Guest || UnattendedPreset(req.Script, false) != "generated" {
 		return result, nil
 	}
-	if !filepath.IsAbs(req.ConfigDir) {
-		return result, fmt.Errorf("installer settings requires an absolute configuration directory")
-	}
-	settings, err := LoadProfileDefaultsAt(req.ConfigDir, req.Profile, req.Legacy)
+	settings, err := LoadProfileDefaultsAt(req.DataDir, req.Profile, req.Legacy)
 	if err != nil {
 		return result, err
 	}

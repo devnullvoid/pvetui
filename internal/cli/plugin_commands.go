@@ -79,7 +79,7 @@ func pluginCLICommand(dir string, spec extensions.CLICommand, action extensions.
 			}
 			var execute cliSSHExecutor
 			if spec.TargetGuestType != "" {
-				target, err := resolvePluginCLITarget(cmd, spec.TargetGuestType, filepath.Base(dir), &execute)
+				target, err := resolvePluginCLITarget(cmd, spec.TargetGuestType, filepath.Base(dir), action, &execute)
 				if err != nil {
 					return printError(err)
 				}
@@ -202,7 +202,7 @@ func completeCommandAliases(cmd *cobra.Command, args []string, prefix string) ([
 
 type cliSSHExecutor func(context.Context, string, bool) (extensions.CLISSHResult, error)
 
-func resolvePluginCLITarget(cmd *cobra.Command, guestType, packageID string, execute *cliSSHExecutor) (*extensions.CLITarget, error) {
+func resolvePluginCLITarget(cmd *cobra.Command, guestType, packageID string, action extensions.Action, execute *cliSSHExecutor) (*extensions.CLITarget, error) {
 	session, err := initCLISession(cmd)
 	if err != nil || session == nil {
 		return nil, err
@@ -234,13 +234,9 @@ func resolvePluginCLITarget(cmd *cobra.Command, guestType, packageID string, exe
 			return nil, err
 		}
 	}
-	target.ConfigDir, err = filepath.Abs(filepath.Dir(config.GetDefaultConfigPath()))
+	target.LegacyProfile, err = action.LegacyProfile(session.cfg, target.Profile)
 	if err != nil {
 		return nil, err
-	}
-	// Legacy defaults stay scoped to the plugin that owns their migration.
-	if packageID == "community-scripts" {
-		target.LegacyDefaults, err = json.Marshal(session.cfg.ResolveCommunityScriptDefaults(target.Profile))
 	}
 	*execute = func(ctx context.Context, command string, unattended bool) (extensions.CLISSHResult, error) {
 		if guest != nil && guest.Type != api.VMTypeLXC {

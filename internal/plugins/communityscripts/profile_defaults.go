@@ -13,16 +13,8 @@ import (
 	"github.com/devnullvoid/pvetui/internal/config"
 )
 
-// PluginID identifies the Community Scripts plugin in configuration.
-const PluginID = "community-scripts"
-
-// Enabled reports whether Community Scripts is enabled in the configuration.
-func Enabled(cfg *config.Config) bool {
-	return cfg != nil && slices.Contains(cfg.Plugins.Enabled, PluginID)
-}
-
 // ProfileInstallEnv adds profile defaults not replaced by explicit installer overrides.
-func ProfileInstallEnv(defaults config.CommunityScriptDefaults, overrides []EnvOverride) ([]EnvOverride, bool, error) {
+func ProfileInstallEnv(defaults ProfileDefaults, overrides []EnvOverride) ([]EnvOverride, bool, error) {
 	explicit := make(map[string]bool, len(overrides))
 	for _, override := range overrides {
 		name := override.Name
@@ -95,5 +87,5 @@ func ProfileInstallEnv(defaults config.CommunityScriptDefaults, overrides []EnvO
 			return nil, false, err
 		}
 	}
-	return append(env, overrides...), defaults != (config.CommunityScriptDefaults{}), nil
+	return append(env, overrides...), defaults != (ProfileDefaults{}), nil
 }

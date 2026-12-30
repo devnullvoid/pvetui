@@ -2,15 +2,12 @@ package components
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
-	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/ui/utils"
 	"github.com/devnullvoid/pvetui/pkg/api"
@@ -96,28 +93,12 @@ func (p *externalPlugin) run(ctx context.Context, app *App, action extensions.Ac
 	if action.Profiles {
 		input.Profiles = slices.Sorted(maps.Keys(app.Config().Profiles))
 	}
-	if action.Profiles || action.OpensTargetTerminal() {
-		dir, err := filepath.Abs(filepath.Dir(config.GetDefaultConfigPath()))
-		if err != nil {
-			app.ShowMessageSafe(tview.Escape(err.Error()))
-			return
-		}
-		input.ConfigDir = dir
-	}
 	if action.OpensTargetTerminal() {
 		input.SSHUser = app.Config().ResolveSSHSettings(input.SourceProfile).SSHUser
 	}
-	// Legacy settings are sent only to their owning plugin for migration.
-	if p.manifest.ID == "community-scripts" && input.ConfigDir != "" {
-		input.LegacyProfiles = make(map[string]json.RawMessage)
-		for _, profile := range append(slices.Clone(input.Profiles), input.SourceProfile) {
-			raw, err := json.Marshal(app.Config().ResolveCommunityScriptDefaults(profile))
-			if err != nil {
-				app.ShowMessageSafe(tview.Escape(err.Error()))
-				return
-			}
-			input.LegacyProfiles[profile] = raw
-		}
+	if err := input.ReadLegacyProfiles(app.Config(), action); err != nil {
+		app.ShowMessageSafe(tview.Escape(err.Error()))
+		return
 	}
 	var client *api.Client
 	if vm != nil && action.NeedsTargetExecution() {

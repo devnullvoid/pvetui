@@ -28,7 +28,7 @@ func report(in io.Reader, out io.Writer, fetch func() ([]communityscripts.Script
 		return fmt.Errorf("decode catalog request: %w", err)
 	}
 	if request.ProtocolVersion == 1 && request.Action == "defaults" {
-		return editDefaults(decoder, json.NewEncoder(out), request.Input)
+		return editDefaults(decoder, json.NewEncoder(out), request.Input, request.DataDir)
 	}
 	if request.ProtocolVersion == 1 && request.Action == "stack-installer" {
 		var input extensions.StackRequest
@@ -51,7 +51,7 @@ func report(in io.Reader, out io.Writer, fetch func() ([]communityscripts.Script
 		if !input.Complete && (input.Command == "install") != (request.Action == "cli-install") {
 			return encoder.Encode(map[string]string{"type": "error", "message": "invalid CLI action binding"})
 		}
-		result, err := runCatalogCLI(decoder, encoder, input)
+		result, err := runCatalogCLI(decoder, encoder, input, request.DataDir)
 		if err != nil {
 			return encoder.Encode(map[string]string{"type": "error", "message": err.Error()})
 		}
@@ -105,7 +105,7 @@ func report(in io.Reader, out io.Writer, fetch func() ([]communityscripts.Script
 	}
 	interactive := query == "" && path == ""
 	if interactive {
-		return browse(decoder, encoder, input, fetch, enrich, failure)
+		return browse(decoder, encoder, input, request.DataDir, fetch, enrich, failure)
 	}
 	if path != "" {
 		script, err := communityscripts.ParseRepositoryScript(strings.TrimSpace(path))
@@ -153,7 +153,7 @@ func catalogMatches(scripts []communityscripts.Script, query, category string, g
 var errInstalled = errors.New("installation completed")
 var errUpdated = errors.New("update command finished")
 
-func browse(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input, fetch func() ([]communityscripts.Script, error), enrich func(communityscripts.Script) communityscripts.Script, failure func(error) error) (result error) {
+func browse(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input, dataDir string, fetch func() ([]communityscripts.Script, error), enrich func(communityscripts.Script) communityscripts.Script, failure func(error) error) (result error) {
 	defer func() {
 		if errors.Is(result, errInstalled) {
 			result = encoder.Encode(extensions.Table{
@@ -189,7 +189,7 @@ func browse(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input
 			continue
 		}
 		if mode == "Install by path" {
-			if err := browsePath(decoder, encoder, input, enrich); err != nil {
+			if err := browsePath(decoder, encoder, input, dataDir, enrich); err != nil {
 				return err
 			}
 			continue
@@ -207,13 +207,13 @@ func browse(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input
 			}
 			loaded = true
 		}
-		if err := browseMatches(decoder, encoder, catalogMatches(catalog, "", category, guest), enrich, input); err != nil {
+		if err := browseMatches(decoder, encoder, catalogMatches(catalog, "", category, guest), enrich, input, dataDir); err != nil {
 			return err
 		}
 	}
 }
 
-func browsePath(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input, enrich func(communityscripts.Script) communityscripts.Script) error {
+func browsePath(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input, dataDir string, enrich func(communityscripts.Script) communityscripts.Script) error {
 	for {
 		path, err := prompt(decoder, encoder, "path", nil, true, false, "")
 		if err != nil || path == "" {
@@ -229,13 +229,13 @@ func browsePath(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 			}
 			continue
 		}
-		if err := previewScript(decoder, encoder, enrich(script), input); err != nil {
+		if err := previewScript(decoder, encoder, enrich(script), input, dataDir); err != nil {
 			return err
 		}
 	}
 }
 
-func browseMatches(decoder *json.Decoder, encoder *json.Encoder, matches []communityscripts.Script, enrich func(communityscripts.Script) communityscripts.Script, input extensions.Input) error {
+func browseMatches(decoder *json.Decoder, encoder *json.Encoder, matches []communityscripts.Script, enrich func(communityscripts.Script) communityscripts.Script, input extensions.Input, dataDir string) error {
 	if len(matches) == 0 {
 		_, err := prompt(decoder, encoder, "script", nil, true, false, "No matching scripts")
 		return err
@@ -254,13 +254,13 @@ func browseMatches(decoder *json.Decoder, encoder *json.Encoder, matches []commu
 		if index < 0 {
 			return fmt.Errorf("script selection is outside the search results")
 		}
-		if err := previewScript(decoder, encoder, enrich(matches[index]), input); err != nil {
+		if err := previewScript(decoder, encoder, enrich(matches[index]), input, dataDir); err != nil {
 			return err
 		}
 	}
 }
 
-func previewScript(decoder *json.Decoder, encoder *json.Encoder, script communityscripts.Script, input extensions.Input) error {
+func previewScript(decoder *json.Decoder, encoder *json.Encoder, script communityscripts.Script, input extensions.Input, dataDir string) error {
 	var text strings.Builder
 	fmt.Fprintln(&text, script.Name)
 	for _, row := range detailRows(script) {
@@ -281,7 +281,7 @@ func previewScript(decoder *json.Decoder, encoder *json.Encoder, script communit
 	if !script.IsDisabled && !script.IsDeleted && script.ScriptPath != "" && (!guest || script.SupportsGuestInstall()) {
 		actions = append(actions, "Install")
 		if !guest && communityscripts.UnattendedPreset(script, false) == "generated" {
-			settings, err := loadDefaults(input, input.SourceProfile)
+			settings, err := communityscripts.LoadProfileDefaultsAt(dataDir, input.SourceProfile, input.LegacyProfiles[input.SourceProfile])
 			var configured bool
 			if err == nil {
 				installEnv, configured, err = communityscripts.ProfileInstallEnv(settings, nil)

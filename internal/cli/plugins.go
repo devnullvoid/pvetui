@@ -122,6 +122,9 @@ func runPluginAction(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := input.ReadLegacyProfiles(session.cfg, action); err != nil {
+		return err
+	}
 	rawValues, _ := cmd.Flags().GetStringArray("set")
 	input.Values = make(map[string]string, len(rawValues))
 	for _, assignment := range rawValues {

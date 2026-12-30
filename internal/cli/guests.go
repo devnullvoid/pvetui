@@ -781,7 +781,7 @@ On Windows guests it runs via PowerShell.
 For LXC containers the command runs via pct exec over SSH to the Proxmox node
 (ssh_user must be configured). The command always runs via /bin/sh -c.
 
-Note: unlike the command-runner plugin, exec imposes no command whitelist.
+Guest exec runs the supplied command without a command whitelist.
 The caller is responsible for what they run. Security is enforced by the
 Proxmox API token permissions and SSH access granted to this client.`,
 		Example: `  pvetui guests exec 100 "uptime"

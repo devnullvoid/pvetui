@@ -5,12 +5,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	cs "github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 )
 
-func runInstallerCLI(decoder *json.Decoder, encoder *json.Encoder, req extensions.CLIRequest) (extensions.CLIResult, error) {
+func runInstallerCLI(decoder *json.Decoder, encoder *json.Encoder, req extensions.CLIRequest, dataDir string) (extensions.CLIResult, error) {
 	var result extensions.CLIResult
 	target := req.Target
 	if target == nil || target.SSHUser == "" {
@@ -30,17 +29,11 @@ func runInstallerCLI(decoder *json.Decoder, encoder *json.Encoder, req extension
 	if err != nil {
 		return result, err
 	}
-	var legacy config.CommunityScriptDefaults
-	if len(target.LegacyDefaults) != 0 {
-		if err := json.Unmarshal(target.LegacyDefaults, &legacy); err != nil {
-			return result, err
-		}
-	}
 	unattended := flag("yes") || flag("non-interactive")
 	resolved, err := cs.QueryCatalog(cs.CatalogRequest{Mode: "settings", Settings: &cs.InstallerSettingsRequest{
 		Script: script, Guest: target.GuestID != 0, NonInteractive: unattended, HostDefaults: flag("host-defaults"),
 		IgnoreDefaults: flag("ignore-profile-defaults"), Overrides: req.Flags["set"], Profile: target.Profile,
-		ConfigDir: target.ConfigDir, Legacy: legacy,
+		DataDir: dataDir, Legacy: target.LegacyProfile,
 	}})
 	if err != nil {
 		return result, err

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 )
@@ -107,7 +106,7 @@ func TestPrepareTUIInstallVerifiesExactDevelopmentPath(t *testing.T) {
 
 func TestDefaultsActionSelectsProfileAndSavesForm(t *testing.T) {
 	dir := t.TempDir()
-	in := strings.NewReader(fmt.Sprintf(`{"protocol_version":1,"action":"defaults","input":{"profiles":["default","pve2"],"source_profile":"pve2","config_dir":%q,"legacy_profiles":{"pve2":{"VLAN":10}}}}
+	in := strings.NewReader(fmt.Sprintf(`{"protocol_version":1,"action":"defaults","data_dir":%q,"input":{"profiles":["default","pve2"],"source_profile":"pve2","legacy_profiles":{"pve2":"vlan: 10"}}}
 {"type":"host_response","id":"profile","result":"pve2"}
 {"type":"host_response","id":"settings","result":"{\"vlan\":\"20\"}"}
 `, dir))
@@ -121,7 +120,7 @@ func TestDefaultsActionSelectsProfileAndSavesForm(t *testing.T) {
 			t.Fatalf("expected %s in %s, %v", want, &out, err)
 		}
 	}
-	settings, err := communityscripts.LoadProfileDefaultsAt(dir, "pve2", config.CommunityScriptDefaults{})
+	settings, err := communityscripts.LoadProfileDefaultsAt(dir, "pve2", "")
 	if err != nil || settings.VLAN != 20 {
 		t.Fatalf("expected saved VLAN 20, got %+v, %v", settings, err)
 	}

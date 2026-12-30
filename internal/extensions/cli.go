@@ -47,16 +47,15 @@ type CLIRequest struct {
 
 // CLITarget describes the resolved endpoint without connection credentials.
 type CLITarget struct {
-	Node           string          `json:"node"`
-	Host           string          `json:"host"`
-	SSHUser        string          `json:"ssh_user"`
-	GuestID        int             `json:"guest_id,omitempty"`
-	GuestName      string          `json:"guest_name,omitempty"`
-	GuestType      string          `json:"guest_type,omitempty"`
-	Guest          json.RawMessage `json:"guest,omitempty"`
-	Profile        string          `json:"profile"`
-	ConfigDir      string          `json:"config_dir"`
-	LegacyDefaults json.RawMessage `json:"legacy_defaults,omitempty"`
+	Node          string          `json:"node"`
+	Host          string          `json:"host"`
+	SSHUser       string          `json:"ssh_user"`
+	GuestID       int             `json:"guest_id,omitempty"`
+	GuestName     string          `json:"guest_name,omitempty"`
+	GuestType     string          `json:"guest_type,omitempty"`
+	Guest         json.RawMessage `json:"guest,omitempty"`
+	Profile       string          `json:"profile"`
+	LegacyProfile string          `json:"legacy_profile,omitempty"`
 }
 
 // CLIResult supplies structured output, a table, or completion candidates.

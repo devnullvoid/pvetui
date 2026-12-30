@@ -79,6 +79,7 @@ Manifests use one JSON object up to 64 KiB. Unknown fields are rejected. Package
 | `shortcut` | Optional case-sensitive ASCII letter other than lowercase `h`. Existing menu entries take precedence on conflicts |
 | `fields` | Optional list of up to 16 text inputs with unique `id`, a `label`, and optional `required` or `cli_only`. A CLI-only input must be optional |
 | `host_operations` | Optional list of host operations the action may request. Operations include `node.guests`, `target.exec`, and `ui.prompt` |
+| `legacy_profile_key` | Optional legacy YAML mapping to import from the selected connection profile |
 | `node_guests` | Optional boolean that supplies the node inventory directly in the first message |
 | `guest_agent_status` | Optional boolean that augments node inventory with bounded, read-only QEMU agent checks |
 
@@ -108,13 +109,23 @@ Guest inventory includes `id`, `name`, `type`, `status`, and available values su
 
 The executable has at most 30 seconds, and callers may impose a shorter deadline. Escape cancels an active TUI run. The initial message must fit within 4 MiB. Plugin output and host replies share a separate 4 MiB session budget, with at most 1,024 plugin frames.
 
+To migrate old profile settings, declare `legacy_profile_key` using a
+lowercase YAML key of up to 64 letters, digits, or underscores, starting with a
+letter. Only mappings outside pvetui’s built-in profile schema are eligible.
+The host sends that mapping as YAML text, keyed by profile name in
+`input.legacy_profiles`. A TUI action can receive the resolved profile and
+the profiles it requested with `profiles: true`. A registered CLI command
+with a resolved target receives only that profile’s mapping in
+`input.target.legacy_profile`. Use existing settings in `data_dir` when
+present. The plugin owns validation, import, and updates.
+
 ## Community Scripts development preview
 
 Build the Community Scripts plugin with `go build -o pvetui-plugin-community-scripts ./cmd/pvetui-community-scripts`. Install the executable and manifest in `plugins/community-scripts` under the default pvetui configuration directory and enable that ID. Add the `.exe` suffix on Windows.
 
 Open **Install Community Script** from the node or LXC context menu with `i`. The selector supports categories, live filtering by name or reference, and explicit path inspection. Press Esc from details to return to the filtered list, then Esc again to return to categories. LXC targets only show addon scripts. Fallback catalog results retain their exact repository paths. From script details, press Tab to select **Install**. The preview identifies the target and shows the redacted settings applied by **Install with profile defaults**. The defaults action appears when a compatible node installer has usable profile defaults. The TUI verifies the exact upstream file and hands the terminal to SSH. The existing `community-scripts` CLI commands and `scripts` alias use the installed plugin for search, details, installer resolution, command previews, and slug completion. The host resolves targets and handles SSH execution and inventory. The CLI requires the installed Community Scripts package.
 
-The **Community Scripts Defaults** global action (`d`) and the CLI and TUI installers read settings from `plugin-data/community-scripts/profiles` beside the configuration directory. Existing profile defaults are copied on first use. Subsequent edits and resets are saved to the plugin store.
+The **Community Scripts Defaults** global action (`d`) and the CLI and TUI installers read settings from `plugin-data/community-scripts/profiles` inside the configuration directory. Existing profile defaults are copied on first use. Subsequent edits and resets are saved to the plugin store.
 
 Actions with guest scope may declare `guest_type` as `lxc` or `qemu`. The host filters context menu entries and checks the resolved CLI target against this constraint.
 

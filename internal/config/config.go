@@ -76,6 +76,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -688,8 +689,11 @@ func (c *Config) MergeWithFile(path string) error {
 					existingProfile.SSHJumpHost = fileProfile.SSHJumpHost
 				}
 
-				if fileProfile.CommunityScriptDefaults != (CommunityScriptDefaults{}) {
-					existingProfile.CommunityScriptDefaults = fileProfile.CommunityScriptDefaults
+				if len(fileProfile.Extra) != 0 {
+					extra := make(map[string]any, len(existingProfile.Extra)+len(fileProfile.Extra))
+					maps.Copy(extra, existingProfile.Extra)
+					maps.Copy(extra, fileProfile.Extra)
+					existingProfile.Extra = extra
 				}
 				c.Profiles[name] = existingProfile
 			}

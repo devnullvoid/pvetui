@@ -8,7 +8,7 @@ import (
 	"github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 )
 
-func runCatalogCLI(decoder *json.Decoder, encoder *json.Encoder, request extensions.CLIRequest) (extensions.CLIResult, error) {
+func runCatalogCLI(decoder *json.Decoder, encoder *json.Encoder, request extensions.CLIRequest, dataDir string) (extensions.CLIResult, error) {
 	var result extensions.CLIResult
 	if request.Complete {
 		catalog, err := communityscripts.QueryCatalog(communityscripts.CatalogRequest{Mode: "complete", Reference: request.Prefix})
@@ -21,7 +21,7 @@ func runCatalogCLI(decoder *json.Decoder, encoder *json.Encoder, request extensi
 		return result, nil
 	}
 	if (request.Command == "plan" || request.Command == "install") && len(request.Args) == 1 {
-		return runInstallerCLI(decoder, encoder, request)
+		return runInstallerCLI(decoder, encoder, request, dataDir)
 	}
 	if len(request.Args) != 1 || request.Command != "search" && request.Command != "show" {
 		return result, fmt.Errorf("unsupported catalog invocation")

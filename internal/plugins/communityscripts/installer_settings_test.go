@@ -3,16 +3,12 @@ package communityscripts
 import (
 	"testing"
 
-	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/stretchr/testify/require"
 )
 
 func TestCommunityScriptProfileSettings(t *testing.T) {
 	settingsHome := t.TempDir()
-	cfg := &config.Config{ActiveProfile: "active", Profiles: map[string]config.ProfileConfig{
-		"active": {CommunityScriptDefaults: config.CommunityScriptDefaults{VLAN: 10}},
-		"source": {CommunityScriptDefaults: config.CommunityScriptDefaults{VLAN: 20, TemplateStorage: "local"}},
-	}}
+	legacy := map[string]string{"active": "vlan: 10", "source": "vlan: 20\ntemplate_storage: local"}
 	for _, tc := range []struct {
 		name, source, scriptType, flag, preset string
 		want                                   []EnvOverride
@@ -25,13 +21,13 @@ func TestCommunityScriptProfileSettings(t *testing.T) {
 		{name: "tool unchanged", scriptType: "addon"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := InstallerSettingsRequest{ConfigDir: settingsHome, Script: Script{Type: tc.scriptType},
+			req := InstallerSettingsRequest{DataDir: settingsHome, Script: Script{Type: tc.scriptType},
 				Profile: tc.source, HostDefaults: tc.flag == "host-defaults", IgnoreDefaults: tc.flag == "ignore-profile-defaults",
 				NonInteractive: tc.flag == "yes" || tc.flag == "host-defaults"}
 			if req.Profile == "" {
-				req.Profile = cfg.ActiveProfile
+				req.Profile = "active"
 			}
-			req.Legacy = cfg.ResolveCommunityScriptDefaults(req.Profile)
+			req.Legacy = legacy[req.Profile]
 			var explicit []EnvOverride
 			if tc.source != "" {
 				req.Overrides = []string{"var_vlan=30"}

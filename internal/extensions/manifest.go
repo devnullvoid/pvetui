@@ -14,6 +14,8 @@ import (
 
 const maxManifestBytes = 64 << 10
 
+var profileSettingKey = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+
 var identifier = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 
 // Manifest declares the actions offered by an installed plugin package.
@@ -31,6 +33,7 @@ type Action struct {
 	ID               string   `json:"id"`
 	Label            string   `json:"label"`
 	Scope            string   `json:"scope"`
+	LegacyProfileKey string   `json:"legacy_profile_key,omitempty"`
 	Profiles         bool     `json:"profiles,omitempty"`
 	StructuredResult bool     `json:"structured_result,omitempty"`
 	GuestType        string   `json:"guest_type,omitempty"`
@@ -164,6 +167,9 @@ func ReadManifest(dir string) (Manifest, error) {
 			if !(key >= 'A' && key <= 'Z' || key >= 'a' && key <= 'z' && key != 'h') {
 				return Manifest{}, fmt.Errorf("invalid menu shortcut for action %q", action.ID)
 			}
+		}
+		if action.LegacyProfileKey != "" && !profileSettingKey.MatchString(action.LegacyProfileKey) {
+			return Manifest{}, fmt.Errorf("invalid legacy profile key for action %q", action.ID)
 		}
 		if action.NeedsNodeGuests() && action.Scope != "node" {
 			return Manifest{}, fmt.Errorf("node_guests requires node scope for action %q", action.ID)
