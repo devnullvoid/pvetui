@@ -26,6 +26,7 @@ func Directory() string {
 // Request is the initial message sent to an external plugin process.
 type Request struct {
 	ProtocolVersion int             `json:"protocol_version"`
+	DataDir         string          `json:"data_dir"`
 	Action          string          `json:"action"`
 	Input           json.RawMessage `json:"input"`
 }
@@ -51,7 +52,7 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 	if err != nil {
 		return err
 	}
-	if declared.Scope != action.Scope || declared.CommandLibrary != action.CommandLibrary || declared.Profiles != action.Profiles || declared.StructuredResult != action.StructuredResult || declared.GuestType != action.GuestType || declared.NodeGuests != action.NodeGuests || declared.GuestAgentStatus != action.GuestAgentStatus || !slices.Equal(declared.Fields, action.Fields) || !slices.Equal(declared.HostOperations, action.HostOperations) {
+	if declared.Scope != action.Scope || declared.Profiles != action.Profiles || declared.StructuredResult != action.StructuredResult || declared.GuestType != action.GuestType || declared.NodeGuests != action.NodeGuests || declared.GuestAgentStatus != action.GuestAgentStatus || !slices.Equal(declared.Fields, action.Fields) || !slices.Equal(declared.HostOperations, action.HostOperations) {
 		return fmt.Errorf("action %q changed since plugin discovery", action.ID)
 	}
 
@@ -64,7 +65,7 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 	if err != nil {
 		return fmt.Errorf("encode plugin input: %w", err)
 	}
-	message, err := json.Marshal(Request{ProtocolVersion: manifest.ProtocolVersion, Action: action.ID, Input: payload})
+	message, err := json.Marshal(Request{ProtocolVersion: manifest.ProtocolVersion, Action: action.ID, Input: payload, DataDir: filepath.Join(filepath.Dir(filepath.Dir(path)), "..", "plugin-data", manifest.ID)})
 	if err != nil {
 		return fmt.Errorf("encode plugin request: %w", err)
 	}
@@ -150,22 +151,25 @@ func pluginExecutable(dir, id string) (string, error) {
 }
 
 type pluginEvent struct {
-	Type         string            `json:"type"`
-	Message      string            `json:"message"`
-	ID           string            `json:"id"`
-	Operation    string            `json:"operation"`
-	Field        string            `json:"field"`
-	Unattended   bool              `json:"unattended"`
-	Command      string            `json:"command"`
-	Form         []FormField       `json:"form"`
-	Title        string            `json:"title"`
-	Selected     string            `json:"selected"`
-	Preview      string            `json:"preview"`
-	Filter       bool              `json:"filter"`
-	AllowBack    bool              `json:"allow_back"`
-	Descriptions map[string]string `json:"descriptions"`
-	Choices      []string          `json:"choices"`
-	Result       json.RawMessage   `json:"result"`
+	Type          string                `json:"type"`
+	Message       string                `json:"message"`
+	ID            string                `json:"id"`
+	Operation     string                `json:"operation"`
+	Field         string                `json:"field"`
+	Unattended    bool                  `json:"unattended"`
+	Command       string                `json:"command"`
+	Form          []FormField           `json:"form"`
+	Title         string                `json:"title"`
+	Selected      string                `json:"selected"`
+	Preview       string                `json:"preview"`
+	Filter        bool                  `json:"filter"`
+	AllowBack     bool                  `json:"allow_back"`
+	Descriptions  map[string]string     `json:"descriptions"`
+	Labels        map[string]string     `json:"labels"`
+	Shortcuts     map[string]string     `json:"shortcuts"`
+	DeleteActions map[string]ActionCall `json:"delete_actions"`
+	Choices       []string              `json:"choices"`
+	Result        json.RawMessage       `json:"result"`
 }
 
 type hostResponse struct {

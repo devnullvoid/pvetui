@@ -128,11 +128,7 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 					if label == "" {
 						label = choice.Value
 					}
-					shortcut := rune(0)
-					if choice.Value == extensions.CustomCommandChoice {
-						shortcut = '!'
-					}
-					list.AddItem("  "+tview.Escape(extensions.PlainText(label)), tview.Escape(choiceDescription(choice)), shortcut, nil)
+					list.AddItem("  "+tview.Escape(extensions.PlainText(label)), tview.Escape(choiceDescription(choice)), choice.Shortcut, nil)
 					if choice.Value == state.selected {
 						list.SetCurrentItem(index)
 					}
@@ -154,20 +150,43 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 						return nil
 					}
 					choice := visibleChoices[index]
-					closeConfirm := func() { a.closeExternalPage(externalDeletePromptPage, list) }
-					confirm := CreateConfirmDialog("Delete saved command",
-						"Remove this command from Command Runner storage?\n\n"+tview.Escape(extensions.PlainText(choice.Label)),
+					pending := false
+					closeConfirm := func() {
+						if !pending {
+							a.closeExternalPage(externalDeletePromptPage, list)
+						}
+					}
+					label := choice.Label
+					if label == "" {
+						label = choice.Value
+					}
+					confirm := CreateConfirmDialog("Delete saved item",
+						"Remove this saved item?\n\n"+tview.Escape(extensions.PlainText(label)),
 						func() {
-							closeConfirm()
-							if ctx.Err() != nil {
+							if pending || ctx.Err() != nil {
 								return
 							}
-							if err := choice.Delete(); err != nil {
-								a.ShowMessageSafe("Could not delete command: " + tview.Escape(extensions.PlainText(err.Error())))
-								return
-							}
-							choices = slices.Delete(choices, index, index+1)
-							populate(state.filter)
+							pending = true
+							go func() {
+								err := choice.Delete()
+								a.QueueUpdateDraw(func() {
+									if ctx.Err() != nil {
+										return
+									}
+									pending = false
+									closeConfirm()
+									if err != nil {
+										a.ShowMessageSafe("Could not remove item: " + tview.Escape(extensions.PlainText(err.Error())))
+										return
+									}
+									choices = slices.DeleteFunc(choices, func(item extensions.PromptChoice) bool { return item.Value == choice.Value })
+									if len(choices) == 0 {
+										closePrompt()
+										return
+									}
+									populate(state.filter)
+								})
+							}()
 						}, closeConfirm)
 					confirm.SetFocus(1)
 					previousCapture := confirm.GetInputCapture()
@@ -365,7 +384,8 @@ func (a *App) showExternalOutput(result extensions.Table, back func()) {
 	output := tview.NewTextView().SetScrollable(true).SetWrap(true).SetWordWrap(true)
 	title := tview.Escape(extensions.PlainText(result.Title))
 	output.SetBorder(true).SetTitle(title + " (Esc to close)")
-	save := result.SaveCommand
+	save := result.SaveResult
+	saving := false
 	if save != nil {
 		output.SetTitle(title + " (w to save, Esc to close)")
 	}
@@ -380,13 +400,25 @@ func (a *App) showExternalOutput(result extensions.Table, back func()) {
 	}
 	output.SetText(text.String())
 	output.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if saving {
+			return nil
+		}
 		if save != nil && event.Key() == tcell.KeyRune && event.Rune() == 'w' {
-			if err := save(); err != nil {
-				a.ShowMessageSafe("Could not save command: " + tview.Escape(extensions.PlainText(err.Error())))
-			} else {
-				save = nil
-				output.SetTitle(title + " (Saved, Esc to close)")
-			}
+			saving = true
+			output.SetTitle(title + " (Saving...)")
+			go func() {
+				err := save()
+				a.QueueUpdateDraw(func() {
+					saving = false
+					if err != nil {
+						output.SetTitle(title + " (w to save, Esc to close)")
+						a.ShowMessageSafe("Could not save result: " + tview.Escape(extensions.PlainText(err.Error())))
+						return
+					}
+					save = nil
+					output.SetTitle(title + " (Saved, Esc to close)")
+				})
+			}()
 			return nil
 		}
 		switch event.Key() {

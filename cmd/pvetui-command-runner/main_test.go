@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/devnullvoid/pvetui/internal/extensions"
 )
 
 func TestInteractiveCommandAsksForTemplateParameter(t *testing.T) {
@@ -68,5 +70,62 @@ func TestInteractiveCustomCommandRequestsHostInput(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), `"field":"custom-command"`) || !strings.Contains(out.String(), `"command":"printf test"`) {
 		t.Fatalf("expected a custom field request and execution: %s", out.String())
+	}
+}
+
+func TestSavedCommandActionsRoundTrip(t *testing.T) {
+	const command = "printf 'saved-command'"
+	dataDir := t.TempDir()
+	invoke := func(action string, input extensions.Input, responses string) string {
+		t.Helper()
+		payload, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var in, out bytes.Buffer
+		if err := json.NewEncoder(&in).Encode(extensions.Request{
+			ProtocolVersion: 1, Action: action, DataDir: dataDir, Input: payload,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		in.WriteString(responses)
+		if err := report(&in, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	node := extensions.Input{Node: "pve"}
+	const success = `{"type":"host_response","id":"command","result":[["Exit code","0"]]}`
+	out := invoke("run-node", node, `{"type":"host_response","id":"select-command","result":"Custom Command…"}
+{"type":"host_response","id":"enter-custom","result":"printf 'saved-command'"}
+`+success)
+	var table extensions.Table
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &table); err != nil || table.Save == nil || table.Save.Values["command"] != command {
+		t.Fatalf("expected save action for custom command: %s (%v)", out, err)
+	}
+	if out := invoke(table.Save.Action, extensions.Input{Values: table.Save.Values}, ""); !strings.Contains(out, `"result":true`) {
+		t.Fatalf("save action failed: %s", out)
+	}
+	id := savedCommandID(command)
+	reply, err := json.Marshal(map[string]string{"type": "host_response", "id": "select-command", "result": id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out = invoke("run-node", node, string(reply)+"\n"+success)
+	var picker struct {
+		Labels map[string]string                `json:"labels"`
+		Delete map[string]extensions.ActionCall `json:"delete_actions"`
+	}
+	if err := json.NewDecoder(strings.NewReader(out)).Decode(&picker); err != nil || picker.Labels[id] != command {
+		t.Fatalf("saved command missing from fresh picker: %s (%v)", out, err)
+	}
+	deleteCall := picker.Delete[id]
+	if out := invoke(deleteCall.Action, extensions.Input{Values: deleteCall.Values}, ""); !strings.Contains(out, `"result":true`) {
+		t.Fatalf("delete action failed: %s", out)
+	}
+	out = invoke("run-node", node, `{"type":"host_response","id":"select-command","result":"uptime"}`+"\n"+success)
+	if strings.Contains(out, id) {
+		t.Fatalf("deleted command still appears in fresh picker: %s", out)
 	}
 }

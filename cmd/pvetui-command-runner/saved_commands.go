@@ -1,4 +1,4 @@
-package extensions
+package main
 
 import (
 	"crypto/sha256"
@@ -9,17 +9,20 @@ import (
 	"strings"
 )
 
-func savedCommandDir(dir string, input Input, scope string) string {
-	target := scope
-	if scope == "guest" && input.Guest != nil {
-		target = input.Guest.Type
+func savedCommandDir(dir, target string) string {
+	if dir == "" {
+		return ""
 	}
 	switch target {
 	case "node", "lxc", "qemu":
-		return filepath.Join(filepath.Dir(filepath.Dir(dir)), "plugin-data", filepath.Base(dir), target)
+		return filepath.Join(dir, target)
 	default:
 		return ""
 	}
+}
+
+func validCustomCommand(command string) bool {
+	return len(command) <= 4096 && strings.TrimSpace(command) != "" && !strings.ContainsAny(command, "\x00\r\n")
 }
 
 func savedCommandID(command string) string {
@@ -59,7 +62,7 @@ func loadSavedCommands(dir string) (map[string]string, error) {
 		}
 		command := string(data)
 		id := savedCommandID(command)
-		if len(command) <= 4096 && id == "saved:"+name && strings.TrimSpace(command) != "" && !strings.ContainsAny(command, "\x00\r\n") {
+		if id == "saved:"+name && validCustomCommand(command) {
 			commands[id] = command
 		}
 	}

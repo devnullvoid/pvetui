@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/devnullvoid/pvetui/internal/extensions"
 	commandrunner "github.com/devnullvoid/pvetui/internal/plugins/command-runner"
@@ -62,14 +61,16 @@ func approvedCommand(input extensions.Input, scope string) (string, error) {
 	return template.FillTemplate(map[string]string{template.Parameters[0]: value})
 }
 
-func selectedCommand(input extensions.Input, scope string) (string, bool, error) {
-	if command, ok := input.SavedCommands[input.Values["command"]]; ok {
+const customCommandChoice = "Custom Command…"
+
+func selectedCommand(input extensions.Input, scope string, saved map[string]string) (string, bool, error) {
+	if command, ok := saved[input.Values["command"]]; ok {
 		if input.Values["parameter"] != "" || input.Values["custom-command"] != "" {
 			return "", false, fmt.Errorf("saved commands do not accept additional input")
 		}
 		return command, true, nil
 	}
-	if input.Values["command"] != extensions.CustomCommandChoice && input.Values["command"] != "custom" {
+	if input.Values["command"] != customCommandChoice && input.Values["command"] != "custom" {
 		if input.Values["custom-command"] != "" {
 			return "", false, fmt.Errorf("select Custom Command before supplying custom text")
 		}
@@ -80,7 +81,7 @@ func selectedCommand(input extensions.Input, scope string) (string, bool, error)
 		return "", false, fmt.Errorf("custom command requires a supported target")
 	}
 	command := input.Values["custom-command"]
-	if strings.TrimSpace(command) == "" || strings.ContainsAny(command, "\x00\r\n") || input.Values["parameter"] != "" {
+	if !validCustomCommand(command) || input.Values["parameter"] != "" {
 		return "", false, fmt.Errorf("custom command requires one nonempty command line and no template parameter")
 	}
 	return command, true, nil

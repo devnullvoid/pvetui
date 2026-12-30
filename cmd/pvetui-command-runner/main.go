@@ -69,41 +69,76 @@ func report(in io.Reader, out io.Writer) error {
 	}
 
 	switch request.Action {
+	case "save-command", "delete-command":
+		dir := savedCommandDir(request.DataDir, input.Values["target"])
+		command := input.Values["command"]
+		if dir == "" || !validCustomCommand(command) {
+			return failure(fmt.Errorf("invalid saved command or storage target"))
+		}
+		update := saveCommand
+		if request.Action == "delete-command" {
+			update = deleteSavedCommand
+		}
+		if err := update(dir, command); err != nil {
+			return failure(err)
+		}
+		return encoder.Encode(map[string]any{"type": "result", "result": true})
 	case "run-node", "run-guest":
 		scope := "node"
 		if request.Action == "run-guest" {
 			scope = "guest"
 		}
+		target := scope
+		title := input.Node
+		if input.Guest != nil {
+			target = input.Guest.Type
+			title = fmt.Sprintf("guest %d (%s)", input.Guest.ID, input.Node)
+		}
+		storage := savedCommandDir(request.DataDir, target)
+		call := func(action, command string) extensions.ActionCall {
+			return extensions.ActionCall{Action: action, Values: map[string]string{"target": target, "command": command}}
+		}
 		command := input.Values["command"]
 		interactive := command == ""
+		var saved map[string]string
 		if interactive {
 			names, err := commandNames(input, scope)
 			if err != nil {
 				return failure(err)
 			}
-			choices := slices.Concat([]string{extensions.CustomCommandChoice}, slices.Sorted(maps.Keys(input.SavedCommands)), names)
-			descriptions := map[string]string{extensions.CustomCommandChoice: "Type and run a non-interactive command"}
-			for _, name := range names {
-				descriptions[name] = commandrunner.GetCommandDescription(name)
-			}
-			for id := range input.SavedCommands {
-				descriptions[id] = "Saved custom command"
-			}
 			input.Values = make(map[string]string)
 			for command == "" {
-				if err := host("select-command", "ui.prompt", "command", map[string]any{"choices": choices, "descriptions": descriptions}, &command); err != nil {
+				saved, err = loadSavedCommands(storage)
+				if err != nil {
 					return failure(err)
 				}
-				if command == extensions.CustomCommandChoice {
+				choices := slices.Concat([]string{customCommandChoice}, slices.Sorted(maps.Keys(saved)), names)
+				descriptions := map[string]string{customCommandChoice: "Type and run a non-interactive command"}
+				for _, name := range names {
+					descriptions[name] = commandrunner.GetCommandDescription(name)
+				}
+				deletes := make(map[string]extensions.ActionCall, len(saved))
+				for id, line := range saved {
+					descriptions[id] = "Saved custom command"
+					deletes[id] = call("delete-command", line)
+				}
+				fields := map[string]any{
+					"title": "Approved command on " + title, "choices": choices, "descriptions": descriptions,
+					"labels": saved, "delete_actions": deletes, "shortcuts": map[string]string{customCommandChoice: "!"},
+				}
+				if err := host("select-command", "ui.prompt", "command", fields, &command); err != nil {
+					return failure(err)
+				}
+				if command == customCommandChoice {
 					var custom string
-					if err := host("enter-custom", "ui.prompt", "custom-command", nil, &custom); err != nil {
+					if err := host("enter-custom", "ui.prompt", "custom-command", map[string]any{"title": "Run custom command on " + title}, &custom); err != nil {
 						return failure(err)
 					}
 					input.Values["custom-command"] = custom
 					if custom == "" {
 						command = ""
 					}
-				} else if _, saved := input.SavedCommands[command]; !saved && len(commandrunner.ParseTemplate(command).Parameters) > 0 {
+				} else if _, exists := saved[command]; !exists && len(commandrunner.ParseTemplate(command).Parameters) > 0 {
 					var parameter string
 					if err := host("enter-parameter", "ui.prompt", "parameter", nil, &parameter); err != nil {
 						return failure(err)
@@ -115,8 +150,14 @@ func report(in io.Reader, out io.Writer) error {
 				}
 			}
 			input.Values["command"] = command
+		} else {
+			var err error
+			saved, err = loadSavedCommands(storage)
+			if err != nil {
+				return failure(err)
+			}
 		}
-		prepared, _, err := selectedCommand(input, scope)
+		prepared, _, err := selectedCommand(input, scope, saved)
 		if err != nil {
 			return failure(err)
 		}
@@ -130,7 +171,14 @@ func report(in io.Reader, out io.Writer) error {
 			}
 			return encoder.Encode(extensions.Table{Title: "Command Runner • Error", Columns: []string{"Message"}, Rows: [][]string{{err.Error()}}, RepeatOnClose: true, OutputView: true})
 		}
-		return encoder.Encode(extensions.Table{Title: "Command Runner • Result", Columns: []string{"Stream", "Output"}, Rows: rows, RepeatOnClose: interactive, OutputView: true})
+		result := extensions.Table{Title: "Command Runner • Result", Columns: []string{"Stream", "Output"}, Rows: rows, RepeatOnClose: interactive, OutputView: true}
+		if interactive && storage != "" && command == customCommandChoice &&
+			slices.ContainsFunc(rows, func(row []string) bool { return slices.Equal(row, []string{"Exit code", "0"}) }) &&
+			!slices.ContainsFunc(rows, func(row []string) bool { return len(row) > 0 && row[0] == "Error" }) {
+			save := call("save-command", prepared)
+			result.Save = &save
+		}
+		return encoder.Encode(result)
 	default:
 		return fmt.Errorf("unsupported command runner action")
 	}

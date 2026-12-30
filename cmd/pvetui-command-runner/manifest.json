@@ -26,8 +26,7 @@
           "id": "custom-command",
           "label": "Custom command line"
         }
-      ],
-      "command_library": true
+      ]
     },
     {
       "id": "run-guest",
@@ -52,8 +51,27 @@
           "id": "custom-command",
           "label": "Custom command line"
         }
-      ],
-      "command_library": true
+      ]
+    },
+    {
+      "id": "save-command",
+      "label": "Save command",
+      "scope": "global",
+      "structured_result": true,
+      "fields": [
+        {"id": "target", "label": "Target type"},
+        {"id": "command", "label": "Command line"}
+      ]
+    },
+    {
+      "id": "delete-command",
+      "label": "Delete command",
+      "scope": "global",
+      "structured_result": true,
+      "fields": [
+        {"id": "target", "label": "Target type"},
+        {"id": "command", "label": "Command line"}
+      ]
     }
   ]
 }

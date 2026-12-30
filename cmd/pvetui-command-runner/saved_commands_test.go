@@ -1,4 +1,4 @@
-package extensions
+package main
 
 import (
 	"path/filepath"
@@ -6,9 +6,8 @@ import (
 )
 
 func TestSavedCommandsPersistAndKeepTargetScope(t *testing.T) {
-	packageDir := filepath.Join(t.TempDir(), "plugins", "command-runner")
-	input := Input{Node: "pve", Guest: &Guest{ID: 101, Type: "lxc"}}
-	dir := savedCommandDir(packageDir, input, "guest")
+	packageDir := filepath.Join(t.TempDir(), "plugin-data", "command-runner")
+	dir := savedCommandDir(packageDir, "lxc")
 	command := "printf '%s' '{literal}'"
 	if err := saveCommand(dir, command); err != nil {
 		t.Fatal(err)
@@ -23,7 +22,7 @@ func TestSavedCommandsPersistAndKeepTargetScope(t *testing.T) {
 	if saved[savedCommandID(command)] != command {
 		t.Fatalf("saved command missing: %v", saved)
 	}
-	saved, err = loadSavedCommands(savedCommandDir(packageDir, Input{Node: "pve"}, "node"))
+	saved, err = loadSavedCommands(savedCommandDir(packageDir, "node"))
 	if err != nil || len(saved) != 0 {
 		t.Fatalf("node scope inherited guest command: %v, %v", saved, err)
 	}

@@ -21,9 +21,6 @@ func (a Action) NeedsTargetExecution() bool {
 	return slices.Contains(a.HostOperations, targetExecOperation) || a.OpensTargetTerminal()
 }
 
-// CustomCommandChoice is the host-provided picker entry for user-supplied commands.
-const CustomCommandChoice = "Custom Command…"
-
 // CommandHost carries the host connections for an already resolved target.
 type CommandHost struct {
 	Client   *api.Client

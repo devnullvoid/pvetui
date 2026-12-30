@@ -88,7 +88,7 @@ Inventory options require node scope. Agent status requires either the inventory
 
 pvetui starts one process per invocation in the installed package directory, with an intentionally restricted environment. Use newline-delimited UTF-8 JSON and flush each outgoing message. Keep stdout dedicated to protocol messages. The host does not surface child stderr as action output.
 
-1. Read the initial host request. It contains `protocol_version`, `action`, and an `input` object. Input can include `source_profile`, `node`, `guest`, `guests`, and `values` according to the selected target and manifest.
+1. Read the initial host request. It contains `protocol_version`, `action`, `data_dir`, and an `input` object. The absolute `data_dir` is the package’s persistent directory under `plugin-data/<id>` beside the plugins directory. The plugin creates it as needed and owns its contents. Input can include `source_profile`, `node`, `guest`, `guests`, and `values` according to the selected target and manifest.
 2. Optionally send progress such as `{"type":"progress","message":"Reading inventory"}`. The TUI displays this during the run. The CLI writes it to stderr.
 3. To retrieve granted node inventory, send `{"type":"host_request","id":"inventory","operation":"node.guests"}` and read the next host message. It contains `type: "host_response"`, the same `id`, and either a `result` array or an `error` string. The operation is bound to the selected node and profile. Request IDs are nonempty and at most 128 bytes.
 4. Send either a bare table as shown above or `{"type":"result","result":{...}}` and exit successfully. The host closes stdin upon receiving the result. A plugin can report failure with `{"type":"error","message":"Description"}`. Output after the terminal result, malformed frames, missing results, and unsuccessful process exits fail the action.
@@ -97,9 +97,8 @@ Command Runner supplies its catalog and validates templates inside the plugin.
 Its picker sends `choices` and optional `descriptions` keyed by choice value.
 It requests one `target.exec` operation with the resulting command. The host
 resolves the target and credentials and returns the exit status and captured
-output. Actions may opt into shared saved-command UI and storage with
-`command_library: true`, which scopes saved commands by package and target
-type and supplies them in `saved_commands`.
+output. Command Runner owns saved-command storage. It supplies the picker
+labels and delete actions and offers a save action after a successful custom run.
 
 Build [Command Runner](../cmd/pvetui-command-runner/) with `go build -o pvetui-plugin-command-runner ./cmd/pvetui-command-runner` and install it with its manifest under `plugins/command-runner`. Use `pvetui-plugin-command-runner.exe` on Windows. The existing `command-runner` setting enables the plugin after installation.
 
@@ -121,7 +120,21 @@ Actions with guest scope may declare `guest_type` as `lxc` or `qemu`. The host f
 
 ## Interactive input
 
-An action that declares `ui.prompt` can request values from the TUI during the session. A request has the form `{"type":"host_request","id":"choose","operation":"ui.prompt","field":"command"}`. The field must appear in the manifest and must be available to the TUI. Optional `choices` displays a picker. A request without choices displays a text field. Set `allow_back: true` to make Esc return an empty string and clear the field. Text forms also offer a Back button and a separate Cancel button. Optional `filter: true` enables a live filter for the picker and raises the choice limit from 256 to 2,048. Optional `preview` shows up to 32 KiB of scrollable plain text and requires `allow_back: true` and can include choices beneath the preview. The plugin may reissue a picker after a preview to restore the selected item and filter for that field in the current session. For Command Runner's command field, pvetui supplies the approved choices for the resolved target. The response carries a string value, which pvetui records before processing subsequent host requests. Without `allow_back`, Escape cancels the TUI session.
+An action that declares `ui.prompt` can request values from the TUI during the session. A request has the form `{"type":"host_request","id":"choose","operation":"ui.prompt","field":"command"}`. The field must appear in the manifest and must be available to the TUI. Optional `choices` displays a picker. A request without choices displays a text field. Set `allow_back: true` to make Esc return an empty string and clear the field. Text forms also offer a Back button and a separate Cancel button. Optional `filter: true` enables a live filter for the picker and raises the choice limit from 256 to 2,048. Optional `preview` shows up to 32 KiB of scrollable plain text and requires `allow_back: true` and can include choices beneath the preview. The plugin may reissue a picker after a preview to restore the selected item and filter for that field in the current session. The response carries a string value, which pvetui records before processing subsequent host requests. Without `allow_back`, Escape cancels the TUI session.
+
+A picker may provide `labels` and one-character ASCII `shortcuts`, keyed by
+choice value. To offer deletion on a choice, add it to `delete_actions` with
+a value such as `{"action":"remove-preset","values":{"id":"daily"}}`.
+The TUI invokes that action after Delete and confirmation, then removes the
+choice from the current picker on success. Rebuild choices from storage when
+prompting again.
+
+An output table with `output_view: true` may include a `save` object in the
+same format. Pressing `w` invokes the action. In both cases the action must
+be declared in the same package with `scope: "global"`,
+`structured_result: true`, and no host operations or profile access. The
+host passes `input.values` and the package’s usual `data_dir` in a fresh
+process. Return `{"type":"result","result":true}` to acknowledge success.
 
 CLI invocations supply values with `--set` and receive an error if a plugin tries to open a prompt. The executable should check the initial input and skip prompts for fields the caller already supplied. Prompt-enabled invocations can wait up to five minutes in the TUI.
 

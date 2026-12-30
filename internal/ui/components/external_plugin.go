@@ -130,7 +130,7 @@ func (p *externalPlugin) run(ctx context.Context, app *App, action extensions.Ac
 		address = node.IP
 	}
 	if action.PromptsForValues() || !slices.ContainsFunc(action.Fields, func(field extensions.Field) bool { return !field.CLIOnly }) {
-		p.execute(ctx, app, action, input, client, address, "")
+		p.execute(ctx, app, action, input, client, address, nil)
 		return
 	}
 
@@ -153,7 +153,7 @@ func (p *externalPlugin) run(ctx context.Context, app *App, action extensions.Ac
 			return
 		}
 		closeForm()
-		p.execute(ctx, app, action, input, client, address, "")
+		p.execute(ctx, app, action, input, client, address, nil)
 	})
 	form.AddButton("Cancel", closeForm)
 	form.SetCancelFunc(closeForm)
@@ -161,7 +161,7 @@ func (p *externalPlugin) run(ctx context.Context, app *App, action extensions.Ac
 	app.SetFocus(form)
 }
 
-func (p *externalPlugin) execute(ctx context.Context, app *App, action extensions.Action, input extensions.Input, client *api.Client, address, selectedCommand string) {
+func (p *externalPlugin) execute(ctx context.Context, app *App, action extensions.Action, input extensions.Input, client *api.Client, address string, selection map[string]string) {
 	runCtx, cancel := context.WithCancel(ctx)
 	previous := app.GetFocus()
 	progress := tview.NewTextView().SetText("Running plugin. Esc to cancel.")
@@ -182,6 +182,7 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 		defer cancel()
 		input.ReadGuestAgentStatuses(runCtx, client, action)
 		promptStates := make(map[string]*externalPromptState)
+		selected := make(map[string]string)
 		changed := false
 		host := extensions.CommandHost{Client: client, Config: app.Config(), Address: address}
 		if slices.Contains(action.HostOperations, extensions.TargetTerminalOperation) {
@@ -205,15 +206,11 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 				app.QueueUpdateDraw(func() { progress.SetText(extensions.PlainText(message) + "\nEsc to cancel.") })
 			}
 		}, host, func(promptCtx context.Context, field extensions.Field, choices []extensions.PromptChoice, allowBack bool) (string, error) {
-			selected := ""
-			if action.CommandLibrary && field.ID == "command" {
-				selected = selectedCommand
-			}
 			state := promptStates[field.ID]
 			if state == nil {
-				state = &externalPromptState{selected: selected}
-				if selected == "" {
-					state.selected = field.Selected
+				state = &externalPromptState{selected: field.Selected}
+				if prior := selection[field.ID]; slices.ContainsFunc(choices, func(choice extensions.PromptChoice) bool { return choice.Value == prior }) {
+					state.selected = prior
 				}
 				promptStates[field.ID] = state
 			}
@@ -221,8 +218,8 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 				cancel()
 				app.closeExternalPage(externalProgressPage, previous)
 			})
-			if err == nil && action.CommandLibrary && field.ID == "command" {
-				selectedCommand = value
+			if err == nil && value != "" && len(choices) != 0 {
+				selected[field.ID] = value
 			}
 			return value, err
 		})
@@ -281,7 +278,7 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 			}
 			var back func()
 			if result.RepeatOnClose && action.PromptsForValues() {
-				back = func() { p.execute(ctx, app, action, input, client, address, selectedCommand) }
+				back = func() { p.execute(ctx, app, action, input, client, address, selected) }
 			}
 			if result.OutputView {
 				app.showExternalOutput(result, back)

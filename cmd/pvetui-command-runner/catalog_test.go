@@ -32,15 +32,15 @@ func TestCustomCommandRequiresExplicitSelection(t *testing.T) {
 	input := extensions.Input{Node: "pve", Values: map[string]string{
 		"command": "uptime", "custom-command": "printf '%s' test",
 	}}
-	if _, _, err := selectedCommand(input, "node"); err == nil {
+	if _, _, err := selectedCommand(input, "node", nil); err == nil {
 		t.Fatal("accepted custom text without custom selection")
 	}
 	input.Values["command"] = "custom"
-	if got, custom, err := selectedCommand(input, "node"); err != nil || !custom || got != input.Values["custom-command"] {
+	if got, custom, err := selectedCommand(input, "node", nil); err != nil || !custom || got != input.Values["custom-command"] {
 		t.Fatalf("custom selection = %q, %v, %v", got, custom, err)
 	}
 	input.Values["custom-command"] = " "
-	if _, _, err := selectedCommand(input, "node"); err == nil {
+	if _, _, err := selectedCommand(input, "node", nil); err == nil {
 		t.Fatal("accepted a blank custom command")
 	}
 }

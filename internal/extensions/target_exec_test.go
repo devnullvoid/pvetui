@@ -75,7 +75,7 @@ func TestApprovedCommandRunsAgainstResolvedQEMU(t *testing.T) {
 
 func TestTargetExecutionRequiresScopedTarget(t *testing.T) {
 	action := Action{HostOperations: []string{targetExecOperation}}
-	if !action.NeedsTargetExecution() || action.CommandLibrary {
+	if !action.NeedsTargetExecution() {
 		t.Fatal("target.exec should resolve a host without enabling the command catalog")
 	}
 	_, err := runTargetCommand(t.Context(), Input{Node: "node"}, "guest", CommandHost{}, "uptime")
