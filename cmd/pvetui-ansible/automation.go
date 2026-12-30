@@ -84,14 +84,7 @@ func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input extension
 	if title == runPing {
 		module = "ping"
 	}
-	extra := slices.Clone(settings.ExtraArgs)
-	if settings.AskPass {
-		extra = append(extra, "--ask-pass")
-	}
-	if settings.AskBecomePass {
-		extra = append(extra, "--ask-become-pass")
-	}
-	extra = append(extra, strings.Fields(values["extra-args"])...)
+	extra := automationExtraArgs(settings, values["extra-args"])
 	terminal, err := automationTerminal(values["terminal"], extra)
 	if err != nil {
 		return extensions.Table{}, err
@@ -105,14 +98,35 @@ func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input extension
 	}
 	adhoc := ansible.AdhocOptions{Pattern: "all", Module: module, ModuleArgs: values["module-args"], Limit: limit, ExtraArgs: extra}
 	playbookOptions := ansible.PlaybookOptions{PlaybookPath: playbook, Limit: limit, ExtraArgs: extra, CheckMode: check}
+	return executeAutomation(decoder, encoder, title, timeout, interactive, terminal, inventory, settings, adhoc, playbookOptions)
+}
+
+func automationExtraArgs(settings inventorySettings, raw string) []string {
+	extra := slices.Clone(settings.ExtraArgs)
+	if settings.AskPass {
+		extra = append(extra, "--ask-pass")
+	}
+	if settings.AskBecomePass {
+		extra = append(extra, "--ask-become-pass")
+	}
+	return append(extra, strings.Fields(raw)...)
+}
+
+func executeAutomation(decoder *json.Decoder, encoder *json.Encoder, title string, timeout time.Duration, interactive, terminal bool,
+	inventory ansible.InventoryResult, settings inventorySettings, adhoc ansible.AdhocOptions, playbookOptions ansible.PlaybookOptions,
+) (extensions.Table, error) {
 	if terminal {
 		return terminalAutomation(decoder, encoder, title, timeout, interactive, inventory, settings, adhoc, playbookOptions)
 	}
-	return runWithOutput(decoder, encoder, title, timeout, interactive, dynamicSecrets(inventory, settings),
+	secrets := dynamicSecrets(inventory, settings)
+	if title == bootstrapAccess || title == bootstrapDryRun {
+		secrets = append(secrets, strings.TrimSpace(settings.Bootstrap.Password))
+	}
+	return runWithOutput(decoder, encoder, title, timeout, interactive, secrets,
 		func(ctx context.Context, stream ansible.OutputLineHandler) ansible.CommandResult {
 			runner := ansible.NewRunner()
 			runner.SetEnv(settings.Env)
-			if title == runPlaybook {
+			if playbookOptions.PlaybookPath != "" {
 				return runner.RunPlaybookInventory(ctx, inventory, playbookOptions, stream)
 			}
 			return runner.RunAdhocInventory(ctx, inventory, adhoc, stream)

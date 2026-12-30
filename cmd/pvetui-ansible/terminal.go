@@ -49,7 +49,7 @@ func terminalAutomation(decoder *json.Decoder, encoder *json.Encoder, title stri
 		err     error
 	)
 	executable := "ansible"
-	if title == runPlaybook {
+	if playbook.PlaybookPath != "" {
 		executable = "ansible-playbook"
 		args, cleanup, err = ansible.PreparePlaybookInventory(inventory, playbook)
 	} else {

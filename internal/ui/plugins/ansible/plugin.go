@@ -1107,13 +1107,13 @@ func (p *Plugin) runBootstrapAccess(
 	}
 
 	bootstrap := p.ansiblePluginConfig().Bootstrap
-	playbookContent, err := p.buildBootstrapPlaybook(bootstrap)
+	playbookContent, err := coreansible.BuildBootstrapPlaybook(bootstrap)
 	if err != nil {
 		p.app.ShowMessageSafe(fmt.Sprintf("Bootstrap setup error: %v", err))
 		return
 	}
 
-	playbookPath, cleanup, err := writeTempPlaybook(playbookContent)
+	playbookPath, cleanup, err := coreansible.StageBootstrapPlaybook(playbookContent)
 	if err != nil {
 		p.app.ShowMessageSafe(fmt.Sprintf("Failed to create bootstrap playbook: %v", err))
 		return
@@ -1504,26 +1504,11 @@ func boolPtr(v bool) *bool {
 }
 
 func isWindowsGuestHost(host coreansible.InventoryHost) bool {
-	guestType := strings.ToLower(strings.TrimSpace(host.Vars["pvetui_guest_type"]))
-	if guestType != strings.ToLower(api.VMTypeQemu) {
-		return false
-	}
-
-	osType := strings.ToLower(strings.TrimSpace(host.Vars["pvetui_guest_os"]))
-	if strings.HasPrefix(osType, "win") || strings.Contains(osType, "windows") {
-		return true
-	}
-
-	name := strings.ToLower(strings.TrimSpace(host.Vars["pvetui_guest_name"]))
+	name := strings.TrimSpace(host.Vars["pvetui_guest_name"])
 	if name == "" {
-		name = strings.ToLower(strings.TrimSpace(host.Alias))
+		name = host.Alias
 	}
-
-	// Conservative heuristic: "win" token patterns commonly seen in Windows guest names.
-	return strings.Contains(name, "windows") ||
-		strings.Contains(name, "win2k") ||
-		strings.Contains(name, "win11") ||
-		strings.Contains(name, "win10")
+	return coreansible.IsWindowsGuest(host.Vars["pvetui_guest_type"], host.Vars["pvetui_guest_os"], name)
 }
 
 func executeRemoteBootstrapScript(
@@ -2071,121 +2056,6 @@ func formatBootstrapUID(uid int) string {
 		return ""
 	}
 	return strconv.Itoa(uid)
-}
-
-func (p *Plugin) buildBootstrapPlaybook(cfg cfgpkg.AnsibleBootstrapConfig) (string, error) {
-	username := strings.TrimSpace(cfg.Username)
-	if username == "" {
-		return "", fmt.Errorf("bootstrap username is required")
-	}
-	if cfg.UID < 0 {
-		return "", fmt.Errorf("bootstrap uid must be a positive integer or omitted")
-	}
-
-	var keyContent string
-	if cfg.InstallAuthorizedKey {
-		keyPath := strings.TrimSpace(cfg.SSHPublicKeyFile)
-		if keyPath == "" {
-			return "", fmt.Errorf("ssh public key file is required when install_authorized_key is enabled")
-		}
-		// #nosec G304 -- path is a local, user-configured key file for bootstrap.
-		data, err := os.ReadFile(keyPath)
-		if err != nil {
-			return "", fmt.Errorf("read ssh public key file: %w", err)
-		}
-		keyContent = strings.TrimSpace(string(data))
-		if keyContent == "" {
-			return "", fmt.Errorf("ssh public key file is empty")
-		}
-	}
-
-	if cfg.SetPassword && strings.TrimSpace(cfg.Password) == "" {
-		return "", fmt.Errorf("password is required when set_password is enabled")
-	}
-
-	quotedKey := strconv.Quote(keyContent)
-	quotedPassword := strconv.Quote(strings.TrimSpace(cfg.Password))
-	quotedUsername := strconv.Quote(username)
-	quotedUID := strconv.Quote(formatBootstrapUID(cfg.UID))
-	quotedShell := strconv.Quote(strings.TrimSpace(cfg.Shell))
-	quotedMode := strconv.Quote(strings.TrimSpace(cfg.SudoersFileMode))
-
-	playbook := fmt.Sprintf(`---
-- name: pvetui bootstrap ansible access
-  hosts: all
-  gather_facts: false
-  become: true
-  any_errors_fatal: %t
-  vars:
-    bootstrap_username: %s
-    bootstrap_uid: %s
-    bootstrap_shell: %s
-    bootstrap_create_home: %t
-    bootstrap_install_authorized_key: %t
-    bootstrap_authorized_key: %s
-    bootstrap_set_password: %t
-    bootstrap_password: %s
-    bootstrap_grant_sudo_nopasswd: %t
-    bootstrap_sudoers_file_mode: %s
-    bootstrap_sudoers_path: "/etc/sudoers.d/{{ bootstrap_username }}"
-
-  tasks:
-    - name: Ensure bootstrap user exists
-      ansible.builtin.user:
-        name: "{{ bootstrap_username }}"
-        uid: "{{ bootstrap_uid if bootstrap_uid | length > 0 else omit }}"
-        shell: "{{ bootstrap_shell }}"
-        create_home: "{{ bootstrap_create_home }}"
-        state: present
-
-    - name: Ensure ~/.ssh exists for bootstrap user
-      ansible.builtin.file:
-        path: "/home/{{ bootstrap_username }}/.ssh"
-        state: directory
-        owner: "{{ bootstrap_username }}"
-        group: "{{ bootstrap_username }}"
-        mode: "0700"
-      when: bootstrap_install_authorized_key
-
-    - name: Install authorized key for bootstrap user
-      ansible.posix.authorized_key:
-        user: "{{ bootstrap_username }}"
-        key: "{{ bootstrap_authorized_key }}"
-        state: present
-      when:
-        - bootstrap_install_authorized_key
-        - bootstrap_authorized_key | length > 0
-
-    - name: Set bootstrap user password
-      ansible.builtin.user:
-        name: "{{ bootstrap_username }}"
-        password: "{{ bootstrap_password | password_hash('sha512', bootstrap_username) }}"
-        update_password: always
-      when:
-        - bootstrap_set_password
-        - bootstrap_password | length > 0
-
-    - name: Check if bootstrap sudoers file exists
-      ansible.builtin.stat:
-        path: "{{ bootstrap_sudoers_path }}"
-      register: bootstrap_sudoers_stat
-      when: bootstrap_grant_sudo_nopasswd
-
-    - name: Create bootstrap sudoers file if absent
-      ansible.builtin.copy:
-        dest: "{{ bootstrap_sudoers_path }}"
-        content: "{{ bootstrap_username }} ALL=(ALL) NOPASSWD:ALL\n"
-        owner: root
-        group: root
-        mode: "{{ bootstrap_sudoers_file_mode }}"
-        validate: "/usr/sbin/visudo -cf %%s"
-        force: false
-      when:
-        - bootstrap_grant_sudo_nopasswd
-        - not bootstrap_sudoers_stat.stat.exists
-`, cfg.FailFast, quotedUsername, quotedUID, quotedShell, cfg.CreateHome, cfg.InstallAuthorizedKey, quotedKey, cfg.SetPassword, quotedPassword, cfg.GrantSudoNOPASSWD, quotedMode)
-
-	return playbook, nil
 }
 
 func (p *Plugin) showSaveInventoryForm(inventory coreansible.InventoryResult, onDone func()) {
@@ -2755,39 +2625,6 @@ func defaultHomeDir() string {
 	}
 
 	return home
-}
-
-func writeTempPlaybook(content string) (path string, cleanup func(), err error) {
-	tmpFile, err := os.CreateTemp("", "pvetui-ansible-bootstrap-*.yml")
-	if err != nil {
-		return "", nil, err
-	}
-
-	defer func() {
-		if err != nil {
-			_ = tmpFile.Close()
-			// #nosec G703 -- temp path is created by os.CreateTemp.
-			_ = os.Remove(tmpFile.Name())
-		}
-	}()
-
-	if _, err = tmpFile.WriteString(content); err != nil {
-		return "", nil, err
-	}
-	if err = tmpFile.Close(); err != nil {
-		return "", nil, err
-	}
-	// #nosec G703 -- temp path is created by os.CreateTemp.
-	if err = os.Chmod(tmpFile.Name(), 0o600); err != nil {
-		return "", nil, err
-	}
-
-	cleanup = func() {
-		// #nosec G703 -- temp path is created by os.CreateTemp.
-		_ = os.Remove(tmpFile.Name())
-	}
-
-	return tmpFile.Name(), cleanup, nil
 }
 
 func (p *Plugin) showLiveOutputModal(title string) (appendLine func(string), closeModalFn func()) {

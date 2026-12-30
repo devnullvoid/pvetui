@@ -220,6 +220,12 @@ variables, and extra arguments using an age identity under the plugin’s data
 directory. Leave a new password blank to keep the current value or select
 the matching clear option. Leave the environment editor blank to keep the
 current mapping. Enter `{}` to clear it.
+The external toolkit’s **Bootstrap Access** action generates an Ansible
+playbook from the saved bootstrap settings. Enable it in **Bootstrap
+Settings** and use the `pvetui` inventory source. The TUI asks for
+confirmation before applying changes. In the CLI,
+`--set mode=bootstrap` uses check mode unless you explicitly pass
+`--set check=false`.
 The TUI still selects the built-in Ansible Toolkit during the port.
 
 ## Community Scripts development preview
