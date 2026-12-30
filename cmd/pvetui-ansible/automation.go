@@ -86,6 +86,38 @@ func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input extension
 	}
 	extra := slices.Concat(settings.ExtraArgs, strings.Fields(values["extra-args"]))
 
+	if inventory.Source == ansible.InventorySourceProxmox {
+		inventory, err = resolveDynamicInventory(decoder, encoder, input.Inventory, settings, true)
+		if err != nil {
+			return extensions.Table{}, err
+		}
+	}
+	return runWithOutput(decoder, encoder, title, timeout, interactive, dynamicSecrets(inventory, settings),
+		func(ctx context.Context, stream ansible.OutputLineHandler) ansible.CommandResult {
+			runner := ansible.NewRunner()
+			runner.SetEnv(settings.Env)
+			if title == runPlaybook {
+				return runner.RunPlaybookInventory(ctx, inventory, ansible.PlaybookOptions{
+					PlaybookPath: playbook, Limit: limit, ExtraArgs: extra, CheckMode: check,
+				}, stream)
+			}
+			return runner.RunAdhocInventory(ctx, inventory, ansible.AdhocOptions{
+				Pattern: "all", Module: module, ModuleArgs: values["module-args"], Limit: limit, ExtraArgs: extra,
+			}, stream)
+		})
+}
+
+func runWithOutput(decoder *json.Decoder, encoder *json.Encoder, title string, timeout time.Duration, interactive bool,
+	secrets []string, run func(context.Context, ansible.OutputLineHandler) ansible.CommandResult,
+) (extensions.Table, error) {
+	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
+	replacements := make([]string, 0, len(secrets)*2)
+	for _, secret := range secrets {
+		if secret != "" {
+			replacements = append(replacements, secret, "[redacted]")
+		}
+	}
+	redact := strings.NewReplacer(replacements...).Replace
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	go func() {
@@ -97,15 +129,13 @@ func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input extension
 		return extensions.Table{}, err
 	}
 
-	runner := ansible.NewRunner()
-	runner.SetEnv(settings.Env)
 	var mu sync.Mutex
 	lines := 0
 	stream := func(line string) {
 		mu.Lock()
 		defer mu.Unlock()
 		if lines < 192 {
-			line = extensions.PlainText(line)
+			line = extensions.PlainText(redact(line))
 			if len(line) > 1024 {
 				line = line[:1024]
 			}
@@ -116,16 +146,7 @@ func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input extension
 		lines++
 	}
 
-	var command ansible.CommandResult
-	if title == runPlaybook {
-		command = runner.RunPlaybookInventory(ctx, inventory, ansible.PlaybookOptions{
-			PlaybookPath: playbook, Limit: limit, ExtraArgs: extra, CheckMode: check,
-		}, stream)
-	} else {
-		command = runner.RunAdhocInventory(ctx, inventory, ansible.AdhocOptions{
-			Pattern: "all", Module: module, ModuleArgs: values["module-args"], Limit: limit, ExtraArgs: extra,
-		}, stream)
-	}
+	command := run(ctx, stream)
 	result := extensions.Table{
 		Title: title + " · Result", Columns: []string{"Output"}, OutputView: true, RepeatOnClose: interactive,
 		Rows: [][]string{{"Duration: " + command.Duration.Round(time.Millisecond).String()}},
@@ -137,9 +158,9 @@ func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input extension
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		}
-		result.Rows = append(result.Rows, []string{err.Error()})
+		result.Rows = append(result.Rows, []string{redact(err.Error())})
 	}
-	for _, line := range strings.SplitN(command.Output, "\n", 5000) {
+	for _, line := range strings.SplitN(redact(command.Output), "\n", 5000) {
 		result.Rows = append(result.Rows, []string{line})
 	}
 	return result, nil

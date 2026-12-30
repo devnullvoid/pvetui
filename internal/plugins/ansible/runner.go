@@ -106,6 +106,11 @@ func (r *Runner) RunPingStream(
 
 // RunInventoryList resolves an inventory source with ansible-inventory --list.
 func (r *Runner) RunInventoryList(ctx context.Context, inventory InventoryResult) CommandResult {
+	return r.RunInventoryListStream(ctx, inventory, nil)
+}
+
+// RunInventoryListStream resolves an inventory source and streams output lines.
+func (r *Runner) RunInventoryListStream(ctx context.Context, inventory InventoryResult, handler OutputLineHandler) CommandResult {
 	inventoryPath, cleanup, err := writeTempInventoryResult(inventory)
 	if err != nil {
 		return CommandResult{Err: fmt.Errorf("create temp inventory: %w", err)}
@@ -118,7 +123,7 @@ func (r *Runner) RunInventoryList(ctx context.Context, inventory InventoryResult
 	// #nosec G204 -- binary path is fixed to ansible-inventory; args are passed without shell interpolation.
 	cmd := exec.CommandContext(ctx, "ansible-inventory", args...)
 	cmd.Env = env
-	return runCommandStreaming(cmd, "ansible-inventory "+strings.Join(args, " "), started, nil)
+	return runCommandStreaming(cmd, "ansible-inventory "+strings.Join(args, " "), started, handler)
 }
 
 // RunAdhocInventory executes ansible ad-hoc commands with an inventory source.

@@ -132,6 +132,16 @@ seconds before force terminating it. Plugins may also report
 `"failed": true` in a result table to preserve output and return a nonzero
 CLI status.
 
+A global table action with `local_tools: true` can declare
+`profile.connection` in `host_operations` to read the effective Proxmox
+connection. A `host_request` for that operation returns `address`, `user`,
+`realm`, and optional `token_id` and `insecure` fields. Setting
+`include_credentials: true` on the request also returns either
+`token_secret` or `password` for that connection. The operation has no
+profile selector. Only request credentials for a tool that will use them
+with the same server and identity. Keep credentials out of progress,
+results, and exported files.
+
 ### Cluster inventory
 
 A global table action with `cluster_inventory: true` receives a read-only
@@ -157,6 +167,14 @@ or `--set mode=playbook --set playbook=PATH`. Use `--set limit=PATTERN` or
 `--set scope=nodes` or `guests` to narrow the run. Optional values include
 `timeout`, `extra-args`, `module-args`, and `check=true` for playbooks.
 The plugin streams command output and returns the captured result.
+Set `inventory_source: community_proxmox` in the plugin’s settings or
+pass `--set inventory-source=community_proxmox` for one invocation. Preview
+resolves the inventory with `ansible-inventory --list`. Export writes the
+source YAML and leaves active profile passwords and token secrets out of
+the file. Explicit endpoint and identity overrides use credentials from the
+plugin’s settings, if supplied. In the TUI, the plugin’s General Settings
+form edits the inventory source, format, style, default user, key file, and
+default limit in its own settings file.
 The TUI still selects the built-in Ansible Toolkit during the port.
 
 ## Community Scripts development preview

@@ -137,7 +137,7 @@ func runPluginAction(cmd *cobra.Command, args []string) error {
 		}
 		input.Values[id] = value
 	}
-	var commandHost extensions.CommandHost
+	commandHost := extensions.CommandHost{Config: session.cfg}
 	if action.NeedsTargetExecution() {
 		client, err := session.clientForVM(&api.VM{SourceProfile: input.SourceProfile})
 		if err != nil {
@@ -146,7 +146,7 @@ func runPluginAction(cmd *cobra.Command, args []string) error {
 		if client == nil {
 			return fmt.Errorf("command host connection unavailable")
 		}
-		commandHost = extensions.CommandHost{Client: client, Config: session.cfg}
+		commandHost.Client = client
 		if input.Guest == nil || input.Guest.Type == api.VMTypeLXC {
 			node, err := session.findGuestNode(&api.VM{Node: input.Node, SourceProfile: input.SourceProfile})
 			if err != nil {

@@ -213,6 +213,9 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 		if !slices.Contains(action.HostOperations, operation) {
 			return nil, fmt.Errorf("host operation not granted")
 		}
+		if operation == ProfileConnectionOperation {
+			return profileConnection(commandHost.Config, event.IncludeCredentials)
+		}
 		if operation == promptOperation {
 			if prompt == nil {
 				return nil, fmt.Errorf("interactive input unavailable; use --set")

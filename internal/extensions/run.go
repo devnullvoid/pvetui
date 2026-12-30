@@ -170,26 +170,27 @@ func pluginExecutable(dir, id string) (string, error) {
 }
 
 type pluginEvent struct {
-	Type          string                `json:"type"`
-	Message       string                `json:"message"`
-	ID            string                `json:"id"`
-	Operation     string                `json:"operation"`
-	Field         string                `json:"field"`
-	Unattended    bool                  `json:"unattended"`
-	Command       string                `json:"command"`
-	SubmitLabel   string                `json:"submit_label"`
-	Form          []FormField           `json:"form"`
-	Title         string                `json:"title"`
-	Selected      string                `json:"selected"`
-	Preview       string                `json:"preview"`
-	Filter        bool                  `json:"filter"`
-	AllowBack     bool                  `json:"allow_back"`
-	Descriptions  map[string]string     `json:"descriptions"`
-	Labels        map[string]string     `json:"labels"`
-	Shortcuts     map[string]string     `json:"shortcuts"`
-	DeleteActions map[string]ActionCall `json:"delete_actions"`
-	Choices       []string              `json:"choices"`
-	Result        json.RawMessage       `json:"result"`
+	Type               string                `json:"type"`
+	Message            string                `json:"message"`
+	ID                 string                `json:"id"`
+	Operation          string                `json:"operation"`
+	Field              string                `json:"field"`
+	IncludeCredentials bool                  `json:"include_credentials"`
+	Unattended         bool                  `json:"unattended"`
+	Command            string                `json:"command"`
+	SubmitLabel        string                `json:"submit_label"`
+	Form               []FormField           `json:"form"`
+	Title              string                `json:"title"`
+	Selected           string                `json:"selected"`
+	Preview            string                `json:"preview"`
+	Filter             bool                  `json:"filter"`
+	AllowBack          bool                  `json:"allow_back"`
+	Descriptions       map[string]string     `json:"descriptions"`
+	Labels             map[string]string     `json:"labels"`
+	Shortcuts          map[string]string     `json:"shortcuts"`
+	DeleteActions      map[string]ActionCall `json:"delete_actions"`
+	Choices            []string              `json:"choices"`
+	Result             json.RawMessage       `json:"result"`
 }
 
 type hostResponse struct {
