@@ -328,6 +328,8 @@ The guest **Community Scripts** menu offers **Update** for running LXCs tagged `
 
 Run `make build-plugins` to build package directories under `bin/plugins/<GOOS>-<GOARCH>`. Run `make install-plugins` to build and copy the packages into the platform's plugin directory. Use `PLUGIN_DIR=/path/to/plugins` to stage them elsewhere. Enable packages separately in `plugins.enabled`.
 
+Run `make package-plugins` with Info-ZIP `zip` installed to build a first-party bundle and one ZIP per plugin under `dist/plugins/`. Set `GOOS` and `GOARCH` to the target platform when cross-compiling, for example `make package-plugins GOOS=windows GOARCH=amd64`. Extract the matching ZIP into the plugin directory. The archive already contains the plugin ID directories. On Linux and macOS, use `unzip` to preserve executable permissions.
+
 ### Target execution
 
 A node or guest action can declare `target.exec` and send a host request with a single-line `command` string. The action may run one command against its resolved target. The host uses SSH for nodes and LXCs or the QEMU guest agent for QEMU guests. The response uses the command result rows (command, duration, exit code, and optional error and output rows). The plugin cannot supply a replacement target or obtain connection credentials through this operation. Request this capability only for actions that intentionally execute commands on managed systems.

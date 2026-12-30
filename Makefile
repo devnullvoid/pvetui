@@ -87,7 +87,7 @@ build-fast: ## Fast local build (skip version ldflags)
 	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build $(GO_BUILD_FLAGS) \
 		-o ./bin/$(APP_NAME) ./cmd/pvetui
 
-.PHONY: build-plugins install-plugins
+.PHONY: build-plugins install-plugins package-plugins
 build-plugins: ## Build external plugins into bin/plugins
 	@set -e; for manifest in $(PLUGIN_SOURCES); do \
 		src=$${manifest%/manifest.json}; name=$${src##*/}; id=$${name#pvetui-}; \
@@ -104,6 +104,22 @@ install-plugins: build-plugins ## Install external plugins into PLUGIN_DIR
 		install -m 0755 "$(PLUGIN_BUILD_DIR)/$$id/pvetui-plugin-$$id$(PLUGIN_EXE)" "$$dest/"; \
 		install -m 0644 "$(PLUGIN_BUILD_DIR)/$$id/manifest.json" "$$dest/"; \
 	done
+
+package-plugins: build-plugins ## Create first-party plugin ZIPs in dist/plugins (requires zip)
+	@set -eu; \
+	output="$(CURDIR)/dist/plugins"; mkdir -p "$$output"; \
+	staging=$$(mktemp -d "$$output/.package-XXXXXX"); \
+	trap 'rm -rf "$$staging"' EXIT; \
+	cd "$(PLUGIN_BUILD_DIR)"; \
+	set --; \
+	for manifest in $(PLUGIN_SOURCES); do \
+		src=$${manifest%/manifest.json}; name=$${src##*/}; id=$${name#pvetui-}; \
+		executable="$$id/pvetui-plugin-$$id$(PLUGIN_EXE)"; manifest="$$id/manifest.json"; \
+		zip -q -X "$$staging/pvetui-plugin-$$id-$(VERSION)-$(GOOS)-$(GOARCH).zip" "$$manifest" "$$executable"; \
+		set -- "$$@" "$$manifest" "$$executable"; \
+	done; \
+	zip -q -X "$$staging/pvetui-plugins-$(VERSION)-$(GOOS)-$(GOARCH).zip" "$$@"; \
+	mv "$$staging/"*.zip "$$output/"
 
 install: ## Build and install the application from source
 	@printf "$(GREEN)Building and installing $(APP_NAME) from source...$(NC)\n"
