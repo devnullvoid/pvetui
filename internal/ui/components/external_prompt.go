@@ -305,8 +305,8 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 				})
 				list.SetBorder(false)
 				panel := tview.NewFlex().SetDirection(tview.FlexRow).
-					AddItem(output, 0, 1, true).
-					AddItem(list, len(choices), 0, false).
+					AddItem(output, 0, 1, false).
+					AddItem(list, len(choices), 0, true).
 					AddItem(externalPromptHint("↑↓", "Scroll / navigate", "Tab", "Details / actions", "Enter", "Select action", "Esc", "Back"), 1, 0, false)
 				panel.SetBorder(true).SetBorderColor(theme.Colors.Border).SetTitleColor(theme.Colors.Title).
 					SetTitle(" "+title+" ").SetBorderPadding(0, 0, 1, 1)
