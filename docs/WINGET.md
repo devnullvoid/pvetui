@@ -4,10 +4,14 @@ Tracking issue: [#170](https://github.com/devnullvoid/pvetui/issues/170).
 
 ## Status
 
-The initial candidate is `devnullvoid.pvetui` version `1.4.4`, using the existing
-Windows x64 release ZIP as a portable installation. The test commands request
-per-user scope with `--scope user`; the manifest must omit `Scope`, which native
-WinGet validation rejects for portable installers. It has been
+The current candidate is `devnullvoid.pvetui` version `1.4.7`, using the existing
+Windows x64 release ZIP as a portable installation. The package was initially
+submitted as `1.4.4` and was updated to `1.4.7` after review requested a
+`PrivacyUrl`; the default-locale manifest links to the repository
+[privacy policy](PRIVACY.md) and states that pvetui is not affiliated with
+Proxmox. The test commands request per-user scope with `--scope user`; the
+manifest must omit `Scope`, which native WinGet validation rejects for portable
+installers. It has been
 [submitted for review](https://github.com/microsoft/winget-pkgs/pull/474741) but is
 not yet available from the WinGet community repository. ARM64/x86 and
 release automation are intentionally deferred until the first package is tested.
@@ -15,7 +19,7 @@ release automation are intentionally deferred until the first package is tested.
 The three manifests are under:
 
 ```text
-packaging/winget/manifests/d/devnullvoid/pvetui/1.4.4/
+packaging/winget/manifests/d/devnullvoid/pvetui/1.4.7/
 ```
 
 The layout mirrors `microsoft/winget-pkgs`, so only that version directory needs
@@ -27,20 +31,20 @@ Do not copy this guide or other pvetui repository files into the submission.
 The candidate references the version-specific release URL, not a
 `latest` URL. The archive contains `pvetui.exe` at its root and includes the
 project and third-party licenses. Its SHA-256 was checked against the published
-`checksums_1.4.4.txt`:
+`checksums_1.4.7.txt`:
 
 ```text
-f6f893f55348413e5e26032ffcf6359dadbaeb62f4d2c806b90e7b912dae8b24
+39a12e1a10e9c7af4eb59d28d4fd1846b444c7f825bd9375f5aea56495edeac3
 ```
 
 To repeat the download and inspection on Linux, use an empty temporary directory:
 
 ```bash
-gh release download v1.4.4 -R devnullvoid/pvetui \
-  -p pvetui_1.4.4_windows_amd64.zip -p checksums_1.4.4.txt
-sha256sum pvetui_1.4.4_windows_amd64.zip
-rg 'windows_amd64.zip' checksums_1.4.4.txt
-unzip -l pvetui_1.4.4_windows_amd64.zip
+gh release download v1.4.7 -R devnullvoid/pvetui \
+  -p pvetui_1.4.7_windows_amd64.zip -p checksums_1.4.7.txt
+sha256sum pvetui_1.4.7_windows_amd64.zip
+rg 'windows_amd64.zip' checksums_1.4.7.txt
+unzip -l pvetui_1.4.7_windows_amd64.zip
 ```
 
 Both checksum values must match `InstallerSha256`. The ZIP is downloaded by
@@ -49,8 +53,9 @@ WinGet during installation; it is not committed to this repository.
 ## Validation Without Windows
 
 `make test` includes offline checks for manifest identity, version agreement,
-file names, portable scope rules, executable alias, version-specific URLs, and hash format.
-These checks do not download release assets or replace WinGet's own validator.
+file names, portable scope rules, executable alias, version-specific URLs, hash
+format, privacy policy URL, and non-affiliation description. These checks do
+not download release assets or replace WinGet's own validator.
 
 For JSON Schema validation, the following commands use an isolated tool installed
 through [uv](https://docs.astral.sh/uv/). Run them from the repository root:
@@ -58,13 +63,13 @@ through [uv](https://docs.astral.sh/uv/). Run them from the repository root:
 ```bash
 uvx --from check-jsonschema==0.37.0 check-jsonschema \
   --schemafile https://raw.githubusercontent.com/microsoft/winget-cli/master/schemas/JSON/manifests/v1.28.0/manifest.version.1.28.0.json \
-  packaging/winget/manifests/d/devnullvoid/pvetui/1.4.4/devnullvoid.pvetui.yaml
+  packaging/winget/manifests/d/devnullvoid/pvetui/1.4.7/devnullvoid.pvetui.yaml
 uvx --from check-jsonschema==0.37.0 check-jsonschema \
   --schemafile https://raw.githubusercontent.com/microsoft/winget-cli/master/schemas/JSON/manifests/v1.28.0/manifest.installer.1.28.0.json \
-  packaging/winget/manifests/d/devnullvoid/pvetui/1.4.4/devnullvoid.pvetui.installer.yaml
+  packaging/winget/manifests/d/devnullvoid/pvetui/1.4.7/devnullvoid.pvetui.installer.yaml
 uvx --from check-jsonschema==0.37.0 check-jsonschema \
   --schemafile https://raw.githubusercontent.com/microsoft/winget-cli/master/schemas/JSON/manifests/v1.28.0/manifest.defaultLocale.1.28.0.json \
-  packaging/winget/manifests/d/devnullvoid/pvetui/1.4.4/devnullvoid.pvetui.locale.en-US.yaml
+  packaging/winget/manifests/d/devnullvoid/pvetui/1.4.7/devnullvoid.pvetui.locale.en-US.yaml
 ```
 
 ## Windows Test Checklist
@@ -75,19 +80,24 @@ and distinguish the WinGet executable path from other installations when testing
 on a shared host. No Proxmox credentials are needed for packaging checks. Do not
 disable archive malware scanning or checksum verification to make a test pass.
 
-Native validation passed without warnings on Windows x64 with WinGet
-`v1.29.380`. This caught an unsupported portable `Scope` field that JSON Schema
-validation did not reject; it has been removed. Per-user installation of the
-real `1.4.3` release, upgrade to `1.4.4`, uninstall, and a fresh `1.4.4`
-installation/uninstall passed on Windows `10.0.22631.0` (x64). Both versions
-passed `--version` and `--help`, and the existing Scoop shim was unchanged.
-Interactive TUI and fresh-terminal checks remain manual.
+The initial `1.4.4` candidate passed native validation without warnings on
+Windows x64 with WinGet `v1.29.380`. That testing caught an unsupported portable
+`Scope` field that JSON Schema validation did not reject; it has been removed.
+Per-user installation of the real `1.4.3` release, upgrade to `1.4.4`, uninstall,
+and a fresh `1.4.4` installation/uninstall passed on Windows `10.0.22631.0`
+(x64). Both versions passed `--version` and `--help`, and the existing Scoop shim
+was unchanged. Interactive TUI and fresh-terminal checks remain manual.
 
-Before submission, the manifests were updated to the currently recommended
-schema `1.28.0`. JSON Schema validation, native Windows validation, and a fresh
-`1.4.4` install/version/help/uninstall cycle passed again with that schema.
-The earlier real two-version upgrade used schema `1.12.0`; installer settings,
-URLs, and checksums were unchanged by the schema update.
+The submission was subsequently updated to `1.4.7` after moderator review. Its
+release ZIP checksum and root `pvetui.exe` layout were verified above, and the
+portable manifest layout is unchanged. Repeat the native checks below with
+`1.4.7` before claiming native `1.4.7` verification.
+
+Before the initial submission, the manifests were updated to the currently
+recommended schema `1.28.0`. JSON Schema validation, native Windows validation,
+and a fresh `1.4.4` install/version/help/uninstall cycle passed again with that
+schema. The earlier real two-version upgrade used schema `1.12.0`; installer
+settings, URLs, and checksums were unchanged by the schema update.
 
 Two local-testing details matter:
 
@@ -120,16 +130,16 @@ Then return to a normal, non-administrator PowerShell window at the repository
 root. Install for the current user:
 
 ```powershell
-$manifest = '.\packaging\winget\manifests\d\devnullvoid\pvetui\1.4.4'
+$manifest = '.\packaging\winget\manifests\d\devnullvoid\pvetui\1.4.7'
 winget validate --manifest $manifest
 winget install --manifest $manifest --scope user --architecture x64 --silent --disable-interactivity --accept-source-agreements --accept-package-agreements
 ```
 
-- [x] Native WinGet validation succeeds without warnings (WinGet `v1.29.380`, x64).
-- [x] Installation completes unattended with installer hash verification.
+- [ ] Native WinGet validation succeeds without warnings (WinGet `v1.29.380`, x64).
+- [ ] Installation completes unattended with installer hash verification.
 - [ ] Open a new terminal; `Get-Command pvetui -All` resolves the installed alias.
-- [x] The explicitly targeted WinGet executable reports `v1.4.4`; `--help` works.
-- [x] Local name-based listing reports version `1.4.4`; public ID lookup is
+- [ ] The explicitly targeted WinGet executable reports `v1.4.7`; `--help` works.
+- [ ] Local name-based listing reports version `1.4.7`; public ID lookup is
       deferred until the package is available from the community source.
 - [ ] With a dedicated test config (`pvetui --config <path>`), the TUI opens and
       exits normally. A test cluster may be used for read-only checks; do not
@@ -155,33 +165,33 @@ winget uninstall --product-code devnullvoid.pvetui__DefaultSource --exact --scop
 
 Never use a broad name-based uninstall when another distribution is installed.
 
-- [x] Uninstall removes the test package registration and package directory.
+- [ ] Uninstall removes the test package registration and package directory.
 - [ ] WinGet automatically removes its PATH entry (residue observed; see above).
 - [ ] A new terminal no longer resolves the WinGet-installed `pvetui` command.
 - [ ] Existing user configuration files still exist with unchanged hashes.
-- [x] Reinstall using the local manifest succeeds.
+- [ ] Reinstall using the local manifest succeeds.
 
 ### Upgrade Test
 
-A real upgrade needs two real release versions; reinstalling `1.4.4` is not an
+A real upgrade needs two real release versions; reinstalling `1.4.7` is not an
 upgrade test. In a temporary directory, prepare an older-version manifest set
-(for example `1.4.3`) with the same identifier, portable installer layout, alias,
+(for example `1.4.6`) with the same identifier, portable installer layout, alias,
 and publisher. Request `--scope user` when installing it. Point
 it at that version's actual ZIP and verify its own published checksum. Do not
-relabel the `1.4.4` binary or reuse its checksum.
+relabel the `1.4.7` binary or reuse its checksum.
 
 1. Validate and install the older local manifest in a clean test VM.
 2. Record `pvetui --version`, installed package registration, and configuration hashes.
 3. Run the following from the repository root:
 
    ```powershell
-   winget upgrade --manifest .\packaging\winget\manifests\d\devnullvoid\pvetui\1.4.4 --scope user --silent --disable-interactivity --accept-source-agreements --accept-package-agreements
+   winget upgrade --manifest .\packaging\winget\manifests\d\devnullvoid\pvetui\1.4.7 --scope user --silent --disable-interactivity --accept-source-agreements --accept-package-agreements
    ```
 
-4. Confirm `v1.4.4`, a single package registration, the same working alias, and
+4. Confirm `v1.4.7`, a single package registration, the same working alias, and
    unchanged user configuration. Uninstall and verify preservation again.
 
-The real `1.4.3` to `1.4.4` upgrade passed with installer hash verification,
+For the initial `1.4.4` candidate, the real `1.4.3` to `1.4.4` upgrade passed with installer hash verification,
 `UpgradeBehavior: uninstallPrevious`, a single updated registration, and working
 `--version` / `--help`. The old ZIP's verified SHA-256 was
 `55dc7e0fb35af72ec26f409804cbc0a7b325f0451162244fdeca7943fce7b401`.
@@ -195,11 +205,14 @@ when preparing the submission. Linux schema validation alone is not acceptance.
 
 ## Upstream Submission
 
-The initial submission is
+The submission is
 [microsoft/winget-pkgs#474741](https://github.com/microsoft/winget-pkgs/pull/474741).
-It contains only the three `1.4.4` manifests and records completed Windows checks,
-untested interactive behavior, and the observed PATH-cleanup limitation. Follow
-its validation and contributor-agreement checks before claiming availability.
+It initially contained the `1.4.4` manifests; after review requested a product
+privacy policy, the branch was updated to the three `1.4.7` manifests with
+`PrivacyUrl` and the Proxmox non-affiliation description. It records completed
+Windows checks for the initial candidate, untested interactive behavior, and
+the observed PATH-cleanup limitation. Follow its validation and
+contributor-agreement checks before claiming availability.
 
 For future submissions:
 
@@ -207,8 +220,8 @@ For future submissions:
    and open upstream PRs to avoid duplicate submissions or identifier conflicts.
 2. Fork `microsoft/winget-pkgs` and create a submission branch.
 3. Copy only the three manifests into
-   `manifests/d/devnullvoid/pvetui/1.4.4/` in that fork.
-4. Submit one version in a PR titled `New package: devnullvoid.pvetui version 1.4.4`.
+   `manifests/d/devnullvoid/pvetui/1.4.7/` in that fork.
+4. Submit one version in a PR titled `New package: devnullvoid.pvetui version 1.4.7`.
 5. Include Windows test evidence, address upstream validation/review feedback,
    and complete any contributor agreement requested by the upstream project.
 6. Only after acceptance and source availability, document the public command
@@ -221,8 +234,9 @@ Obtain explicit approval before pushing or submitting upstream.
 
 For a new published release, add a new version directory and update all three
 files consistently: version, release ZIP URL, downloaded ZIP checksum,
-version-pinned license URL, release notes URL, and release date. Keep package
-identity, publisher, portable installer layout, and alias stable. Select scope
+version-pinned license URL, privacy policy URL, release notes URL, and release
+date. Keep package identity, publisher, portable installer layout, alias, and
+the Proxmox non-affiliation description stable. Select scope
 at install time rather than adding `Scope` to a portable manifest. Verify the actual archive layout,
 repeat schema/native validation and upgrade testing, then submit a version PR.
 Never edit an older version to point to newer binaries.
@@ -233,6 +247,8 @@ submission will need a separately reviewed credential and permission design.
 
 ## References
 
+- [WinGet community repository policies](https://github.com/microsoft/winget-pkgs/blob/master/doc/Policies.md)
+- [pvetui privacy policy](PRIVACY.md)
 - [WinGet authoring and repository layout](https://github.com/microsoft/winget-pkgs/blob/master/doc/Authoring.md)
 - [Installer schema](https://github.com/microsoft/winget-pkgs/blob/master/doc/manifest/schema/1.28.0/installer.md)
 - [Native manifest validation](https://learn.microsoft.com/en-us/windows/package-manager/winget/validate)

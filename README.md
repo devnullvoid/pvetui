@@ -835,6 +835,8 @@ Financial support is always optional. Bug reports, documentation improvements, t
 
 MIT License - see [LICENSE](LICENSE) file for details.
 
+Privacy policy - see [docs/PRIVACY.md](docs/PRIVACY.md).
+
 This repository vendors assets from [noVNC](https://github.com/novnc/noVNC) under MPL-2.0, BSD, SIL OFL, MIT, and CC BY-SA licenses. Refer to [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for a full breakdown and include that file plus `internal/vnc/novnc/LICENSE.txt` (and sub-licenses) with any binary release artifacts to satisfy attribution and redistribution requirements.
 
 ## ™️ Trademark Notice

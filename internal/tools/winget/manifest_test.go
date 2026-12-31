@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +22,8 @@ type manifest struct {
 	Publisher      string   `yaml:"Publisher"`
 	License        string   `yaml:"License"`
 	LicenseURL     string   `yaml:"LicenseUrl"`
+	PrivacyURL     string   `yaml:"PrivacyUrl"`
+	Description    string   `yaml:"Description"`
 	ReleaseURL     string   `yaml:"ReleaseNotesUrl"`
 	InstallerType  string   `yaml:"InstallerType"`
 	NestedType     string   `yaml:"NestedInstallerType"`
@@ -92,6 +95,12 @@ func TestManifestSets(t *testing.T) {
 						base := "https://github.com/devnullvoid/pvetui/"
 						if m.LicenseURL != base+"blob/v"+m.Version+"/LICENSE" || m.ReleaseURL != base+"releases/tag/v"+m.Version {
 							t.Fatal("license and release notes must be version-pinned")
+						}
+						if m.PrivacyURL != base+"blob/develop/docs/PRIVACY.md" {
+							t.Fatalf("privacy policy URL = %q, want the published repository policy", m.PrivacyURL)
+						}
+						if !strings.Contains(m.Description, "not affiliated with") {
+							t.Fatal("description must state that pvetui is not affiliated with Proxmox")
 						}
 					case "installer":
 						checkInstaller(t, m)
