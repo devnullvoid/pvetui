@@ -14,20 +14,18 @@ func TestFirstPartyPluginsRequireInstalledPackages(t *testing.T) {
 			t.Parallel()
 			cfg := &config.Config{}
 			manifest := extensions.Manifest{ID: id, Name: "External " + id}
-			instances, missing, catalog := WithInstalled(cfg, []extensions.Manifest{manifest})
+			instances, missing := WithInstalled(cfg, []extensions.Manifest{manifest})
 			require.Empty(t, instances)
 			require.Empty(t, missing)
-			require.Len(t, catalog, 1)
 
 			cfg.Plugins.Enabled = []string{id, id}
-			instances, missing, _ = WithInstalled(cfg, []extensions.Manifest{manifest})
+			instances, missing = WithInstalled(cfg, []extensions.Manifest{manifest})
 			require.Empty(t, missing)
 			require.Len(t, instances, 1)
 			require.Equal(t, manifest.Name, instances[0].Name())
 
-			instances, missing, catalog = WithInstalled(cfg, nil)
+			instances, missing = WithInstalled(cfg, nil)
 			require.Empty(t, instances)
-			require.Empty(t, catalog)
 			require.Equal(t, []string{id}, missing)
 		})
 	}

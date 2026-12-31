@@ -340,6 +340,8 @@ Use `pvetui plugin update ID --yes` to install a newer compatible release from t
 
 Updates verify and stage the new package before moving the installed directory. If activation fails, pvetui restores the previous directory. If the process is interrupted during the directory swap, the next package mutation can recover the backup. Restart any open TUI session after an update to refresh its plugin menus.
 
+In the TUI, open **Global Actions → Manage Plugins**. **Browse Registry** accepts an HTTPS index URL and a search term. Set `PVETUI_PLUGIN_REGISTRY` to prefill the URL. Select a result to review its publisher, source, and compatibility before installing or updating. **Installed Plugins** lists installed packages and offers update and removal actions. Use **Enable or Disable Plugins** to change which packages load on startup, then restart pvetui to apply those choices.
+
 The index is a public JSON document. Releases use full semantic versions. `min_pvetui` is inclusive and the optional `before_pvetui` is exclusive. Artifact keys use Go's `GOOS-GOARCH` pairs, such as `darwin-arm64`. Each artifact URL points to a single-plugin ZIP. Redirects must also use HTTPS. A pvetui binary built as unversioned `dev` needs to be rebuilt with a semantic version for compatibility selection.
 
 ```json

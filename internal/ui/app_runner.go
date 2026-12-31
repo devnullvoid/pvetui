@@ -25,16 +25,7 @@ func RunApp(ctx context.Context, client *api.Client, cfg *config.Config, configP
 	if err != nil {
 		fmt.Printf("Plugin discovery: %q\n", err.Error())
 	}
-	pluginInstances, missing, metadata := plugins.WithInstalled(cfg, installed)
-	catalog := make([]components.PluginInfo, len(metadata))
-	for i, entry := range metadata {
-		catalog[i] = components.PluginInfo{
-			ID:          entry.ID,
-			Name:        entry.Name,
-			Description: entry.Description,
-		}
-	}
-	app.SetPluginCatalog(catalog)
+	pluginInstances, missing := plugins.WithInstalled(cfg, installed)
 
 	if len(missing) > 0 {
 		fmt.Println(display.IconText("⚠️", fmt.Sprintf("Unavailable plugins: %s", strings.Join(missing, ", ")), cfg.ShowIcons))
