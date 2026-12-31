@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/communityscripts"
 	"github.com/devnullvoid/pvetui/internal/extensions"
-	"github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 )
 
 func prepareStackInstaller(req extensions.StackRequest) (extensions.StackResult, error) {

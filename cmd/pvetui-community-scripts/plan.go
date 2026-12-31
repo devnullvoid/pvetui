@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	cs "github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/communityscripts"
 	"github.com/devnullvoid/pvetui/internal/extensions"
-	cs "github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 )
 
 func runInstallerCLI(decoder *json.Decoder, encoder *json.Encoder, req extensions.CLIRequest, dataDir string) (extensions.CLIResult, error) {

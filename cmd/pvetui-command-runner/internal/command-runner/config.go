@@ -3,14 +3,10 @@ package commandrunner
 import (
 	"fmt"
 	"strings"
-	"time"
 )
 
 // Config holds the configuration for the command runner plugin
 type Config struct {
-	Enabled         bool            `yaml:"enabled"`
-	Timeout         time.Duration   `yaml:"timeout"`
-	MaxOutputSize   int             `yaml:"max_output_size"`
 	AllowedCommands AllowedCommands `yaml:"allowed_commands"`
 }
 
@@ -89,9 +85,6 @@ func DefaultConfig() Config {
 	}
 
 	return Config{
-		Enabled:       false, // Opt-in by default
-		Timeout:       30 * time.Second,
-		MaxOutputSize: 1048576, // 1MB
 		AllowedCommands: AllowedCommands{
 			Host:      hostCommands,
 			Container: containerCommands,
@@ -100,17 +93,6 @@ func DefaultConfig() Config {
 			VMWindows: windowsVMCommands,
 		},
 	}
-}
-
-// Validate checks if the configuration is valid
-func (c *Config) Validate() error {
-	if c.Timeout <= 0 {
-		return fmt.Errorf("timeout must be positive")
-	}
-	if c.MaxOutputSize <= 0 {
-		return fmt.Errorf("max_output_size must be positive")
-	}
-	return nil
 }
 
 // CommandInfo holds a command and its user-friendly description

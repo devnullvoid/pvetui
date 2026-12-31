@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/ansible"
 	"github.com/devnullvoid/pvetui/internal/extensions"
-	"github.com/devnullvoid/pvetui/internal/plugins/ansible"
 )
 
 func TestBootstrapDefaultsToCheckAndCleansStagedFiles(t *testing.T) {

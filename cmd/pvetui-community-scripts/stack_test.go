@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/communityscripts"
 	"github.com/devnullvoid/pvetui/internal/extensions"
-	"github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 	"github.com/stretchr/testify/require"
 )
 

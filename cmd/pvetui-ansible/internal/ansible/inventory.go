@@ -71,11 +71,6 @@ type CommunityProxmoxOptions struct {
 	KeyedGroups                 []map[string]string
 }
 
-// BuildInventory renders an INI-style Ansible inventory from Proxmox nodes and guests.
-func BuildInventory(nodes []*api.Node, guests []*api.VM, defaults InventoryDefaults) InventoryResult {
-	return BuildInventoryWithFormat(nodes, guests, defaults, InventoryFormatINI)
-}
-
 // BuildInventoryWithFormat renders an inventory in the requested format.
 func BuildInventoryWithFormat(nodes []*api.Node, guests []*api.VM, defaults InventoryDefaults, format string) InventoryResult {
 	format = NormalizeInventoryFormat(format)

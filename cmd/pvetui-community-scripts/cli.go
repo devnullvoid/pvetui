@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/communityscripts"
 	"github.com/devnullvoid/pvetui/internal/extensions"
-	"github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 )
 
 func runCatalogCLI(decoder *json.Decoder, encoder *json.Encoder, request extensions.CLIRequest, dataDir string) (extensions.CLIResult, error) {

@@ -2,63 +2,7 @@ package commandrunner
 
 import (
 	"testing"
-	"time"
 )
-
-func TestConfig_Validate(t *testing.T) {
-	tests := []struct {
-		name    string
-		config  Config
-		wantErr bool
-	}{
-		{
-			name:    "valid config",
-			config:  DefaultConfig(),
-			wantErr: false,
-		},
-		{
-			name: "invalid timeout - zero",
-			config: Config{
-				Timeout:       0,
-				MaxOutputSize: 1024,
-			},
-			wantErr: true,
-		},
-		{
-			name: "invalid timeout - negative",
-			config: Config{
-				Timeout:       -1 * time.Second,
-				MaxOutputSize: 1024,
-			},
-			wantErr: true,
-		},
-		{
-			name: "invalid max output size - zero",
-			config: Config{
-				Timeout:       30 * time.Second,
-				MaxOutputSize: 0,
-			},
-			wantErr: true,
-		},
-		{
-			name: "invalid max output size - negative",
-			config: Config{
-				Timeout:       30 * time.Second,
-				MaxOutputSize: -1,
-			},
-			wantErr: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := tt.config.Validate()
-			if (err != nil) != tt.wantErr {
-				t.Errorf("Config.Validate() error = %v, wantErr %v", err, tt.wantErr)
-			}
-		})
-	}
-}
 
 func TestParseTemplate(t *testing.T) {
 	tests := []struct {

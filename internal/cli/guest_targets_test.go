@@ -15,6 +15,7 @@ import (
 	"github.com/devnullvoid/pvetui/internal/adapters"
 	"github.com/devnullvoid/pvetui/internal/cache"
 	"github.com/devnullvoid/pvetui/internal/config"
+	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/pkg/api"
 	"github.com/devnullvoid/pvetui/pkg/api/interfaces"
 	"github.com/spf13/cobra"
@@ -185,7 +186,13 @@ func guestTargetTestRoot(path string) *cobra.Command {
 	root := &cobra.Command{Use: "pvetui", SilenceUsage: true, SilenceErrors: true}
 	addPersistentFlags(root)
 	root.PersistentFlags().String("output", "json", "Output format")
-	root.AddCommand(newGuestsCmd(), newCommunityScriptsCmd())
+	root.AddCommand(newGuestsCmd())
+	namespace := &cobra.Command{Use: "example"}
+	namespace.AddCommand(pluginCLICommand("", extensions.CLICommand{
+		Name: "plan", Arguments: []string{"name"},
+		Flags: []extensions.CLIFlag{{Name: "guest", Type: "string", Completion: "guest"}},
+	}, extensions.Action{}, config.NewConfig()))
+	root.AddCommand(namespace)
 	root.SetArgs([]string{"--config", path, "--no-cache"})
 	return root
 }
@@ -219,7 +226,7 @@ func TestNamedGuestCommandsDispatch(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"__complete", "guests", "shell", "dock"},
-		{"__complete", "community-scripts", "plan", "dockge", "--guest", "dock"},
+		{"__complete", "example", "plan", "dockge", "--guest", "dock"},
 	} {
 		root := guestTargetTestRoot(path)
 		root.SetArgs(append([]string{"--config", path, "--no-cache"}, args...))

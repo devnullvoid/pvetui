@@ -77,21 +77,21 @@ func TestParseEnvOverride(t *testing.T) {
 	require.ErrorContains(t, err, "control characters")
 }
 
-func TestBuildInstallScriptCommandWithEnv(t *testing.T) {
-	cmd, err := BuildInstallScriptCommandWithEnv("https://example.invalid/script.sh", []EnvOverride{
+func TestBuildInstallScriptCommandWithEnvAndPreset(t *testing.T) {
+	cmd, err := BuildInstallScriptCommandWithEnvAndPreset("https://example.invalid/script.sh", []EnvOverride{
 		{Name: "var_hostname", Value: "grafana"},
 		{Name: "var_tags", Value: "monitoring;grafana"},
-	})
+	}, "")
 	require.NoError(t, err)
 	require.Equal(t, "set -o pipefail && curl -fsSL https://example.invalid/script.sh | TERM='xterm-256color' IP='' var_hostname='grafana' var_tags='monitoring;grafana' /bin/bash", cmd)
 }
 
 func TestBuildInstallScriptCommandWithStorageDefaultsPrelude(t *testing.T) {
-	cmd, err := BuildInstallScriptCommandWithEnv("https://example.invalid/script.sh", []EnvOverride{
+	cmd, err := BuildInstallScriptCommandWithEnvAndPreset("https://example.invalid/script.sh", []EnvOverride{
 		{Name: "var_template_storage", Value: "bigdiggus-ssd"},
 		{Name: "var_container_storage", Value: "pool0"},
 		{Name: "var_hostname", Value: "alpine-vlan10-test"},
-	})
+	}, "")
 	require.NoError(t, err)
 
 	require.Contains(t, cmd, "cs_defaults=/usr/local/community-scripts/default.vars")
@@ -124,9 +124,9 @@ func TestUnattendedLXCCommand(t *testing.T) {
 }
 
 func TestBuildRemoteInstallCommandEscapesNonRootCommand(t *testing.T) {
-	cmd, err := BuildRemoteInstallCommand("admin", Script{ScriptPath: "ct/grafana.sh"}, []EnvOverride{
+	cmd, err := BuildRemoteInstallCommandWithMode("admin", Script{ScriptPath: "ct/grafana.sh"}, []EnvOverride{
 		{Name: "var_hostname", Value: "grafana's"},
-	}, "default")
+	}, "default", false)
 	require.NoError(t, err)
 	require.Contains(t, cmd, "/bin/bash -lc")
 	require.Contains(t, cmd, "sudo su - root -c")
@@ -142,7 +142,7 @@ func TestBuildRemoteInstallCommandNonInteractiveUsesSudoNonInteractive(t *testin
 }
 
 func TestBuildRemoteInstallInLXCCommandUsesPctExecBash(t *testing.T) {
-	cmd, err := BuildRemoteInstallInLXCCommand("admin", 200, Script{ScriptPath: "tools/addon/dockge.sh"}, true)
+	cmd, err := BuildRemoteInstallInLXCCommandWithEnv("admin", 200, Script{ScriptPath: "tools/addon/dockge.sh"}, nil, "", true)
 	require.NoError(t, err)
 	require.Contains(t, cmd, "sudo -n pct exec 200 -- /bin/bash -lc")
 	require.Contains(t, cmd, "tools/addon/dockge.sh")

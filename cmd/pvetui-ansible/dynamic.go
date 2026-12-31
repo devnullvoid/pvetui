@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/ansible"
 	"github.com/devnullvoid/pvetui/internal/extensions"
-	"github.com/devnullvoid/pvetui/internal/plugins/ansible"
 )
 
 func resolveDynamicInventory(decoder *json.Decoder, encoder *json.Encoder, snapshot *extensions.Inventory,

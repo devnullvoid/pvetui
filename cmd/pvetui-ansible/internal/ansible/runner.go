@@ -51,64 +51,6 @@ func (r *Runner) SetEnv(env map[string]string) {
 	r.env = merged
 }
 
-// CheckAvailability verifies that required ansible binaries are available in PATH.
-func (r *Runner) CheckAvailability() error {
-	missing := make([]string, 0, 2)
-	for _, bin := range []string{"ansible", "ansible-playbook"} {
-		if _, err := exec.LookPath(bin); err != nil {
-			missing = append(missing, bin)
-		}
-	}
-	if len(missing) > 0 {
-		return fmt.Errorf("missing required binaries in PATH: %s", strings.Join(missing, ", "))
-	}
-
-	return nil
-}
-
-// CheckInventoryAvailability verifies that ansible-inventory is available.
-func (r *Runner) CheckInventoryAvailability() error {
-	if _, err := exec.LookPath("ansible-inventory"); err != nil {
-		return fmt.Errorf("missing required binary in PATH: ansible-inventory")
-	}
-
-	return nil
-}
-
-// RunPing executes `ansible -m ping` using the generated inventory.
-func (r *Runner) RunPing(ctx context.Context, inventoryText, inventoryFormat, limit string, extraArgs []string) CommandResult {
-	return r.RunPingStream(ctx, inventoryText, inventoryFormat, limit, extraArgs, nil)
-}
-
-// RunPingStream executes `ansible -m ping` and streams output lines when handler is provided.
-func (r *Runner) RunPingStream(
-	ctx context.Context,
-	inventoryText,
-	inventoryFormat,
-	limit string,
-	extraArgs []string,
-	handler OutputLineHandler,
-) CommandResult {
-	inventoryPath, cleanup, err := writeTempInventory(inventoryText, inventoryFormat)
-	if err != nil {
-		return CommandResult{Err: fmt.Errorf("create temp inventory: %w", err)}
-	}
-	defer cleanup()
-
-	args := buildAdhocArgs(inventoryPath, AdhocOptions{
-		Pattern:   "all",
-		Module:    "ping",
-		Limit:     limit,
-		ExtraArgs: extraArgs,
-	})
-	return runAnsibleCommand(ctx, r.env, args, handler)
-}
-
-// RunInventoryList resolves an inventory source with ansible-inventory --list.
-func (r *Runner) RunInventoryList(ctx context.Context, inventory InventoryResult) CommandResult {
-	return r.RunInventoryListStream(ctx, inventory, nil)
-}
-
 // RunInventoryListStream resolves an inventory source and streams output lines.
 func (r *Runner) RunInventoryListStream(ctx context.Context, inventory InventoryResult, handler OutputLineHandler) CommandResult {
 	inventoryPath, cleanup, err := writeTempInventoryResult(inventory)
@@ -192,68 +134,12 @@ type AdhocOptions struct {
 	ExtraArgs  []string
 }
 
-// RunAdhoc executes ansible ad-hoc commands with a generated temporary inventory.
-func (r *Runner) RunAdhoc(ctx context.Context, inventoryText, inventoryFormat string, opts AdhocOptions) CommandResult {
-	return r.RunAdhocStream(ctx, inventoryText, inventoryFormat, opts, nil)
-}
-
-// RunAdhocStream executes ansible ad-hoc commands and streams output lines when handler is provided.
-func (r *Runner) RunAdhocStream(
-	ctx context.Context,
-	inventoryText,
-	inventoryFormat string,
-	opts AdhocOptions,
-	handler OutputLineHandler,
-) CommandResult {
-	module := strings.TrimSpace(opts.Module)
-	if module == "" {
-		return CommandResult{Err: fmt.Errorf("module is required")}
-	}
-
-	inventoryPath, cleanup, err := writeTempInventory(inventoryText, inventoryFormat)
-	if err != nil {
-		return CommandResult{Err: fmt.Errorf("create temp inventory: %w", err)}
-	}
-	defer cleanup()
-
-	args := buildAdhocArgs(inventoryPath, opts)
-	return runAnsibleCommand(ctx, r.env, args, handler)
-}
-
 // PlaybookOptions describes ansible-playbook invocation options.
 type PlaybookOptions struct {
 	PlaybookPath string
 	Limit        string
 	ExtraArgs    []string
 	CheckMode    bool
-}
-
-// RunPlaybook executes ansible-playbook with a generated temporary inventory.
-func (r *Runner) RunPlaybook(ctx context.Context, inventoryText, inventoryFormat string, opts PlaybookOptions) CommandResult {
-	return r.RunPlaybookStream(ctx, inventoryText, inventoryFormat, opts, nil)
-}
-
-// RunPlaybookStream executes ansible-playbook and streams output lines when handler is provided.
-func (r *Runner) RunPlaybookStream(
-	ctx context.Context,
-	inventoryText,
-	inventoryFormat string,
-	opts PlaybookOptions,
-	handler OutputLineHandler,
-) CommandResult {
-	playbookPath := strings.TrimSpace(opts.PlaybookPath)
-	if playbookPath == "" {
-		return CommandResult{Err: fmt.Errorf("playbook path is required")}
-	}
-
-	inventoryPath, cleanup, err := writeTempInventory(inventoryText, inventoryFormat)
-	if err != nil {
-		return CommandResult{Err: fmt.Errorf("create temp inventory: %w", err)}
-	}
-	defer cleanup()
-
-	args := buildPlaybookArgs(inventoryPath, playbookPath, opts)
-	return runAnsiblePlaybookCommand(ctx, r.env, args, handler)
 }
 
 func buildAdhocArgs(inventoryPath string, opts AdhocOptions) []string {
@@ -382,14 +268,6 @@ func runCommandStreaming(cmd *exec.Cmd, command string, started time.Time, handl
 	}
 
 	return result
-}
-
-func writeTempInventory(inventoryText, inventoryFormat string) (path string, cleanup func(), err error) {
-	return writeTempInventoryResult(InventoryResult{
-		Source: InventorySourcePvetui,
-		Format: inventoryFormat,
-		Text:   inventoryText,
-	})
 }
 
 func writeTempInventoryResult(inventory InventoryResult) (path string, cleanup func(), err error) {

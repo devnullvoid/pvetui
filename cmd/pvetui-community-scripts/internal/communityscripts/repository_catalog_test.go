@@ -84,9 +84,9 @@ func TestRepositoryCatalog(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "tools", script.Type)
 	require.True(t, script.SupportsGuestInstall())
-	_, err = BuildRemoteInstallCommand("root", script, nil, "")
+	_, err = BuildRemoteInstallCommandWithMode("root", script, nil, "", false)
 	require.ErrorContains(t, err, "discovery-only")
-	_, err = BuildRemoteInstallInLXCCommand("root", 100, script, true)
+	_, err = BuildRemoteInstallInLXCCommandWithEnv("root", 100, script, nil, "", true)
 	require.ErrorContains(t, err, "discovery-only")
 }
 

@@ -1,7 +1,6 @@
 package communityscripts
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -9,24 +8,18 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
-	"os/exec"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/devnullvoid/pvetui/internal/cache"
-	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/logger"
-	"github.com/devnullvoid/pvetui/internal/ssh"
 	"github.com/devnullvoid/pvetui/pkg/api/interfaces"
 )
 
-// GitHubRepo is the URL to the Proxmox Community Scripts repository.
+// Endpoints for the upstream Community Scripts repositories.
 const (
-	GitHubRepo       = "https://github.com/community-scripts/ProxmoxVE"
 	GitHubAPIRepo    = "https://api.github.com/repos/community-scripts/ProxmoxVE"
 	RawGitHubRepo    = "https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main"
 	RawGitHubDevRepo = "https://raw.githubusercontent.com/community-scripts/DevScripts/main"
@@ -77,21 +70,6 @@ type Script struct {
 	IsDisabled    bool     `json:"is_disabled"`
 	IsDeleted     bool     `json:"is_deleted"`
 	DiscoveryOnly bool     `json:"discovery_only,omitempty"`
-}
-
-// InstallOptions describes a community script installation over SSH.
-type InstallOptions struct {
-	User           string
-	Host           string
-	Keyfile        string
-	JumpHost       config.SSHJumpHost
-	Script         Script
-	Env            []EnvOverride
-	Preset         string
-	NonInteractive bool
-	Stdin          io.Reader
-	Stdout         io.Writer
-	Stderr         io.Writer
 }
 
 // EnvOverride is a validated Community Scripts environment variable override.
@@ -450,30 +428,6 @@ func FindScript(scripts []Script, nameOrSlug string) (Script, error) {
 	return Script{}, fmt.Errorf("script %q not found", nameOrSlug)
 }
 
-// GetScriptsByCategory returns scripts for a specific category.
-func GetScriptsByCategory(category string) ([]Script, error) {
-	allScripts, err := FetchScripts()
-	if err != nil {
-		return nil, err
-	}
-
-	// Filter scripts by category
-	var categoryScripts []Script
-
-	for _, script := range allScripts {
-		// If the script path starts with the category name or the type matches
-		if strings.HasPrefix(script.ScriptPath, category+"/") || script.Type == category {
-			categoryScripts = append(categoryScripts, script)
-		}
-	}
-
-	if len(categoryScripts) == 0 {
-		return nil, fmt.Errorf("no scripts found for category: %s", category)
-	}
-
-	return categoryScripts, nil
-}
-
 // InstallScript installs a script on a Proxmox node interactively.
 func validateScriptPath(scriptPath string) error {
 	for _, c := range scriptPath {
@@ -540,17 +494,6 @@ func RedactEnvOverrides(env []EnvOverride) []EnvOverride {
 	return redacted
 }
 
-// AllowedEnvOverrideNames returns the supported Community Scripts var_* keys.
-func AllowedEnvOverrideNames() []string {
-	names := make([]string, 0, len(allowedEnvOverrideNames))
-	for name := range allowedEnvOverrideNames {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-
-	return names
-}
-
 // ShellSingleQuote escapes a value for inclusion inside a single-quoted shell string.
 func ShellSingleQuote(s string) string {
 	return strings.ReplaceAll(s, "'", `'"'"'`)
@@ -586,18 +529,6 @@ func RawScriptURL(script Script) string {
 
 func rawScriptURL(script Script) string {
 	return RawScriptURL(script)
-}
-
-// BuildInstallScriptCommand builds the shell command that runs a remote script.
-func BuildInstallScriptCommand(scriptURL string) string {
-	cmd, _ := BuildInstallScriptCommandWithEnvAndPreset(scriptURL, nil, "")
-	return cmd
-}
-
-// BuildInstallScriptCommandWithEnv builds the shell command that runs a remote
-// script with Community Scripts var_* environment overrides.
-func BuildInstallScriptCommandWithEnv(scriptURL string, env []EnvOverride) (string, error) {
-	return BuildInstallScriptCommandWithEnvAndPreset(scriptURL, env, "")
 }
 
 // BuildInstallScriptCommandWithEnvAndPreset builds the shell command that runs
@@ -676,11 +607,6 @@ func buildStorageDefaultsPrelude(env []EnvOverride) string {
 		ShellQuote(lines[0]),
 		ShellQuote(lines[1]),
 	)
-}
-
-// BuildRemoteInstallCommand returns the shell command executed on the target node.
-func BuildRemoteInstallCommand(user string, script Script, env []EnvOverride, preset string) (string, error) {
-	return BuildRemoteInstallCommandWithMode(user, script, env, preset, false)
 }
 
 // BuildRemoteInstallCommandWithMode returns the shell command executed on the
@@ -770,122 +696,6 @@ func ScriptURLExists(script Script) (bool, error) {
 	return true, nil
 }
 
-// InstallScript installs a script on a Proxmox node via SSH.
-// Returns the remote exit code (0 on success) and any error encountered.
-func InstallScript(user, nodeIP string, script Script) (int, error) {
-	return InstallScriptWithOptions(context.Background(), InstallOptions{
-		User:   user,
-		Host:   nodeIP,
-		Script: script,
-		Stdin:  os.Stdin,
-		Stdout: os.Stdout,
-		Stderr: os.Stderr,
-	})
-}
-
-// InstallScriptWithOptions installs a script on a Proxmox node via SSH.
-func InstallScriptWithOptions(ctx context.Context, opts InstallOptions) (int, error) {
-	if opts.User == "" {
-		return -1, fmt.Errorf("SSH user is required")
-	}
-	if opts.Host == "" {
-		return -1, fmt.Errorf("SSH host is required")
-	}
-	if opts.Stdin == nil {
-		if opts.NonInteractive {
-			opts.Stdin = strings.NewReader("")
-		} else {
-			opts.Stdin = os.Stdin
-		}
-	}
-	if opts.Stdout == nil {
-		opts.Stdout = os.Stdout
-	}
-	if opts.Stderr == nil {
-		opts.Stderr = os.Stderr
-	}
-
-	preset := opts.Preset
-	if opts.NonInteractive && strings.TrimSpace(preset) == "" {
-		preset = UnattendedPreset(opts.Script, false)
-	}
-
-	remoteCmd, err := BuildRemoteInstallCommandWithMode(opts.User, opts.Script, opts.Env, preset, opts.NonInteractive)
-	if err != nil {
-		return -1, err
-	}
-
-	getScriptsLogger().Debug("Installing script: %s on node %s", opts.Script.ScriptPath, opts.Host)
-	logRemoteCmd := remoteCmd
-	if redactedCmd, err := BuildRemoteInstallCommandWithMode(opts.User, opts.Script, RedactEnvOverrides(opts.Env), preset, opts.NonInteractive); err == nil {
-		logRemoteCmd = redactedCmd
-	}
-	getScriptsLogger().Debug("community-script install via SSH: user=%s host=%s cmd=%s", opts.User, opts.Host, logRemoteCmd)
-
-	sshArgs := ssh.BuildSSHArgs(opts.User, opts.Host, opts.JumpHost)
-	args := make([]string, 0, len(sshArgs)+4)
-	if opts.Keyfile != "" {
-		args = append(args, "-i", opts.Keyfile)
-	}
-	if opts.NonInteractive {
-		args = append(args, "-T")
-	} else {
-		args = append(args, "-t")
-	}
-	args = append(args, sshArgs...)
-	args = append(args, remoteCmd)
-
-	// #nosec G204 -- command arguments derive from validated node metadata and trusted plugin configuration.
-	sshCmd := exec.CommandContext(ctx, "ssh", args...)
-
-	// Connect stdin/stdout/stderr for interactive session
-	sshCmd.Stdin = opts.Stdin
-	sshCmd.Stdout = opts.Stdout
-	sshCmd.Stderr = opts.Stderr
-
-	// Set environment variables for better terminal compatibility
-	// Override TERM to xterm-256color for better compatibility with remote systems
-	// This fixes issues with terminals like Kitty (xterm-kitty) that aren't recognized on all systems
-	sshCmd.Env = append(os.Environ(), "TERM=xterm-256color")
-
-	// Run the command interactively
-	err = sshCmd.Run()
-	exitCode := 0
-	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			exitCode = exitErr.ExitCode()
-		} else {
-			exitCode = -1
-		}
-	}
-
-	getScriptsLogger().Debug("Script installation completed")
-
-	if err != nil {
-		return exitCode, fmt.Errorf("script installation failed: %w", err)
-	}
-
-	return exitCode, nil
-}
-
-// InstallScriptInLXC installs a script inside an existing LXC container via pct exec.
-func InstallScriptInLXC(user, nodeIP string, vmid int, script Script) (int, error) {
-	return InstallScriptInLXCWithOptions(context.Background(), InstallOptions{
-		User:   user,
-		Host:   nodeIP,
-		Script: script,
-		Stdin:  os.Stdin,
-		Stdout: os.Stdout,
-		Stderr: os.Stderr,
-	}, vmid)
-}
-
-// BuildRemoteInstallInLXCCommand returns the shell command executed on a Proxmox
-// node to run a Community Scripts addon inside an existing LXC.
-func BuildRemoteInstallInLXCCommand(user string, vmid int, script Script, nonInteractive bool) (string, error) {
-	return BuildRemoteInstallInLXCCommandWithEnv(user, vmid, script, nil, "", nonInteractive)
-}
-
 // BuildRemoteInstallInLXCCommandWithEnv returns the shell command executed on a
 // Proxmox node to run a Community Scripts addon inside an existing LXC with
 // optional environment overrides.
@@ -913,102 +723,4 @@ func BuildRemoteInstallInLXCCommandWithEnv(user string, vmid int, script Script,
 		}
 	}
 	return wrapRemoteCommandWithBash(pctCmd), nil
-}
-
-// InstallScriptInLXCWithOptions installs a script inside an existing LXC container via pct exec.
-func InstallScriptInLXCWithOptions(ctx context.Context, opts InstallOptions, vmid int) (int, error) {
-	if opts.User == "" {
-		return -1, fmt.Errorf("SSH user is required")
-	}
-	if opts.Host == "" {
-		return -1, fmt.Errorf("SSH host is required")
-	}
-	if opts.Stdin == nil {
-		if opts.NonInteractive {
-			opts.Stdin = strings.NewReader("")
-		} else {
-			opts.Stdin = os.Stdin
-		}
-	}
-	if opts.Stdout == nil {
-		opts.Stdout = os.Stdout
-	}
-	if opts.Stderr == nil {
-		opts.Stderr = os.Stderr
-	}
-
-	preset := opts.Preset
-	if opts.NonInteractive && strings.TrimSpace(preset) == "" {
-		preset = "default"
-	}
-
-	remoteCmd, err := BuildRemoteInstallInLXCCommandWithEnv(opts.User, vmid, opts.Script, opts.Env, preset, opts.NonInteractive)
-	if err != nil {
-		return -1, err
-	}
-
-	getScriptsLogger().Debug("Installing script %s in LXC %d on %s", opts.Script.ScriptPath, vmid, opts.Host)
-	exitCode, err := runLXCSSH(ctx, opts, remoteCmd)
-	if err != nil {
-		return exitCode, fmt.Errorf("script installation failed: %w", err)
-	}
-	return exitCode, nil
-}
-
-func runLXCSSH(ctx context.Context, opts InstallOptions, remoteCmd string) (int, error) {
-	sshArgs := ssh.BuildSSHArgs(opts.User, opts.Host, opts.JumpHost)
-	args := make([]string, 0, len(sshArgs)+4)
-	if opts.Keyfile != "" {
-		args = append(args, "-i", opts.Keyfile, "-o", "IdentitiesOnly=yes")
-	}
-	if opts.NonInteractive {
-		args = append(args, "-T")
-	} else {
-		args = append(args, "-t")
-	}
-	args = append(args, sshArgs...)
-	args = append(args, remoteCmd)
-
-	// #nosec G204 -- callers construct the command from validated target metadata.
-	sshCmd := exec.CommandContext(ctx, "ssh", args...)
-	sshCmd.Stdin = opts.Stdin
-	sshCmd.Stdout = opts.Stdout
-	sshCmd.Stderr = opts.Stderr
-	sshCmd.Env = append(os.Environ(), "TERM=xterm-256color")
-
-	err := sshCmd.Run()
-	exitCode := 0
-	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			exitCode = exitErr.ExitCode()
-		} else {
-			exitCode = -1
-		}
-	}
-
-	return exitCode, err
-}
-
-// ValidateConnection checks if SSH connection to the node is possible.
-func ValidateConnection(user, nodeIP string) error {
-	// Simple command to test SSH connection with timeout
-	// Use similar SSH options as InstallScript for consistency
-	// #nosec G204 -- command arguments derive from validated node metadata and trusted plugin configuration.
-	cmd := exec.Command("ssh",
-		"-o", "ConnectTimeout=5", // 5 second connection timeout
-		"-o", "ServerAliveInterval=2", // Send keepalive every 2 seconds
-		"-o", "ServerAliveCountMax=1", // Give up after 1 failed keepalive
-		"-o", "BatchMode=yes", // Don't prompt for passwords
-		"-o", "StrictHostKeyChecking=no", // Don't prompt for host key verification
-		"-o", "UserKnownHostsFile=/dev/null", // Don't save host keys
-		"-o", "LogLevel=ERROR", // Reduce SSH verbosity
-		fmt.Sprintf("%s@%s", user, nodeIP),
-		"echo 'Connection test successful'")
-
-	err := cmd.Run()
-	if err != nil {
-		return fmt.Errorf("SSH connection failed: %w", err)
-	}
-
-	return nil
 }

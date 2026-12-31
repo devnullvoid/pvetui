@@ -4,6 +4,8 @@ External plugins are independently built executables. They declare actions in a 
 
 Protocol 1 is experimental ahead of the public rollout. Develop and test against the pvetui revisions you intend to support.
 
+The manifest and JSON protocol are the public integration surface. Plugins in their own repositories can implement them using their language's JSON library. The first-party Go examples are built in this checkout and reuse internal protocol types and utilities. The installed executables run independently of the source tree.
+
 The first public rollout includes all four first-party packages and follows native verification. See [building release archives](#building-and-installing-local-packages) and [registry submission checks](#registry-submission-checks).
 
 ## Build a minimal plugin

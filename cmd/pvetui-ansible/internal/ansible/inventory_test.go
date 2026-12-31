@@ -85,7 +85,7 @@ func TestBuildInventory_GeneratesNodeAndGuestGroups(t *testing.T) {
 		{ID: 200, Name: "db 1", IP: "10.0.10.30", Node: "pve-b", Type: api.VMTypeLXC, Status: api.VMStatusStopped},
 	}
 
-	result := BuildInventory(nodes, guests, InventoryDefaults{NodeSSHUser: "root", VMSSHUser: "ubuntu"})
+	result := BuildInventoryWithFormat(nodes, guests, InventoryDefaults{NodeSSHUser: "root", VMSSHUser: "ubuntu"}, InventoryFormatINI)
 
 	require.NotEmpty(t, result.Text)
 	require.Len(t, result.Hosts, 4)
@@ -127,7 +127,7 @@ func TestBuildInventory_DeduplicatesAliases(t *testing.T) {
 		{ID: 102, Name: "same-name", IP: "192.168.1.11", Node: "node-1", Type: api.VMTypeQemu, Status: api.VMStatusRunning},
 	}
 
-	result := BuildInventory(nil, guests, InventoryDefaults{NodeSSHUser: "root", VMSSHUser: "ubuntu"})
+	result := BuildInventoryWithFormat(nil, guests, InventoryDefaults{NodeSSHUser: "root", VMSSHUser: "ubuntu"}, InventoryFormatINI)
 
 	require.Len(t, result.Hosts, 2)
 	require.NotEqual(t, result.Hosts[0].Alias, result.Hosts[1].Alias)
@@ -141,7 +141,7 @@ func TestBuildInventory_ExcludesTemplates(t *testing.T) {
 		{ID: 101, Name: "real-vm", IP: "10.0.10.11", Node: "pve-a", Type: api.VMTypeQemu, Status: api.VMStatusRunning},
 	}
 
-	result := BuildInventory(nil, guests, InventoryDefaults{NodeSSHUser: "root", VMSSHUser: "ubuntu"})
+	result := BuildInventoryWithFormat(nil, guests, InventoryDefaults{NodeSSHUser: "root", VMSSHUser: "ubuntu"}, InventoryFormatINI)
 
 	require.Len(t, result.Hosts, 1)
 	require.Equal(t, "guest_101_real_vm", result.Hosts[0].Alias)

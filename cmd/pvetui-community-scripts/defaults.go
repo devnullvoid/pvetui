@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/communityscripts"
 	"github.com/devnullvoid/pvetui/internal/extensions"
-	"github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 )
 
 func editDefaults(decoder *json.Decoder, encoder *json.Encoder, raw json.RawMessage, dataDir string) error {

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	cs "github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/communityscripts"
 	"github.com/devnullvoid/pvetui/internal/extensions"
-	cs "github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
 )
 
 func executeInstallerCLI(decoder *json.Decoder, encoder *json.Encoder, target *extensions.CLITarget, script cs.ScriptOutput, env []cs.EnvOverride, command string, unattended bool) (extensions.CLIResult, error) {

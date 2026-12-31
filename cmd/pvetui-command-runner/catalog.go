@@ -5,8 +5,8 @@ import (
 	"regexp"
 	"slices"
 
+	commandrunner "github.com/devnullvoid/pvetui/cmd/pvetui-command-runner/internal/command-runner"
 	"github.com/devnullvoid/pvetui/internal/extensions"
-	commandrunner "github.com/devnullvoid/pvetui/internal/plugins/command-runner"
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
 
