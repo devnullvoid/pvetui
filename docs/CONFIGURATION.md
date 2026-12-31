@@ -323,8 +323,8 @@ pvetui loads optional features through a plugin system. Plugins contribute UI ac
 - The `plugins.enabled` list controls which plugins are activated at startup.
 - When omitted or left empty, no plugins are loaded. Enable functionality explicitly to opt in.
 - Set `plugins.enabled: []` to keep all optional features disabled (e.g., in hardened environments).
-- Built-in plugin identifier: `ansible`. Installed package identifiers include `community-scripts`, `command-runner`, and `guest-insights`.
-- See [PLUGINS.md](PLUGINS.md) for implementation details and authoring guidance.
+- The first-party package IDs are `ansible`, `community-scripts`, `command-runner`, and `guest-insights`.
+- Install the corresponding package for each ID you enable. See the [plugin guide](PLUGINS.md#installing-and-upgrading-plugins).
 
 ```yaml
 plugins:
@@ -333,16 +333,9 @@ plugins:
     - "community-scripts"  # Opt-in to the community script installer plugin
     - "command-runner"     # SSH command execution on hosts/guests
     - "guest-insights"     # Optional Guest Insights plugin
-  ansible:
-    inventory_format: "yaml"            # "yaml" (default) or "ini"
-    default_user: "ubuntu"              # Optional ansible_user override for all hosts
-    # default_password: "secret"        # Optional sensitive field; prefer encrypted configs
-    ssh_private_key_file: "~/.ssh/id_ed25519"
-    default_limit_mode: "selection"     # "selection" (default), "all", or "none"
-    ask_pass: false                     # Add --ask-pass by default
-    ask_become_pass: false              # Add --ask-become-pass by default
-    extra_args: []                      # Appended to ansible and ansible-playbook commands
 ```
+
+Use **General Settings** and **Bootstrap Settings** in Ansible Toolkit to edit its settings. The plugin imports the legacy `plugins.ansible` mapping from existing configurations on first use. [Ansible Toolkit configuration](PLUGINS.md#configuration)
 
 ## Advanced Options
 

@@ -2,9 +2,9 @@
 
 External plugins are independently built executables. They declare actions in a JSON manifest and exchange JSON messages with pvetui over standard input and output. The same package can contribute to both the TUI and CLI.
 
-Protocol 1 is experimental while the reference plugins are being migrated. Develop and test against the pvetui revision you intend to support. Stability and release compatibility guarantees will be documented when the protocol is ready for independent releases.
+Protocol 1 is experimental ahead of the public rollout. Develop and test against the pvetui revisions you intend to support.
 
-See the [plugin distribution plan](PLUGIN_DISTRIBUTION.md) for first-party builds, registry submissions, and the four-plugin release gate.
+The first public rollout includes all four first-party packages and follows native verification. See [building release archives](#building-and-installing-local-packages) and [registry submission checks](#registry-submission-checks).
 
 ## Build a minimal plugin
 
@@ -251,7 +251,7 @@ the guest agent is unavailable before execution, which avoids replaying a
 possibly partial change.
 Install and enable the `ansible` package to open **Ansible Toolkit** with `A` in Global Actions.
 
-## Community Scripts development preview
+## Community Scripts reference plugin
 
 Build the Community Scripts plugin with `go build -o pvetui-plugin-community-scripts ./cmd/pvetui-community-scripts`. Install the executable and manifest in `plugins/community-scripts` under the default pvetui configuration directory and enable that ID. Add the `.exe` suffix on Windows.
 
@@ -310,11 +310,10 @@ its executable after the user confirms the install. It uses `target.terminal`
 to reach the selected node or LXC. The host supplies the scoped SSH username and
 configuration directory, and retains the terminal, credentials, and inventory
 refresh. The plugin reads and saves its own per-profile defaults using that
-directory. Legacy inline defaults are passed only to Community Scripts during
-migration.
+directory. Its manifest requests the legacy profile mapping for migration.
 
 
-Actions marked `structured_result: true` return JSON to a dedicated CLI adapter through a `result` frame. These actions are hidden from TUI menus and require a dedicated command. Community Scripts uses this for catalog search, inspection, installer resolution, command previews, and completion.
+Actions marked `structured_result: true` return typed data through a `result` frame. A manifest can register them as [CLI commands](#manifest-cli-commands) or stack installer providers. These actions are hidden from TUI menus and `pvetui plugin run`. Community Scripts uses them for catalog search, inspection, installer resolution, command previews, and completion.
 
 
 An action with `profiles: true` receives a sorted list of connection profile names in `input.profiles`. For a global action, `input.source_profile` carries the active profile name. A prompt may supply `selected` as its initial picker choice. A prompt may also supply a `title` and a `form` of up to 20 fields, each with an `id`, `label`, and initial `value`. Use `choices` for a drop-down, `multiline: true` for a text area, or `password: true` for masked input with an empty initial value. Each field accepts up to 4,096 bytes, and the JSON response for the form can be up to 64 KiB. The submitted prompt result is a JSON string containing a map of field IDs to values. With `allow_back`, Esc returns an empty string.
@@ -328,7 +327,7 @@ The guest **Community Scripts** menu offers **Update** for running LXCs tagged `
 
 Run `make build-plugins` to build package directories under `bin/plugins/<GOOS>-<GOARCH>`. Run `make install-plugins` to build and copy the packages into the platform's plugin directory. Use `PLUGIN_DIR=/path/to/plugins` to stage them elsewhere. Enable packages separately in `plugins.enabled`.
 
-Run `make package-plugins` with Info-ZIP `zip` installed to build a first-party bundle and one ZIP per plugin under `dist/plugins/`. Set `GOOS` and `GOARCH` to the target platform when cross-compiling, for example `make package-plugins GOOS=windows GOARCH=amd64`. Extract the matching ZIP into the plugin directory. The archive already contains the plugin ID directories. On Linux and macOS, use `unzip` to preserve executable permissions. A plugin directory in the archive may also contain `LICENSE` and `THIRD_PARTY_LICENSES.md`.
+Run `make package-plugins` with Info-ZIP `zip` installed to build a first-party bundle and one ZIP per plugin under `dist/plugins/`. For a different target, set `GOOS` and `GOARCH` as in `make package-plugins GOOS=windows GOARCH=amd64`. Each ZIP contains one or more plugin ID directories. A package may also include `LICENSE` and `THIRD_PARTY_LICENSES.md`. Use the verified install commands below for ZIP packages.
 
 GoReleaser calls `make release-plugins` with the host release version and includes the first-party ZIPs in the release assets and the shared SHA-256 checksum file. The `linux-arm` ZIP targets ARMv6 and also runs with the ARMv7 host build. Use a GoReleaser snapshot to rehearse the full release packaging locally. [GoReleaser release assets](https://goreleaser.com/customization/publish/scm/) and [checksum configuration](https://goreleaser.com/customization/package/checksum/).
 
@@ -393,6 +392,38 @@ A TUI or CLI action may also declare `target.terminal` for a node or LXC target.
 ### Manifest CLI commands
 
 An installed, enabled package may declare a `cli` namespace with a `name`, optional `aliases`, a `summary`, and a list of `commands`. Each command declares its `name`, `summary`, positional `arguments`, and a structured global `action`. A command with `complete: true` receives completion requests containing the typed prefix. pvetui registers the declarations with Cobra and skips names that collide. The manifest can also declare subcommand aliases and local flags of type `string`, `strings` (repeatable), or `boolean`. Changed flag values are sent to the action as a map of string arrays.
+
+This manifest registers `pvetui greetings show NAME` and the alias `pvetui greet show NAME`.
+
+```json
+{
+  "protocol_version": 1,
+  "id": "greetings",
+  "name": "Greetings",
+  "actions": [{
+    "id": "lookup",
+    "label": "Look up a greeting",
+    "scope": "global",
+    "structured_result": true
+  }],
+  "cli": {
+    "name": "greetings",
+    "aliases": ["greet"],
+    "summary": "Look up greetings",
+    "commands": [{
+      "name": "show",
+      "summary": "Show a greeting",
+      "arguments": ["name"],
+      "action": "lookup",
+      "complete": true
+    }]
+  }
+}
+```
+
+The `lookup` action receives `input.command` and `input.args`. For a regular invocation it can return `{"type":"result","result":{"columns":["Greeting"],"rows":[["Hello, Ada"]],"json":{"greeting":"Hello, Ada"}}}`. `columns` and `rows` supply table output, while `json` supplies machine-readable output.
+
+For completion, `input.complete` is `true`, `input.args` contains the positionals already entered, and `input.prefix` is the partial value. Return `{"type":"result","result":{"candidates":["Ada","Grace\tShow Grace's greeting"]}}`. pvetui keeps candidates matching the prefix and passes the optional tab-separated description to the shell. Completion should be quick and avoid side effects.
 
 Community Scripts declares the full command namespace, aliases, subcommands, and flags. The plugin handles `plan`. A command declaring `target_guest_type` receives a host-resolved node or running guest, the SSH username, and selected profile identity. The plugin also handles `install` and requests one streamed SSH invocation through `cli.ssh`. The host supplies the selected target, constrains guest requests to the selected LXC, and returns exit status and the guest inventory delta. Stack preflight asks the installed package to resolve installer references and keeps applying the host's LXC and adoption checks.
 

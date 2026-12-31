@@ -8,10 +8,20 @@ This guide explains how to work with the pvetui plugin system, including enablin
 - At startup pvetui loads the plugin identifiers listed under `plugins.enabled` in your configuration file.
 - When `plugins.enabled` is omitted or empty, no optional functionality is activated.
 
-## Enabling Plugins
+## Installing and upgrading plugins
 
-Run `make install-plugins` from a source checkout to install the four
-first-party packages. Enable the package IDs you use in `plugins.enabled`.
+The four first-party packages are Ansible Toolkit, Community Scripts, Command Runner, and Guest Insights. Install them for your OS and architecture before launching an upgraded pvetui that uses external plugins. Keep the existing `plugins.enabled` entries and configuration when upgrading. The plugins reuse saved Command Runner commands and import legacy Ansible and Community Scripts settings on first use.
+
+- **First-party ZIP bundle**. Download the bundle for your platform and get its SHA-256 from the matching pvetui release checksum file. Run `pvetui plugin install-bundle BUNDLE.zip --sha256 DIGEST`. If some packages are already installed, use the individual ZIPs for the missing packages.
+- **Individual ZIP**. Run `pvetui plugin install ID --file PACKAGE.zip --sha256 DIGEST` with the publisher's checksum. For a ZIP upgrade, keep the replacement ZIP and checksum ready, remove the old package with `pvetui plugin remove ID`, then install its replacement. Removal preserves plugin data and enablement.
+- **Registry**. In **Global Actions → Manage Plugins → Browse Registry**, enter a trusted HTTPS index URL. Select a result to review and install it. For updates, select an installed package and choose **Check for Update**. The CLI equivalents are `pvetui plugin search`, `pvetui plugin install ID --yes`, and `pvetui plugin update ID --yes`. Set `PVETUI_PLUGIN_REGISTRY` or pass `--registry URL` in the CLI to select an index. Preview an install or update by omitting `--yes`.
+- **Source checkout**. Run `make install-plugins` to build and install all four packages locally.
+
+Run `pvetui plugin list` to check the installed packages. Restart any open TUI session after changing its packages. See the [package layout and registry reference](EXTERNAL_PLUGIN_API.md#building-and-installing-local-packages).
+
+## Enabling plugins
+
+Use **Global Actions → Manage Plugins → Enable or Disable Plugins**, toggle the desired packages with `Space`, and press `s` to save. You can also enable package IDs in `plugins.enabled`.
 
 ```yaml
 plugins:
@@ -82,7 +92,7 @@ options.
 
 ## Command Runner Plugin
 
-Command Runner is an external package. Follow the [installation instructions](EXTERNAL_PLUGIN_API.md#process-and-message-lifecycle) and enable `command-runner`. It adds **Run Command** (`C`) to supported node and guest context menus.
+Install and enable `command-runner` to add **Run Command** (`C`) to supported node and guest context menus. [Installation instructions](#installing-and-upgrading-plugins)
 
 ### Features
 
@@ -152,7 +162,7 @@ ssh_user: root  # SSH username for command execution
 
 ## Guest Insights Plugin
 
-Guest Insights is an external package. Follow the [installation instructions](../README.md#external-guest-insights). Use `guest-insights` in `plugins.enabled`.
+Install and enable `guest-insights` to use the report. [Installation instructions](#installing-and-upgrading-plugins)
 
 When enabled, Guest Insights adds an `I` shortcut (and node context menu entry) to launch a modal that shows live metrics for every guest on the selected node. The table supports filtering (`/`), sorting (`n/c/m/u/i`), toggling stopped guests (`a`), and jump-to-guest navigation (`enter`/`g`). Refresh with `r` to pull fresh CPU/memory stats, and press `enter` or `g` on a row to close the modal, switch to the Guests page, and focus the highlighted VM.
 

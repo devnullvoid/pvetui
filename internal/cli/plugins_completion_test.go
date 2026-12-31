@@ -55,6 +55,21 @@ func TestRegisterPluginCommandsUsesManifestAndEnablement(t *testing.T) {
 	require.Len(t, root.Commands(), 1)
 }
 
+func TestPluginRegistrationKeepsStdoutCleanWithLegacyConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yml")
+	require.NoError(t, os.WriteFile(path, []byte("addr: https://pve.example\nplugins:\n  enabled: [sample-plugin]\n"), 0o600))
+	var cfg *config.Config
+	var stdout string
+	stderr := captureStderr(t, func() {
+		stdout = captureStdout(t, func() {
+			cfg = pluginRegistrationConfig([]string{"--config", path})
+		})
+	})
+	require.Equal(t, []string{"sample-plugin"}, cfg.Plugins.Enabled)
+	require.Empty(t, stdout)
+	require.Contains(t, stderr, "Migrated legacy configuration")
+}
+
 func writeCompletionExecutable(t *testing.T, dir string) {
 	t.Helper()
 	name := "plugin"

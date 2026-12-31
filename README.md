@@ -271,7 +271,7 @@ You can also edit these preferences in **Global Menu > Application Settings**. S
 
 ### Plugins
 
-pvetui includes an opt-in plugin system for optional features. Plugins are **disabled by default** and must be explicitly enabled.
+pvetui loads optional features from separately installed plugin packages. Install the packages for your OS and architecture, then enable the plugin IDs you want to use. Existing enablement settings carry over after you install the corresponding packages. See the [plugin installation and upgrade guide](docs/PLUGINS.md#installing-and-upgrading-plugins).
 
 #### External Guest Insights
 
@@ -287,7 +287,7 @@ Guest Insights requires the external package. Use `guest-insights` in `plugins.e
 
 #### External Command Runner
 
-Command Runner requires the external package. Existing `command-runner` enablement still applies after you [build and install it](docs/EXTERNAL_PLUGIN_API.md#process-and-message-lifecycle).
+Install and enable `command-runner` to add **Run Command** to the node and guest context menus. [Command Runner guide](docs/PLUGINS.md#command-runner-plugin)
 
 #### External Ansible Toolkit and Community Scripts
 
@@ -298,16 +298,14 @@ CLI commands. See the [plugin guide](docs/PLUGINS.md).
 
 #### Enabling Plugins
 
-**Method 1: Manage Plugins Dialog (Recommended)**
+**Manage Plugins dialog**
 
-1. Press `g` to open the Global Menu
-2. Select **Manage Plugins**
-3. Use arrow keys or `j`/`k` to navigate the plugin list
-4. Press `Space` to toggle plugins on/off
-5. Press `Enter` to save changes
-6. Restart pvetui for changes to take effect
+1. Press `Ctrl+g` to open Global Actions.
+2. Select **Manage Plugins → Enable or Disable Plugins**.
+3. Highlight an installed package and press `Space` to toggle it.
+4. Press `s` to save, then restart pvetui to load the enabled packages.
 
-**Method 2: Configuration File**
+**Configuration file**
 
 Add plugin IDs to your config file:
 

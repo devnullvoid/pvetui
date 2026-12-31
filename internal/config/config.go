@@ -488,7 +488,7 @@ func (c *Config) MergeWithFile(path string) error {
 		c.QuietStartup = *fileConfig.QuietStartup
 	}
 	if isSOPSEncrypted && !c.QuietStartup {
-		fmt.Printf("Decrypted config file: %s\n", path)
+		fmt.Fprintf(os.Stderr, "Decrypted config file: %s\n", path)
 	}
 	if fileConfig.AutoRefresh.Enabled != nil {
 		c.AutoRefresh.Enabled = *fileConfig.AutoRefresh.Enabled
@@ -649,7 +649,7 @@ func (c *Config) MergeWithFile(path string) error {
 
 	// Migrate legacy configuration to profile-based if needed
 	if migrated := c.MigrateLegacyToProfiles(); migrated && !c.QuietStartup {
-		fmt.Printf("Migrated legacy configuration to profile-based format\n")
+		fmt.Fprintln(os.Stderr, "Migrated legacy configuration to profile-based format")
 	}
 
 	// Merge key bindings if provided
@@ -789,7 +789,7 @@ func (c *Config) MergeWithFile(path string) error {
 		if err := DecryptConfigSensitiveFields(c); err != nil {
 			// Log error but don't fail - allow cleartext to work
 			if DebugEnabled {
-				fmt.Println(display.IconText("⚠️", fmt.Sprintf("Warning: Failed to decrypt some fields: %v", err), c.ShowIcons))
+				fmt.Fprintln(os.Stderr, display.IconText("⚠️", fmt.Sprintf("Warning: Failed to decrypt some fields: %v", err), c.ShowIcons))
 			}
 		}
 	}
