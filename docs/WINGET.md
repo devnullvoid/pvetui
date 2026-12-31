@@ -4,17 +4,24 @@ Tracking issue: [#170](https://github.com/devnullvoid/pvetui/issues/170).
 
 ## Status
 
-The current candidate is `devnullvoid.pvetui` version `1.4.7`, using the existing
-Windows x64 release ZIP as a portable installation. The package was initially
+The package is `devnullvoid.pvetui` version `1.4.7`, using the existing Windows
+x64 release ZIP as a portable installation. The package was initially
 submitted as `1.4.4` and was updated to `1.4.7` after review requested a
 `PrivacyUrl`; the default-locale manifest links to the repository
 [privacy policy](PRIVACY.md) and states that pvetui is not affiliated with
 Proxmox. The test commands request per-user scope with `--scope user`; the
 manifest must omit `Scope`, which native WinGet validation rejects for portable
-installers. It has been
-[submitted for review](https://github.com/microsoft/winget-pkgs/pull/474741) but is
-not yet available from the WinGet community repository. ARM64/x86 and
-release automation are intentionally deferred until the first package is tested.
+installers. It was accepted and merged in
+[microsoft/winget-pkgs#474741](https://github.com/microsoft/winget-pkgs/pull/474741)
+on 2026-12-31, and the publish pipeline succeeded. Install it with:
+
+```powershell
+winget install --id devnullvoid.pvetui --exact --source winget
+```
+
+ARM64/x86, release automation, additional native checks, and future version
+updates remain follow-up work in
+[#170](https://github.com/devnullvoid/pvetui/issues/170).
 
 The three manifests are under:
 
@@ -89,9 +96,10 @@ and a fresh `1.4.4` installation/uninstall passed on Windows `10.0.22631.0`
 was unchanged. Interactive TUI and fresh-terminal checks remain manual.
 
 The submission was subsequently updated to `1.4.7` after moderator review. Its
-release ZIP checksum and root `pvetui.exe` layout were verified above, and the
-portable manifest layout is unchanged. Repeat the native checks below with
-`1.4.7` before claiming native `1.4.7` verification.
+release ZIP checksum and root `pvetui.exe` layout were verified above, the
+portable manifest layout is unchanged, and the upstream validation pipeline
+passed all checks including installation validation before the package was
+merged. The local checks below remain the checklist for future version updates.
 
 Before the initial submission, the manifests were updated to the currently
 recommended schema `1.28.0`. JSON Schema validation, native Windows validation,
@@ -205,14 +213,14 @@ when preparing the submission. Linux schema validation alone is not acceptance.
 
 ## Upstream Submission
 
-The submission is
+The accepted submission is
 [microsoft/winget-pkgs#474741](https://github.com/microsoft/winget-pkgs/pull/474741).
 It initially contained the `1.4.4` manifests; after review requested a product
 privacy policy, the branch was updated to the three `1.4.7` manifests with
-`PrivacyUrl` and the Proxmox non-affiliation description. It records completed
-Windows checks for the initial candidate, untested interactive behavior, and
-the observed PATH-cleanup limitation. Follow its validation and
-contributor-agreement checks before claiming availability.
+`PrivacyUrl` and the Proxmox non-affiliation description. It passed all ten
+validation checks, was approved and merged on 2026-12-31, and its publish
+pipeline succeeded. The published manifests live at
+`manifests/d/devnullvoid/pvetui/1.4.7/` in `microsoft/winget-pkgs`.
 
 For future submissions:
 

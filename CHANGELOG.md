@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Startup connection picker**: When no default profile is set, choose a connection from a centered tree of groups and their profiles with the arrow keys, instead of typing a number. Press `f` for a fuzzy search by name, address, or user.
 - **Guest settings**: Accept fully qualified domain names such as `runner01.example.com` as a VM name or container hostname.
-- **Privacy policy**: Document pvetui's local-only data handling and network reachability in [docs/PRIVACY.md](docs/PRIVACY.md), and include the policy link and Proxmox non-affiliation note in the WinGet package submission.
+- **WinGet package**: Publish `devnullvoid.pvetui` 1.4.7 as a Windows x64 portable package in the WinGet community repository.
+- **Privacy policy**: Document pvetui's local-only data handling and network reachability in [docs/PRIVACY.md](docs/PRIVACY.md), linked from the WinGet package metadata with a Proxmox non-affiliation note.
 
 ## [1.4.7] - 2026-12-20
 
