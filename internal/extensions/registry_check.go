@@ -80,7 +80,8 @@ func checkReleaseAsset(ctx context.Context, plugin RegistryPlugin, version, plat
 		return fmt.Errorf("plugin ID is a reserved Windows device name")
 	}
 	switch platform {
-	case "linux-386", "linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64", "windows-386", "windows-amd64", "windows-arm64":
+	case "linux-386", "linux-amd64", "linux-arm", "linux-arm64", "darwin-amd64", "darwin-arm64",
+		"windows-386", "windows-amd64", "windows-arm64":
 	default:
 		return fmt.Errorf("unsupported release platform %q", platform)
 	}

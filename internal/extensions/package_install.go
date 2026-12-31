@@ -127,7 +127,7 @@ func unpackPackage(archive *zip.Reader, dir, id, executable string) error {
 	}
 	defer func() { _ = root.Close() }()
 
-	seen := make(map[string]bool, 3)
+	seen := make(map[string]bool, 5)
 	for _, entry := range archive.File {
 		if seen[entry.Name] {
 			return fmt.Errorf("duplicate entry in plugin ZIP: %q", entry.Name)
@@ -143,6 +143,10 @@ func unpackPackage(archive *zip.Reader, dir, id, executable string) error {
 			}
 		case id + "/" + executable:
 			if err := copyPackageEntry(entry, root, executable, 0o700, maxPackageBytes); err != nil {
+				return err
+			}
+		case id + "/LICENSE", id + "/THIRD_PARTY_LICENSES.md":
+			if err := copyPackageEntry(entry, root, filepath.Base(entry.Name), 0o600, 1<<20); err != nil {
 				return err
 			}
 		default:

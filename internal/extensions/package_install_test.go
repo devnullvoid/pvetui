@@ -69,7 +69,8 @@ func TestInstallRemovePackagePreservesData(t *testing.T) {
 	if err := os.WriteFile(data, []byte("keep"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	raw, digest := makePackageZIP(t, nativePackageEntries(t))
+	entries := append(nativePackageEntries(t), packageEntry{name: "demo/LICENSE", data: []byte("Test license"), mode: 0o644})
+	raw, digest := makePackageZIP(t, entries)
 	install := func() {
 		t.Helper()
 		manifest, err := InstallPackage(root, "demo", bytes.NewReader(raw), strings.ToUpper(digest))

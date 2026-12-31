@@ -39,9 +39,9 @@ func matchesExecutablePlatform(file io.ReaderAt, goos, goarch string) bool {
 	le := binary.LittleEndian
 	switch goos {
 	case "linux":
-		machine := map[string]elf.Machine{"386": elf.EM_386, "amd64": elf.EM_X86_64, "arm64": elf.EM_AARCH64}[goarch]
+		machine := map[string]elf.Machine{"386": elf.EM_386, "amd64": elf.EM_X86_64, "arm": elf.EM_ARM, "arm64": elf.EM_AARCH64}[goarch]
 		class := elf.ELFCLASS64
-		if goarch == "386" {
+		if goarch == "386" || goarch == "arm" {
 			class = elf.ELFCLASS32
 		}
 		fileType := elf.Type(le.Uint16(header[16:18]))
