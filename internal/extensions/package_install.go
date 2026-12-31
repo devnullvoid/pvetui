@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 const maxPackageBytes = 128 << 20
@@ -23,10 +24,6 @@ func InstallPackage(root, id string, archive io.Reader, digest string) (Manifest
 func installPackage(root, id string, archive io.Reader, digest string, receipt *packageReceipt, update bool) (Manifest, error) {
 	if !identifier.MatchString(id) || !filepath.IsLocal(id) {
 		return Manifest{}, fmt.Errorf("invalid plugin ID %q", id)
-	}
-	decoded, err := hex.DecodeString(digest)
-	if err != nil || len(decoded) != sha256.Size {
-		return Manifest{}, fmt.Errorf("plugin checksum must be a 64-digit SHA-256 hex digest")
 	}
 
 	if !update {
@@ -61,6 +58,28 @@ func installPackage(root, id string, archive io.Reader, digest string, receipt *
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
 
+	manifest, err := stagePackage(stage, id, archive, digest, runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		return Manifest{}, err
+	}
+	dir := filepath.Join(stage, id)
+	if receipt != nil {
+		if err := writePackageReceipt(dir, *receipt); err != nil {
+			return Manifest{}, err
+		}
+	}
+	if err := activatePackage(dir, dest, previous, update); err != nil {
+		return Manifest{}, err
+	}
+	return manifest, nil
+}
+
+func stagePackage(stage, id string, archive io.Reader, digest, goos, goarch string) (Manifest, error) {
+	decoded, err := hex.DecodeString(digest)
+	if err != nil || len(decoded) != sha256.Size {
+		return Manifest{}, fmt.Errorf("plugin checksum must be a 64-digit SHA-256 hex digest")
+	}
+
 	file, err := os.CreateTemp(stage, "archive-*.zip")
 	if err != nil {
 		return Manifest{}, fmt.Errorf("create staged archive: %w", err)
@@ -87,28 +106,21 @@ func installPackage(root, id string, archive io.Reader, digest string, receipt *
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return Manifest{}, fmt.Errorf("create staged plugin directory: %w", err)
 	}
-	if err := unpackPackage(pkg, dir, id); err != nil {
+	executable := executableNameForOS("pvetui-plugin-"+id, goos)
+	if err := unpackPackage(pkg, dir, id, executable); err != nil {
 		return Manifest{}, err
 	}
 	manifest, err := ReadManifest(dir)
 	if err != nil {
 		return Manifest{}, err
 	}
-	if err := verifyPackageExecutable(dir, executableName("pvetui-plugin-"+id)); err != nil {
-		return Manifest{}, err
-	}
-	if receipt != nil {
-		if err := writePackageReceipt(dir, *receipt); err != nil {
-			return Manifest{}, err
-		}
-	}
-	if err := activatePackage(dir, dest, previous, update); err != nil {
+	if err := verifyPackageExecutable(dir, executable, goos, goarch); err != nil {
 		return Manifest{}, err
 	}
 	return manifest, nil
 }
 
-func unpackPackage(archive *zip.Reader, dir, id string) error {
+func unpackPackage(archive *zip.Reader, dir, id, executable string) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return fmt.Errorf("open staged plugin directory: %w", err)
@@ -116,7 +128,6 @@ func unpackPackage(archive *zip.Reader, dir, id string) error {
 	defer func() { _ = root.Close() }()
 
 	seen := make(map[string]bool, 3)
-	executable := executableName("pvetui-plugin-" + id)
 	for _, entry := range archive.File {
 		if seen[entry.Name] {
 			return fmt.Errorf("duplicate entry in plugin ZIP: %q", entry.Name)

@@ -370,6 +370,14 @@ The index is a public JSON document. Releases use full semantic versions. `min_p
 
 Replace the example digest with the release archive's SHA-256. Publish an artifact entry for each platform you build and test. The CLI uses an explicitly configured registry during development ahead of the official registry rollout.
 
+### Registry submission checks
+
+Build and test your plugin for each platform you list. Create single-plugin ZIPs in the package layout above, upload them to a public GitHub release in the plugin's source repository, and submit the index entry in a registry pull request. Use the release asset's `browser_download_url` and the SHA-256 of the exact ZIP. Registry maintainers should confirm the publisher's relationship to the source repository, review changes to existing entries, and inspect the plugin's requested capabilities. See the [registry JSON schema](schemas/plugin-registry-v1.schema.json) and [GitHub release asset reference](https://docs.github.com/en/rest/releases/assets#get-a-release-asset).
+
+From a trusted pvetui checkout, run `go run ./cmd/pvetui-registry-check /path/to/index.json`. The checker validates the index, downloads the public release ZIPs, and verifies their digests, directory contents, manifest IDs, protocol versions, and executable headers for the declared targets. It accepts release ZIP URLs in the listed GitHub repository and restricts redirects to GitHub release asset storage. For unpublished artifacts, use `-assets /path/to/staging` before the index argument. Put each staged archive at `ID/VERSION/PLATFORM.zip` under that directory, with the same digest it will have in the release.
+
+In registry CI, run the checker from a pinned trusted pvetui revision and pass the proposed index as data. Use read-only permissions and public asset URLs. Archive checks read package files and never execute the downloaded binaries. Platform behavior and source provenance still need reviewer verification.
+
 ### Target execution
 
 A node or guest action can declare `target.exec` and send a host request with a single-line `command` string. The action may run one command against its resolved target. The host uses SSH for nodes and LXCs or the QEMU guest agent for QEMU guests. The response uses the command result rows (command, duration, exit code, and optional error and output rows). The plugin cannot supply a replacement target or obtain connection credentials through this operation. Request this capability only for actions that intentionally execute commands on managed systems.

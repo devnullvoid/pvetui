@@ -8,10 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime"
 )
 
-func verifyPackageExecutable(dir, name string) error {
+func verifyPackageExecutable(dir, name, goos, goarch string) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return fmt.Errorf("open staged plugin directory: %w", err)
@@ -24,8 +23,8 @@ func verifyPackageExecutable(dir, name string) error {
 	}
 	defer func() { _ = file.Close() }()
 
-	if !matchesExecutablePlatform(file, runtime.GOOS, runtime.GOARCH) {
-		return fmt.Errorf("plugin requires a native executable for %s/%s", runtime.GOOS, runtime.GOARCH)
+	if !matchesExecutablePlatform(file, goos, goarch) {
+		return fmt.Errorf("plugin requires a native executable for %s/%s", goos, goarch)
 	}
 	return nil
 }

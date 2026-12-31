@@ -94,14 +94,7 @@ func (r *RegistryClient) Load(ctx context.Context, indexURL string) (RegistryInd
 		return RegistryIndex{}, fmt.Errorf("fetch plugin registry: %w", err)
 	}
 	defer func() { _ = res.Body.Close() }()
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxRegistryBytes+1))
-	if err != nil {
-		return RegistryIndex{}, fmt.Errorf("read plugin registry: %w", err)
-	}
-	if len(data) > maxRegistryBytes {
-		return RegistryIndex{}, fmt.Errorf("plugin registry exceeds %d bytes", maxRegistryBytes)
-	}
-	index, err := decodeRegistry(data)
+	index, err := readRegistryIndex(res.Body)
 	if err != nil {
 		return RegistryIndex{}, err
 	}
@@ -168,6 +161,17 @@ func validateRegistryURL(u *url.URL) error {
 		return fmt.Errorf("registry URLs must use HTTPS without credentials or fragments")
 	}
 	return nil
+}
+
+func readRegistryIndex(reader io.Reader) (RegistryIndex, error) {
+	data, err := io.ReadAll(io.LimitReader(reader, maxRegistryBytes+1))
+	if err != nil {
+		return RegistryIndex{}, fmt.Errorf("read plugin registry: %w", err)
+	}
+	if len(data) > maxRegistryBytes {
+		return RegistryIndex{}, fmt.Errorf("plugin registry exceeds %d bytes", maxRegistryBytes)
+	}
+	return decodeRegistry(data)
 }
 
 func decodeRegistry(data []byte) (RegistryIndex, error) {
