@@ -18,11 +18,16 @@ func TestRunPlugin(t *testing.T) {
 		t.Skip("test fixtures use a POSIX shell executable")
 	}
 	t.Setenv("PVETUI_TEST_SECRET", "private")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.WriteFile(filepath.Join(home, "local.pub"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name, script string
 		wantError    bool
 	}{
-		{"result", `read -r request; [ -z "$PVETUI_TEST_SECRET" ] && printf '{"rows":[0]}'`, false},
+		{"result", `read -r request; [ -n "$HOME" ] && [ -f "$HOME/local.pub" ] && [ -z "$PVETUI_TEST_SECRET" ] && printf '{"rows":[0]}'`, false},
 		{"invalid result", `printf '{"rows":[0]}{}'`, true},
 		{"nonzero exit", `exit 6`, true},
 	} {

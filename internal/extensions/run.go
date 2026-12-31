@@ -86,6 +86,11 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 	cmd := exec.CommandContext(ctx, path)
 	cmd.Dir = filepath.Dir(path)
 	cmd.Env = []string{}
+	for _, key := range []string{"HOME", "USERPROFILE"} {
+		if value, ok := os.LookupEnv(key); ok {
+			cmd.Env = append(cmd.Env, key+"="+value)
+		}
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return fmt.Errorf("open plugin input: %w", err)

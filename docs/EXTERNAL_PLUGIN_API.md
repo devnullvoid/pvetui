@@ -89,7 +89,7 @@ Inventory options require node scope. Agent status requires either the inventory
 
 ## Process and message lifecycle
 
-pvetui starts one process per invocation in the installed package directory, with an intentionally restricted environment. Use newline-delimited UTF-8 JSON and flush each outgoing message. Keep stdout dedicated to protocol messages. The host does not surface child stderr as action output.
+pvetui starts one process per invocation in the installed package directory, with an intentionally restricted environment. It forwards `HOME` and `USERPROFILE` when set so plugins can resolve user-configured home-relative paths. Use newline-delimited UTF-8 JSON and flush each outgoing message. Keep stdout dedicated to protocol messages. The host does not surface child stderr as action output.
 
 1. Read the initial host request. It contains `protocol_version`, `action`, `data_dir`, and an `input` object. The absolute `data_dir` is the package’s persistent directory under `plugin-data/<id>` beside the plugins directory. The plugin creates it as needed and owns its contents. Input can include `source_profile`, `node`, `guest`, `guests`, and `values` according to the selected target and manifest.
 2. Optionally send progress such as `{"type":"progress","message":"Reading inventory"}`. The TUI displays this during the run. The CLI writes it to stderr.
