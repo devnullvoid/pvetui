@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/devnullvoid/pvetui/internal/extensions"
@@ -48,6 +49,11 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 			form := newStandardForm()
 			form.SetBorder(true).SetTitle(title)
 			values := make(map[string]string, len(*field.Form))
+			textFields := make(map[string]*tview.InputField)
+			submitForm := func() {
+				data, _ := json.Marshal(values)
+				finish(string(data))
+			}
 			for _, item := range *field.Form {
 				values[item.ID] = item.Value
 				label := tview.Escape(extensions.PlainText(item.Label))
@@ -57,28 +63,39 @@ func (a *App) promptExternalValue(ctx context.Context, field extensions.Field, c
 					form.AddPasswordField(label, "", 34, '*', store)
 				case item.Multiline:
 					form.AddTextArea(label, item.Value, 42, 4, 4096, store)
+				case item.Checkbox:
+					form.AddCheckbox(label, item.Value == "true", func(checked bool) { store(strconv.FormatBool(checked)) })
 				case len(item.Choices) == 0:
-					form.AddInputField(label, item.Value, 34, nil, store)
+					input := tview.NewInputField().SetLabel(label).SetText(item.Value).SetFieldWidth(34).SetChangedFunc(store)
+					form.AddFormItem(input)
+					textFields[item.ID] = input
 				default:
 					options := make([]string, len(item.Choices))
 					for i, choice := range item.Choices {
 						options[i] = tview.Escape(choice)
 					}
-					form.AddDropDown(label, options, slices.Index(item.Choices, item.Value), func(_ string, index int) {
+					dropdown := tview.NewDropDown().SetLabel(label).SetOptions(options, nil).
+						SetCurrentOption(slices.Index(item.Choices, item.Value))
+					dropdown.SetSelectedFunc(func(_ string, index int) {
 						if index >= 0 && index < len(item.Choices) {
-							values[item.ID] = item.Choices[index]
+							choice := item.Choices[index]
+							store(choice)
+							if value, ok := item.FillValues[choice]; ok {
+								textFields[item.FillField].SetText(value)
+							}
+							if choice == item.SubmitChoice && item.SubmitChoice != "" {
+								submitForm()
+							}
 						}
 					})
+					form.AddFormItem(dropdown)
 				}
 			}
 			submit := field.SubmitLabel
 			if submit == "" {
 				submit = "Save"
 			}
-			form.AddButton(tview.Escape(submit), func() {
-				data, _ := json.Marshal(values)
-				finish(string(data))
-			})
+			form.AddButton(tview.Escape(submit), submitForm)
 			if allowBack {
 				form.AddButton("Back", back)
 				form.SetCancelFunc(back)

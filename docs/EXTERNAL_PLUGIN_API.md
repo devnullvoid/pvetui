@@ -281,6 +281,10 @@ process. Return `{"type":"result","result":true}` to acknowledge success.
 
 CLI invocations supply values with `--set` and receive an error if a plugin tries to open a prompt. The executable should check the initial input and skip prompts for fields the caller already supplied. Prompt-enabled invocations can wait up to five minutes in the TUI.
 
+A form field with `checkbox: true` uses a checkbox and exchanges `"true"` or `"false"` as a string. A dropdown may declare `fill_field` with the ID of a plain text field and `fill_values` with a map from choices to replacement text. A user selection updates the text field, which stays editable. A dropdown may also declare `submit_choice` to return all current values as soon as the user selects that choice. The plugin can use this to open a separate picker, then send the form again with the updated values.
+
+A table with `repeat_on_close: true` can also supply `repeat_fields` naming action fields to carry forward. The next invocation receives the last values for those fields through `input.values`. Use this for workflows that reopen their forms from results.
+
 ## Result tables
 
 A table has 1–32 column labels and a `rows` array of up to 10,000 rows. Each row consists of strings and must contain one cell per column. Use `[]` for an empty table. Optional fields:

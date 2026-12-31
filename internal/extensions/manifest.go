@@ -75,7 +75,7 @@ const promptOperation = "ui.prompt"
 // LegacySettingsOperation reads the requesting package's saved migration settings.
 const LegacySettingsOperation = "settings.legacy"
 
-// FormField describes one text or select field in an interactive form.
+// FormField describes one control in an interactive form.
 type FormField struct {
 	ID        string   `json:"id"`
 	Label     string   `json:"label"`
@@ -83,6 +83,11 @@ type FormField struct {
 	Choices   []string `json:"choices,omitempty"`
 	Password  bool     `json:"password,omitempty"`
 	Multiline bool     `json:"multiline,omitempty"`
+	Checkbox  bool     `json:"checkbox,omitempty"`
+	// FillField names a text field to update with FillValues on selection.
+	FillField    string            `json:"fill_field,omitempty"`
+	FillValues   map[string]string `json:"fill_values,omitempty"`
+	SubmitChoice string            `json:"submit_choice,omitempty"`
 }
 
 // TargetTerminalOperation opens a terminal for a command on the resolved target.

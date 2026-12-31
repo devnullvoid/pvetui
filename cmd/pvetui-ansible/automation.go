@@ -32,22 +32,19 @@ func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input extension
 	values := maps.Clone(input.Values)
 	if interactive {
 		fields := automationForm(title, inventory.Hosts, defaultLimit(input.Inventory, inventory.Hosts, settings.DefaultLimitMode))
-		encoded, err := toolkitPrompt(decoder, encoder, "run-options", map[string]any{
-			"title": title, "form": fields, "submit_label": "Run", "allow_back": true,
-		})
+		if title == runPlaybook && input.Values["run-options"] != "" {
+			var previous map[string]string
+			if err := json.Unmarshal([]byte(input.Values["run-options"]), &previous); err != nil {
+				return extensions.Table{}, fmt.Errorf("decode previous playbook options: %w", err)
+			}
+			previous["target"] = manualInventoryTarget
+			restoreRunFields(fields, previous)
+		}
+		var err error
+		values, err = promptRunOptions(decoder, encoder, "run-options", title, fields, inventory.Hosts)
 		if err != nil {
 			return extensions.Table{}, err
 		}
-		if encoded == "" {
-			return extensions.Table{}, errBack
-		}
-		if err := json.Unmarshal([]byte(encoded), &values); err != nil {
-			return extensions.Table{}, fmt.Errorf("decode run options: %w", err)
-		}
-	}
-
-	if err := chooseInventoryTarget(decoder, encoder, values, inventory.Hosts); err != nil {
-		return extensions.Table{}, err
 	}
 	limit, err := runLimit(values)
 	if err != nil {
@@ -84,7 +81,7 @@ func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input extension
 		}
 	}
 	module := strings.TrimSpace(values["module"])
-	if title == runPing {
+	if title == runPing && !interactive {
 		module = "ping"
 	}
 	extra := automationExtraArgs(settings, values["extra-args"])
@@ -101,7 +98,11 @@ func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input extension
 	}
 	adhoc := ansible.AdhocOptions{Pattern: "all", Module: module, ModuleArgs: values["module-args"], Limit: limit, ExtraArgs: extra}
 	playbookOptions := ansible.PlaybookOptions{PlaybookPath: playbook, Limit: limit, ExtraArgs: extra, CheckMode: check}
-	return executeAutomation(decoder, encoder, title, timeout, interactive, terminal, inventory, settings, adhoc, playbookOptions)
+	report, err := executeAutomation(decoder, encoder, title, timeout, interactive, terminal, inventory, settings, adhoc, playbookOptions)
+	if interactive && title == runPlaybook {
+		report.RepeatFields = []string{"run-options"}
+	}
+	return report, err
 }
 
 func automationExtraArgs(settings inventorySettings, raw string) []string {
@@ -196,37 +197,115 @@ func runWithOutput(decoder *json.Decoder, encoder *json.Encoder, title string, t
 }
 
 func automationForm(title string, hosts []ansible.InventoryHost, limit string) []extensions.FormField {
-	fields := make([]extensions.FormField, 0, 8)
+	var fields []extensions.FormField
 	timeout := "5m"
 	switch title {
 	case runPlaybook:
 		timeout = "20m"
-		fields = append(fields, extensions.FormField{ID: "playbook", Label: "Playbook"},
-			extensions.FormField{ID: "check", Label: "Check Mode", Value: "false", Choices: []string{"false", "true"}})
-	case runAdhoc:
-		fields = append(fields, extensions.FormField{ID: "module", Label: "Module", Value: "command"},
+		fields = append(fields, extensions.FormField{ID: "playbook", Label: "Playbook"})
+	case runPing, runAdhoc:
+		module := "command"
+		if title == runPing {
+			module = "ping"
+		}
+		fields = append(fields, extensions.FormField{ID: "module", Label: "Module", Value: module},
 			extensions.FormField{ID: "module-args", Label: "Module Args"})
 	}
-	targets := []string{"Custom limit or scope"}
-	if len(hosts) != 0 {
-		targets = append(targets, searchInventoryTarget)
+	fields = append(fields, targetingFields(hosts, limit)...)
+	if title == bootstrapAccess {
+		fields = append(fields, boolSetting("check", "Dry Run (--check)", true),
+			extensions.FormField{ID: "timeout", Label: "Timeout", Value: timeout},
+			extensions.FormField{ID: "extra-args", Label: "Extra Args"})
+	} else {
+		fields = append(fields, extensions.FormField{ID: "extra-args", Label: "Extra Args"})
+		if title == runPlaybook {
+			fields = append(fields, boolSetting("check", "Check Mode", false))
+		}
+		fields = append(fields, extensions.FormField{ID: "timeout", Label: "Timeout", Value: timeout})
 	}
+	return append(fields, extensions.FormField{ID: "terminal", Label: "Terminal", Value: "auto", Choices: []string{"auto", "true", "false"}})
+}
+
+func targetingFields(hosts []ansible.InventoryHost, limit string) []extensions.FormField {
+	scopes := []string{"all", "nodes", "guests"}
+	scopeLimits := map[string]string{"all": "all", "nodes": "proxmox_nodes", "guests": "proxmox_guests"}
+	scope := "all"
+	targets := []string{manualInventoryTarget}
+	fills := make(map[string]string)
+	for _, option := range scopes {
+		if limit == scopeLimits[option] {
+			scope = option
+		}
+		label := "Scope: " + option
+		targets = append(targets, label)
+		fills[label] = scopeLimits[option]
+	}
+	extras := make(map[string]string)
 	for _, host := range hosts {
+		extras["Host: "+host.Alias] = host.Alias
+		for _, group := range host.GroupNames {
+			extras["Group: "+group] = group
+		}
+	}
+	search := ""
+	if len(extras) != 0 {
+		search = searchInventoryTarget
+		targets = append(targets, search)
+	}
+	for _, label := range slices.Sorted(maps.Keys(extras)) {
 		if len(targets) == 32 {
 			break
 		}
-		if len(host.Alias) <= 128 {
-			targets = append(targets, host.Alias)
+		if len(label) <= 128 {
+			targets = append(targets, label)
+			fills[label] = extras[label]
 		}
 	}
-	return append(fields,
-		extensions.FormField{ID: "scope", Label: "Scope", Value: "limit", Choices: []string{"limit", "all", "nodes", "guests"}},
-		extensions.FormField{ID: "limit", Label: "Limit", Value: limit},
-		extensions.FormField{ID: "target", Label: "Target", Value: targets[0], Choices: targets},
-		extensions.FormField{ID: "extra-args", Label: "Extra Args"},
-		extensions.FormField{ID: "timeout", Label: "Timeout", Value: timeout},
-		extensions.FormField{ID: "terminal", Label: "Terminal", Value: "auto", Choices: []string{"auto", "true", "false"}},
-	)
+	return []extensions.FormField{
+		{ID: "scope", Label: "Scope", Value: scope, Choices: scopes, FillField: "limit", FillValues: scopeLimits},
+		{ID: "limit", Label: "Limit", Value: limit},
+		{ID: "target", Label: "Target", Value: manualInventoryTarget, Choices: targets, FillField: "limit", FillValues: fills, SubmitChoice: search},
+	}
+}
+
+const manualInventoryTarget = "(manual/custom)"
+
+func promptRunOptions(decoder *json.Decoder, encoder *json.Encoder, field, title string, fields []extensions.FormField, hosts []ansible.InventoryHost) (map[string]string, error) {
+	for {
+		values, err := promptForm(decoder, encoder, field, title, "Run", fields)
+		if err != nil {
+			return nil, err
+		}
+		if values == nil {
+			return nil, errBack
+		}
+		if values["target"] != searchInventoryTarget {
+			// Scope and Target are shortcuts in the TUI. The visible Limit is editable.
+			delete(values, "target")
+			if strings.TrimSpace(values["limit"]) != "" {
+				values["scope"] = "limit"
+			}
+			return values, nil
+		}
+		if err := chooseInventoryTarget(decoder, encoder, values, hosts); err != nil {
+			if !errors.Is(err, errBack) {
+				return nil, err
+			}
+		} else {
+			values["limit"] = values["target"]
+		}
+		values["target"] = manualInventoryTarget
+		restoreRunFields(fields, values)
+	}
+}
+
+func restoreRunFields(fields []extensions.FormField, values map[string]string) {
+	for i := range fields {
+		field := &fields[i]
+		if value, ok := values[field.ID]; ok && (len(field.Choices) == 0 || slices.Contains(field.Choices, value)) {
+			field.Value = value
+		}
+	}
 }
 
 const searchInventoryTarget = "Find a host or group…"

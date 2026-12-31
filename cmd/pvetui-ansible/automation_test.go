@@ -43,3 +43,46 @@ func TestInventoryTargetPickerFindsHostsBeyondQuickChoices(t *testing.T) {
 		t.Fatal("complete host and group choices were not available")
 	}
 }
+
+func TestRunFormTargetSearchReturnsToEditableLimit(t *testing.T) {
+	for _, title := range []string{runPing, runAdhoc, runPlaybook, bootstrapAccess} {
+		t.Run(title, func(t *testing.T) {
+			hosts := []ansible.InventoryHost{{Alias: "pve", GroupNames: []string{"proxmox_nodes"}}}
+			fields := automationForm(title, hosts, "all")
+			var replies, requests bytes.Buffer
+			encoder := json.NewEncoder(&replies)
+			for _, reply := range []struct{ id, result string }{
+				{"run-options", `{"target":"Find a host or group…","scope":"nodes","limit":"proxmox_nodes","timeout":"10m"}`},
+				{"target-choice", "pve"},
+				{"run-options", `{"target":"(manual/custom)","scope":"nodes","limit":"edited","timeout":"10m"}`},
+			} {
+				if err := encoder.Encode(map[string]string{"type": "host_response", "id": reply.id, "result": reply.result}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			values, err := promptRunOptions(json.NewDecoder(&replies), json.NewEncoder(&requests), "run-options", title, fields, hosts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			decoder := json.NewDecoder(&requests)
+			var form struct {
+				Form []extensions.FormField `json:"form"`
+			}
+			for range 3 {
+				if err := decoder.Decode(&form); err != nil {
+					t.Fatal(err)
+				}
+			}
+			reopened := make(map[string]string)
+			for _, field := range form.Form {
+				reopened[field.ID] = field.Value
+			}
+			if reopened["limit"] != "pve" || reopened["timeout"] != "10m" {
+				t.Fatalf("search did not restore form values: %v", reopened)
+			}
+			if limit, err := runLimit(values); err != nil || limit != "edited" {
+				t.Fatalf("limit = %q (%v), want edited", limit, err)
+			}
+		})
+	}
+}

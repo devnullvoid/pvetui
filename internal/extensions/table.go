@@ -50,19 +50,21 @@ type Guest struct {
 
 // Table is a plugin-defined title, column headers and rows of plain text.
 type Table struct {
-	Title         string       `json:"title,omitempty"`
-	Columns       []string     `json:"columns"`
-	Rows          [][]string   `json:"rows"`
-	RowGuests     []*GuestRef  `json:"row_guests,omitempty"`
-	ColumnStyles  []string     `json:"column_styles,omitempty"`
-	Toggle        *TableToggle `json:"toggle,omitempty"`
-	SortKeys      []TableSort  `json:"sort_keys,omitempty"`
-	TotalColumns  []int        `json:"total_columns,omitempty"`
-	OutputView    bool         `json:"output_view,omitempty"`
-	CommandFailed bool         `json:"failed,omitempty"`
-	Save          *ActionCall  `json:"save,omitempty"`
-	SaveResult    func() error `json:"-"`
-	RepeatOnClose bool         `json:"repeat_on_close,omitempty"`
+	Title         string            `json:"title,omitempty"`
+	Columns       []string          `json:"columns"`
+	Rows          [][]string        `json:"rows"`
+	RowGuests     []*GuestRef       `json:"row_guests,omitempty"`
+	ColumnStyles  []string          `json:"column_styles,omitempty"`
+	Toggle        *TableToggle      `json:"toggle,omitempty"`
+	SortKeys      []TableSort       `json:"sort_keys,omitempty"`
+	TotalColumns  []int             `json:"total_columns,omitempty"`
+	OutputView    bool              `json:"output_view,omitempty"`
+	CommandFailed bool              `json:"failed,omitempty"`
+	Save          *ActionCall       `json:"save,omitempty"`
+	SaveResult    func() error      `json:"-"`
+	RepeatOnClose bool              `json:"repeat_on_close,omitempty"`
+	RepeatFields  []string          `json:"repeat_fields,omitempty"`
+	RepeatInput   map[string]string `json:"-"`
 }
 
 // TableSort binds a report column to a dedicated TUI sort key.
@@ -309,6 +311,14 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 		}
 		table.SaveResult = save
 	}
+	if table.RepeatOnClose && prompt != nil && len(table.RepeatFields) != 0 {
+		table.RepeatInput = make(map[string]string)
+		for _, field := range action.Fields {
+			if value, ok := input.Values[field.ID]; ok && slices.Contains(table.RepeatFields, field.ID) {
+				table.RepeatInput[field.ID] = value
+			}
+		}
+	}
 	table.CommandFailed = table.CommandFailed || commandFailed
 	return table, nil
 }
@@ -331,7 +341,9 @@ func promptValue(ctx context.Context, dir string, action Action, input *Input, e
 		seen := make(map[string]bool)
 		for _, item := range event.Form {
 			if !identifier.MatchString(item.ID) || seen[item.ID] || item.Label == "" || len(item.Label) > 128 || len(item.Value) > 4096 || len(item.Choices) > 32 ||
-				(item.Password || item.Multiline) && len(item.Choices) != 0 || item.Password && (item.Multiline || item.Value != "") {
+				(item.Password || item.Multiline || item.Checkbox) && len(item.Choices) != 0 || item.Password && (item.Multiline || item.Value != "") ||
+				item.Checkbox && (item.Password || item.Multiline || item.Value != "true" && item.Value != "false") ||
+				item.SubmitChoice != "" && !slices.Contains(item.Choices, item.SubmitChoice) {
 				return "", fmt.Errorf("invalid prompt form field")
 			}
 			seen[item.ID] = true
@@ -342,6 +354,18 @@ func promptValue(ctx context.Context, dir string, action Action, input *Input, e
 			}
 			if len(item.Choices) != 0 && !slices.Contains(item.Choices, item.Value) {
 				return "", fmt.Errorf("invalid initial prompt form choice")
+			}
+			if item.FillField != "" || len(item.FillValues) != 0 {
+				if !slices.ContainsFunc(event.Form, func(target FormField) bool {
+					return target.ID == item.FillField && len(target.Choices) == 0 && !target.Password && !target.Multiline && !target.Checkbox
+				}) || len(item.FillValues) == 0 || len(item.FillValues) > len(item.Choices) {
+					return "", fmt.Errorf("invalid prompt form fill field")
+				}
+				for choice, value := range item.FillValues {
+					if !slices.Contains(item.Choices, choice) || len(value) > 4096 || PlainText(value) != value {
+						return "", fmt.Errorf("invalid prompt form fill value")
+					}
+				}
 			}
 		}
 		field.Form = &event.Form
@@ -419,7 +443,8 @@ func promptValue(ctx context.Context, dir string, action Action, input *Input, e
 		}
 		for _, item := range *field.Form {
 			value, exists := values[item.ID]
-			if !exists || len(value) > 4096 || len(item.Choices) != 0 && !slices.Contains(item.Choices, value) {
+			if !exists || len(value) > 4096 || len(item.Choices) != 0 && !slices.Contains(item.Choices, value) ||
+				item.Checkbox && value != "true" && value != "false" {
 				return "", fmt.Errorf("invalid prompt form value")
 			}
 		}

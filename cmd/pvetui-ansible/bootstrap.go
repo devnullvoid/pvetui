@@ -41,25 +41,21 @@ func runBootstrap(decoder *json.Decoder, encoder *json.Encoder, input extensions
 	values := input.Values
 	if interactive {
 		fields := []extensions.FormField{{ID: "method", Label: "Method", Value: "Direct", Choices: []string{"Direct", "Ansible Playbook"}}}
-		fields = append(fields, automationForm(runPing, inventory.Hosts, "")...)
+		fields = append(fields, automationForm(bootstrapAccess, inventory.Hosts, "")...)
 		for i := range fields {
-			if fields[i].ID == "timeout" {
+			switch fields[i].ID {
+			case "timeout":
 				fields[i].Value = cfg.Timeout
+			case "check":
+				fields[i].Value = strconv.FormatBool(cfg.DryRunDefault)
 			}
 		}
-		fields = append(fields, boolSetting("check", "Dry Run (--check)", cfg.DryRunDefault))
 		var err error
-		values, err = promptSettings(decoder, encoder, "bootstrap-run", fields)
+		values, err = promptRunOptions(decoder, encoder, "bootstrap-run", bootstrapAccess, fields, inventory.Hosts)
 		if err != nil {
 			return extensions.Table{}, err
 		}
-		if values == nil {
-			return extensions.Table{}, errBack
-		}
 		direct = values["method"] == "Direct"
-	}
-	if err := chooseInventoryTarget(decoder, encoder, values, inventory.Hosts); err != nil {
-		return extensions.Table{}, err
 	}
 	limit, err := runLimit(values)
 	if err != nil {

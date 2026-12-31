@@ -110,7 +110,7 @@ func editSettings(decoder *json.Decoder, encoder *json.Encoder, dataDir string, 
 		{ID: "user", Label: "Default SSH User", Value: settings.DefaultUser},
 		{ID: "key", Label: "SSH Private Key", Value: settings.SSHPrivateKeyFile},
 		{ID: "limit", Label: "Default Limit", Value: limitMode, Choices: limits},
-		{ID: "ask-pass", Label: "Ask SSH Password", Value: strconv.FormatBool(settings.AskPass), Choices: []string{"false", "true"}},
+		boolSetting("ask-pass", "Ask SSH Password", settings.AskPass),
 		boolSetting("ask-become-pass", "Ask Become Password", settings.AskBecomePass),
 		{ID: "password", Label: "New Default Password", Password: true},
 		boolSetting("clear-password", "Clear Default Password", false),
@@ -173,19 +173,23 @@ func editSettings(decoder *json.Decoder, encoder *json.Encoder, dataDir string, 
 }
 
 func promptSettings(decoder *json.Decoder, encoder *json.Encoder, field string, fields []extensions.FormField) (map[string]string, error) {
-	reply, err := toolkitPrompt(decoder, encoder, field, map[string]any{"form": fields, "allow_back": true})
+	return promptForm(decoder, encoder, field, "", "Save", fields)
+}
+
+func promptForm(decoder *json.Decoder, encoder *json.Encoder, field, title, submit string, fields []extensions.FormField) (map[string]string, error) {
+	reply, err := toolkitPrompt(decoder, encoder, field, map[string]any{"title": title, "form": fields, "submit_label": submit, "allow_back": true})
 	if err != nil || reply == "" {
 		return nil, err
 	}
 	var values map[string]string
 	if err := json.Unmarshal([]byte(reply), &values); err != nil {
-		return nil, fmt.Errorf("decode toolkit settings: %w", err)
+		return nil, fmt.Errorf("decode toolkit form: %w", err)
 	}
 	return values, nil
 }
 
 func boolSetting(id, label string, enabled bool) extensions.FormField {
-	return extensions.FormField{ID: id, Label: label, Value: strconv.FormatBool(enabled), Choices: []string{"false", "true"}}
+	return extensions.FormField{ID: id, Label: label, Value: strconv.FormatBool(enabled), Checkbox: true}
 }
 
 func inventoryVarsYAML(vars map[string]string) string {

@@ -100,8 +100,12 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 	mode := input.Values["mode"]
 	path := input.Values["path"]
 	interactive := mode == ""
+	resumePlaybook := interactive && input.Values["run-options"] != ""
 	for {
-		if interactive {
+		if resumePlaybook {
+			mode = runPlaybook
+			resumePlaybook = false
+		} else if interactive {
 			mode, err = toolkitPrompt(decoder, encoder, "mode", map[string]any{
 				"choices": []string{previewInventory, saveInventory, runPing, runAdhoc, runPlaybook, bootstrapAccess, setupGuide, generalSettings, bootstrapSettings},
 				"descriptions": map[string]string{
@@ -159,10 +163,11 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 				if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
 					destination = filepath.Join(home, "ansible")
 				}
-				path, err = toolkitPrompt(decoder, encoder, "path", map[string]any{
-					"selected":   filepath.Join(destination, filename),
-					"allow_back": true,
+				var values map[string]string
+				values, err = promptForm(decoder, encoder, "path", saveInventory, "Save", []extensions.FormField{
+					{ID: "path", Label: "Path", Value: filepath.Join(destination, filename)},
 				})
+				path = values["path"]
 				if err != nil {
 					return extensions.Table{}, err
 				}

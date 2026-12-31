@@ -295,7 +295,11 @@ func (p *externalPlugin) execute(ctx context.Context, app *App, action extension
 			}
 			var back func()
 			if result.RepeatOnClose && action.PromptsForValues() {
-				back = func() { p.execute(ctx, app, action, input, client, address, selected) }
+				next := input
+				if result.RepeatInput != nil {
+					next.Values = result.RepeatInput
+				}
+				back = func() { p.execute(ctx, app, action, next, client, address, selected) }
 			}
 			if result.OutputView {
 				app.showExternalOutput(result, back)
