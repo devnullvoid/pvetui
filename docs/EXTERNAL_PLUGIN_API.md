@@ -334,6 +334,8 @@ GoReleaser calls `make release-plugins` with the host release version and includ
 
 To install a single-plugin ZIP using pvetui, obtain its SHA-256 digest from the publisher through a trusted source. Use `pvetui plugin install ID --file PACKAGE.zip --sha256 DIGEST`. The installer checks the digest and validates the manifest and native executable header. Installation requires a new package ID in the plugin directory. Enable it in `plugins.enabled` and restart any open TUI session to load it. `pvetui plugin remove ID` removes the installed package directory and preserves its plugin data and existing enablement setting.
 
+For a first-party bundle, use `pvetui plugin install-bundle BUNDLE.zip --sha256 DIGEST`. Use the digest for the platform bundle from the release checksum file. The installer verifies the complete ZIP and stages every package before activation. If any ID is already installed, install the missing plugins from their individual ZIPs. Enablement and saved plugin data remain in the existing configuration and data directories.
+
 ### Registry index
 
 Point `--registry` or `PVETUI_PLUGIN_REGISTRY` at a trusted HTTPS index. Run `pvetui plugin search [QUERY]` to see compatible stable releases for your pvetui version and platform. `pvetui plugin install ID` shows the selected version, publisher, source, and compatibility bounds. Add `--yes` to download and install the package. Use `--version VERSION` to select a specific release, including a prerelease. Registry downloads are checked using the same SHA-256 and package validation as local ZIPs. Registry entries vouch for the archive digest. Installed executables run with your privileges.

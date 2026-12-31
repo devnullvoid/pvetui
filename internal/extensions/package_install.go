@@ -46,10 +46,8 @@ func installPackage(root, id string, archive io.Reader, digest string, receipt *
 		if err := checkPackageUpdate(dest, *receipt); err != nil {
 			return Manifest{}, err
 		}
-	} else if _, err := os.Lstat(dest); err == nil {
-		return Manifest{}, fmt.Errorf("plugin %q is already installed", id)
-	} else if !os.IsNotExist(err) {
-		return Manifest{}, fmt.Errorf("inspect plugin installation: %w", err)
+	} else if err := requireUninstalledPackage(root, id); err != nil {
+		return Manifest{}, err
 	}
 
 	stage, err := os.MkdirTemp(root, ".install-")
@@ -75,39 +73,57 @@ func installPackage(root, id string, archive io.Reader, digest string, receipt *
 }
 
 func stagePackage(stage, id string, archive io.Reader, digest, goos, goarch string) (Manifest, error) {
+	pkg, file, err := openVerifiedZIP(stage, archive, digest, maxPackageBytes)
+	if err != nil {
+		return Manifest{}, err
+	}
+	defer func() { _ = file.Close() }()
+	return stagePackageEntries(stage, id, pkg.File, goos, goarch)
+}
+
+func openVerifiedZIP(stage string, archive io.Reader, digest string, limit int64) (*zip.Reader, *os.File, error) {
 	decoded, err := hex.DecodeString(digest)
 	if err != nil || len(decoded) != sha256.Size {
-		return Manifest{}, fmt.Errorf("plugin checksum must be a 64-digit SHA-256 hex digest")
+		return nil, nil, fmt.Errorf("plugin checksum must be a 64-digit SHA-256 hex digest")
 	}
 
 	file, err := os.CreateTemp(stage, "archive-*.zip")
 	if err != nil {
-		return Manifest{}, fmt.Errorf("create staged archive: %w", err)
+		return nil, nil, fmt.Errorf("create staged archive: %w", err)
 	}
-	defer func() { _ = file.Close() }()
+	keepOpen := false
+	defer func() {
+		if !keepOpen {
+			_ = file.Close()
+		}
+	}()
 
 	hash := sha256.New()
-	size, err := io.Copy(io.MultiWriter(file, hash), io.LimitReader(archive, maxPackageBytes+1))
+	size, err := io.Copy(io.MultiWriter(file, hash), io.LimitReader(archive, limit+1))
 	if err != nil {
-		return Manifest{}, fmt.Errorf("copy plugin archive: %w", err)
+		return nil, nil, fmt.Errorf("copy plugin archive: %w", err)
 	}
-	if size > maxPackageBytes {
-		return Manifest{}, fmt.Errorf("plugin archive exceeds %d bytes", maxPackageBytes)
+	if size > limit {
+		return nil, nil, fmt.Errorf("plugin archive exceeds %d bytes", limit)
 	}
 	if !bytes.Equal(hash.Sum(nil), decoded) {
-		return Manifest{}, fmt.Errorf("plugin archive SHA-256 checksum mismatch")
+		return nil, nil, fmt.Errorf("plugin archive SHA-256 checksum mismatch")
 	}
 	pkg, err := zip.NewReader(file, size)
 	if err != nil {
-		return Manifest{}, fmt.Errorf("open plugin ZIP: %w", err)
+		return nil, nil, fmt.Errorf("open plugin ZIP: %w", err)
 	}
+	keepOpen = true
+	return pkg, file, nil
+}
 
+func stagePackageEntries(stage, id string, entries []*zip.File, goos, goarch string) (Manifest, error) {
 	dir := filepath.Join(stage, id)
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return Manifest{}, fmt.Errorf("create staged plugin directory: %w", err)
 	}
 	executable := executableNameForOS("pvetui-plugin-"+id, goos)
-	if err := unpackPackage(pkg, dir, id, executable); err != nil {
+	if err := unpackPackage(entries, dir, id, executable); err != nil {
 		return Manifest{}, err
 	}
 	manifest, err := ReadManifest(dir)
@@ -120,7 +136,7 @@ func stagePackage(stage, id string, archive io.Reader, digest, goos, goarch stri
 	return manifest, nil
 }
 
-func unpackPackage(archive *zip.Reader, dir, id, executable string) error {
+func unpackPackage(entries []*zip.File, dir, id, executable string) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return fmt.Errorf("open staged plugin directory: %w", err)
@@ -128,7 +144,7 @@ func unpackPackage(archive *zip.Reader, dir, id, executable string) error {
 	defer func() { _ = root.Close() }()
 
 	seen := make(map[string]bool, 5)
-	for _, entry := range archive.File {
+	for _, entry := range entries {
 		if seen[entry.Name] {
 			return fmt.Errorf("duplicate entry in plugin ZIP: %q", entry.Name)
 		}
@@ -183,6 +199,17 @@ func copyPackageEntry(entry *zip.File, root *os.Root, name string, mode fs.FileM
 	}
 	if written > int64(limit) {
 		return fmt.Errorf("plugin ZIP entry %q exceeds %d bytes", entry.Name, limit)
+	}
+	return nil
+}
+
+func requireUninstalledPackage(root, id string) error {
+	_, err := os.Lstat(filepath.Join(root, id))
+	if err == nil {
+		return fmt.Errorf("plugin %q is already installed", id)
+	}
+	if !os.IsNotExist(err) {
+		return fmt.Errorf("inspect plugin installation: %w", err)
 	}
 	return nil
 }

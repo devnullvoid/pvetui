@@ -45,6 +45,35 @@ func newPluginInstallCmd() *cobra.Command {
 	return cmd
 }
 
+func newPluginInstallBundleCmd() *cobra.Command {
+	var digest string
+	cmd := &cobra.Command{
+		Use:   "install-bundle FILE",
+		Short: "Install all plugins from a verified local bundle ZIP",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			archive, err := os.Open(args[0]) // #nosec G304 -- the archive is an explicit CLI argument.
+			if err != nil {
+				return fmt.Errorf("open plugin bundle ZIP: %w", err)
+			}
+			defer func() { _ = archive.Close() }()
+			manifests, err := extensions.InstallBundle(extensions.Directory(), archive, digest)
+			if err != nil {
+				return err
+			}
+			for _, manifest := range manifests {
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Installed %s. Enable it in plugins.enabled.\n", manifest.ID); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&digest, "sha256", "", "Trusted SHA-256 checksum for the bundle ZIP")
+	_ = cmd.MarkFlagRequired("sha256")
+	return cmd
+}
+
 func newPluginUpdateCmd() *cobra.Command {
 	var requestedVersion string
 	var yes bool
