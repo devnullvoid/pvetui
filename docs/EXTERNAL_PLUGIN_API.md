@@ -290,7 +290,7 @@ A table has 1–32 column labels and a `rows` array of up to 10,000 rows. Each r
 | `title` | Title of the report |
 | `column_styles` | One style per column. Supported values are empty, `primary`, `secondary`, `info`, `status`, `usage`, `uptime`, `agent`, and `memory` |
 | `toggle` | An exact-match TUI filter described by zero-based `column`, `value`, `label`, and optional `default_on` |
-| `sort_keys` | TUI sort shortcuts with zero-based `column`, lowercase `key`, and optional `descending` and `default`. Keys are unique. Only one may be the default. The host reserves `a`, `s`, `r`, and `g` |
+| `sort_keys` | TUI sort shortcuts with zero-based `column`, lowercase `key`, and optional `descending` and `default`. Either letter case activates the shortcut. Keys are unique. Only one may be the default. The host reserves `a`, `s`, `r`, and `g`. Unassigned `q` closes the table |
 | `total_columns` | Zero-based usage and memory columns to total across the rows visible in the TUI |
 | `output_view` | Display the result in a scrollable TUI text view |
 | `repeat_on_close` | For a prompt-enabled action, restart the TUI action when the result is dismissed. This opens a fresh picker in Command Runner |

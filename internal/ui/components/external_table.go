@@ -44,6 +44,13 @@ func (a *App) showExternalTable(ctx context.Context, result extensions.Table, in
 	toggleOn := result.Toggle != nil && result.Toggle.DefaultOn
 	var rows []int
 	refreshing := false
+	closeTable := func() {
+		cancel()
+		a.closeExternalPage(externalTablePage, previous)
+		if back != nil {
+			back()
+		}
+	}
 	draw := func() {
 		var toggle *extensions.TableToggle
 		controls := "/ Filter  s/S Sort  Esc Back"
@@ -114,15 +121,12 @@ func (a *App) showExternalTable(ctx context.Context, result extensions.Table, in
 	table.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		switch event.Key() {
 		case tcell.KeyEscape, tcell.KeyBackspace, tcell.KeyBackspace2:
-			cancel()
-			a.closeExternalPage(externalTablePage, previous)
-			if back != nil {
-				back()
-			}
+			closeTable()
 			return nil
 		case tcell.KeyRune:
+			shortcut := strings.ToLower(string(event.Rune()))
 			for _, key := range result.SortKeys {
-				if string(event.Rune()) != key.Key {
+				if shortcut != key.Key {
 					continue
 				}
 				if column == key.Column {
@@ -134,6 +138,9 @@ func (a *App) showExternalTable(ctx context.Context, result extensions.Table, in
 				return nil
 			}
 			switch event.Rune() {
+			case 'q', 'Q':
+				closeTable()
+				return nil
 			case 'g', 'G':
 				return tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone)
 			case '/':
