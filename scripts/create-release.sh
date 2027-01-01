@@ -4,11 +4,11 @@
 # This script automates the complete release process:
 # 1. Updates changelog (moves Unreleased to new version)
 # 2. Commits changelog changes
-# 3. Merges develop to master
+# 3. Merges develop to master (stable releases only)
 # 4. Creates and pushes release tag
 # 5. Creates GitHub release
 #
-# Usage: ./scripts/create-release.sh v0.6.0 [--dry-run] [--github|--no-github]
+# Usage: ./scripts/create-release.sh v0.6.0 [--dry-run] [--github|--no-github] [--prerelease]
 
 set -e
 
@@ -22,6 +22,7 @@ NC='\033[0m' # No Color
 # Configuration
 DRY_RUN=false
 NO_GITHUB=true
+PRERELEASE=false
 CURRENT_BRANCH=""
 
 # Parse arguments
@@ -40,22 +41,27 @@ while [[ $# -gt 0 ]]; do
             NO_GITHUB=false
             shift
             ;;
+        --prerelease)
+            PRERELEASE=true
+            shift
+            ;;
         -h|--help)
-            echo "Usage: $0 <version> [--dry-run] [--github|--no-github]"
+            echo "Usage: $0 <version> [--dry-run] [--github|--no-github] [--prerelease]"
             echo ""
             echo "Arguments:"
-            echo "  version     Release version (e.g., v0.6.0)"
+            echo "  version     Release version (e.g., v0.6.0 or v0.6.0-rc.1)"
             echo ""
             echo "Options:"
             echo "  --dry-run   Show what would be done without making changes"
             echo "  --github    Create GitHub release (requires GitHub CLI)"
             echo "  --no-github Skip GitHub release creation (default)"
+            echo "  --prerelease Tag from develop without merging master (auto for versions with a hyphen)"
             echo "  --help      Show this help message"
             echo ""
             echo "Examples:"
             echo "  $0 v0.6.0                    # Tag and merge only"
             echo "  $0 v0.6.0 --github          # Tag, merge, and create GitHub release"
-            echo "  $0 v0.6.0 --dry-run         # Preview changes"
+            echo "  $0 v0.6.0-rc.1 --dry-run    # Preview a prerelease without merging master"
             exit 0
             ;;
         v[0-9]*)
@@ -83,6 +89,9 @@ if [[ -z "$VERSION" ]]; then
 fi
 
 VERSION_NO_V="${VERSION#v}"
+if [[ "$VERSION_NO_V" == *-* ]]; then
+    PRERELEASE=true
+fi
 RELEASE_DATE=$(date -u +%Y-%m-%d)
 RELEASE_DATE_RFC3339="${RELEASE_DATE}T00:00:00Z"
 
@@ -179,6 +188,10 @@ check_version_not_exists() {
 }
 
 check_master_in_sync() {
+    if [[ "$PRERELEASE" == "true" ]]; then
+        log_info "Prerelease: skipping master sync check"
+        return 0
+    fi
     # Fetch quietly so we have an up-to-date picture of origin/master.
     if ! git fetch origin master --quiet 2>/dev/null; then
         log_warning "Could not fetch origin/master — proceeding without remote sync check"
@@ -292,7 +305,11 @@ create_and_push_tag() {
 See CHANGELOG.md for full details of changes and improvements."
 
     run_command "git tag -a $VERSION -m '$tag_message'" "Creating release tag $VERSION"
-    run_command "git push origin master" "Pushing master branch"
+    if [[ "$PRERELEASE" == "true" ]]; then
+        run_command "git push origin develop" "Pushing develop branch"
+    else
+        run_command "git push origin master" "Pushing master branch"
+    fi
     run_command "git push origin $VERSION" "Pushing release tag"
 }
 
@@ -349,10 +366,15 @@ EOF
     fi
 
     # Create the release
+    local prerelease_args=()
+    if [[ "$PRERELEASE" == "true" ]]; then
+        prerelease_args=(--prerelease)
+    fi
     gh release create "$VERSION" \
         --title "Release $VERSION" \
         --notes-file "$temp_file" \
-        --draft
+        --draft \
+        "${prerelease_args[@]}"
 
     log_success "GitHub release created successfully!"
     local repo_url
@@ -362,6 +384,10 @@ EOF
 }
 
 cleanup_and_return() {
+    if [[ "$PRERELEASE" == "true" ]]; then
+        log_info "Prerelease tag created from develop; master was not modified"
+        return 0
+    fi
     run_command "git checkout develop" "Returning to develop branch"
     run_command "git push origin develop" "Pushing updated develop branch"
 }
@@ -402,7 +428,12 @@ main() {
     echo "  📋 Version: $VERSION"
     echo "  📅 Date: $RELEASE_DATE"
     echo "  🌿 Current branch: $CURRENT_BRANCH"
-    echo "  🎯 Target: master"
+    if [[ "$PRERELEASE" == "true" ]]; then
+        echo "  🎯 Target: develop (prerelease; master unchanged)"
+        echo "  🚀 Prerelease: package managers, Cloudsmith, announcements skipped"
+    else
+        echo "  🎯 Target: master"
+    fi
 
     if [[ "$NO_GITHUB" == "true" ]]; then
         echo "  🚫 GitHub release: Skipped"
@@ -419,8 +450,12 @@ main() {
         echo -e "${YELLOW}⚠️  CONFIRMATION REQUIRED${NC}" >&2
         echo "This will:" >&2
         echo "  • Update CHANGELOG.md and commit changes" >&2
-        echo "  • Merge develop branch to master" >&2
-        echo "  • Create and push release tag $VERSION" >&2
+        if [[ "$PRERELEASE" == "true" ]]; then
+            echo "  • Create and push prerelease tag $VERSION from develop (master unchanged)" >&2
+        else
+            echo "  • Merge develop branch to master" >&2
+            echo "  • Create and push release tag $VERSION" >&2
+        fi
         if [[ "$NO_GITHUB" == "false" ]]; then
             echo "  • Create GitHub release draft" >&2
         fi
@@ -436,8 +471,12 @@ main() {
         echo -e "${YELLOW}⚠️  DRY RUN CONFIRMATION (Testing Only)${NC}" >&2
         echo "This would:" >&2
         echo "  • Update CHANGELOG.md and commit changes" >&2
-        echo "  • Merge develop branch to master" >&2
-        echo "  • Create and push release tag $VERSION" >&2
+        if [[ "$PRERELEASE" == "true" ]]; then
+            echo "  • Create and push prerelease tag $VERSION from develop (master unchanged)" >&2
+        else
+            echo "  • Merge develop branch to master" >&2
+            echo "  • Create and push release tag $VERSION" >&2
+        fi
         if [[ "$NO_GITHUB" == "false" ]]; then
             echo "  • Create GitHub release draft" >&2
         fi
@@ -457,7 +496,9 @@ main() {
     update_changelog
     update_release_go
     commit_changelog
-    merge_to_master
+    if [[ "$PRERELEASE" == "false" ]]; then
+        merge_to_master
+    fi
     create_and_push_tag
     create_github_release
     cleanup_and_return

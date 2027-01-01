@@ -79,10 +79,15 @@ jobs:
           PVETUI_REVISION: ${{ steps.release.outputs.revision }}
         run: |
           set -euo pipefail
+          prerelease_args=()
+          if [[ "$VERSION" == *-* ]]; then
+            prerelease_args=(--prerelease)
+          fi
           gh release create "v$VERSION" \
             --title "Plugin packages v$VERSION" \
             --notes "First-party plugin packages built from pvetui commit \`$PVETUI_REVISION\`. Verify downloads with \`checksums_$VERSION.txt\`." \
             --target "$GITHUB_SHA" \
+            "${prerelease_args[@]}" \
             "dist/checksums_$VERSION.txt" \
             dist/release-metadata.json \
             "pvetui/bin/release-plugins/$VERSION"/*.zip

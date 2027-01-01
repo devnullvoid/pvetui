@@ -32,8 +32,9 @@ platform, and writes:
   revision.
 
 The workflow publishes a GitHub release tagged `v<version>` containing the
-complete ZIP matrix, checksum file, and metadata file. The `linux-arm` archive
-targets ARMv6 and also supports the ARMv7 host build.
+complete ZIP matrix, checksum file, and metadata file. Versions with a
+prerelease suffix such as `1.4.8-rc.1` publish a GitHub prerelease. The
+`linux-arm` archive targets ARMv6 and also supports the ARMv7 host build.
 
 The official registry entries for first-party packages keep
 `https://github.com/devnullvoid/pvetui` as the source `repository` and declare

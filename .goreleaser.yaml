@@ -118,6 +118,7 @@ announce:
 # AUR Package (Binary)
 aurs:
   - name: pvetui-bin
+    skip_upload: auto
     homepage: "https://github.com/devnullvoid/pvetui"
     description: "A terminal user interface (TUI) for Proxmox VE"
     maintainers:
@@ -152,6 +153,7 @@ aurs:
 # Homebrew Casks
 homebrew_casks:
   - name: pvetui
+    skip_upload: auto
     description: "Terminal user interface (TUI) for Proxmox VE"
     homepage: "https://github.com/devnullvoid/pvetui"
     license: "MIT"
@@ -177,6 +179,7 @@ homebrew_casks:
 # Scoop Manifest
 scoops:
   - name: pvetui
+    skip_upload: auto
     description: "A terminal user interface (TUI) for Proxmox VE"
     homepage: "https://github.com/devnullvoid/pvetui"
     license: "MIT"

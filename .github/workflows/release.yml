@@ -63,6 +63,11 @@ jobs:
         id: cloudsmith
         run: |
           set -euo pipefail
+          if [[ "${GITHUB_REF_NAME#v}" == *-* ]]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Prerelease tag; skipping Cloudsmith publish."
+            exit 0
+          fi
           if [ -n "${CLOUDSMITH_API_KEY:-}" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
@@ -87,6 +92,7 @@ jobs:
           CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_API_KEY }}
 
       - name: Post Release Announcements
+        if: ${{ !contains(github.ref_name, '-') }}
         continue-on-error: true
         run: |
           ./scripts/post-release-announcement.sh \
