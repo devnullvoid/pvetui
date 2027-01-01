@@ -94,6 +94,18 @@ git push origin v0.5.0
 # - Upload binaries and checksums
 ```
 
+## First-party Plugin Releases
+
+The pvetui host release does not build or attach first-party plugin ZIPs and its
+checksum file lists host assets only. First-party plugin packages are published
+from the separate [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins/releases)
+repository. Its release workflow takes a plugin version and a pinned full pvetui
+commit SHA, runs `make release-plugins` from that checkout, verifies the complete
+matrix with `scripts/verify-plugin-release.py`, and publishes the ZIPs with
+`checksums_<version>.txt` and `release-metadata.json`. The workflow template and
+local rehearsal commands live in
+[packaging/pvetui-plugins](packaging/pvetui-plugins/README.md).
+
 ## Release Checklist
 
 - [ ] Update `CHANGELOG.md` with new version

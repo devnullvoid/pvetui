@@ -271,7 +271,7 @@ You can also edit these preferences in **Global Menu > Application Settings**. S
 
 ### Plugins
 
-pvetui loads optional features from separately installed plugin packages. Install the packages for your OS and architecture, then enable the plugin IDs you want to use. Existing enablement settings carry over after you install the corresponding packages. See the [plugin installation and upgrade guide](docs/PLUGINS.md#installing-and-upgrading-plugins).
+pvetui loads optional features from separately installed plugin packages. Install the packages for your OS and architecture, then enable the plugin IDs you want to use. Existing enablement settings carry over after you install the corresponding packages. First-party plugin ZIPs, offline bundles, and their checksum file are published separately in [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins/releases). See the [plugin installation and upgrade guide](docs/PLUGINS.md#installing-and-upgrading-plugins).
 
 #### External Guest Insights
 

@@ -1,9 +1,5 @@
 version: 2
 
-before:
-  hooks:
-    - make release-plugins VERSION={{ .Version }}
-
 source:
   enabled: true
   name_template: "{{ .ProjectName }}_{{ .Version }}_source"
@@ -65,8 +61,6 @@ archives:
 
 checksum:
   name_template: "checksums_{{ .Version }}.txt"
-  extra_files:
-    - glob: "bin/release-plugins/{{ .Version }}/*.zip"
 
 changelog:
   use: git
@@ -94,8 +88,6 @@ signs:
 release:
   draft: false
   prerelease: auto
-  extra_files:
-    - glob: "bin/release-plugins/{{ .Version }}/*.zip"
 
 announce:
   mastodon:

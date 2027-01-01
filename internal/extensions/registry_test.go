@@ -107,11 +107,31 @@ func TestRegistryRejectsInvalidIndex(t *testing.T) {
 		{`"version":"1.9.0"`, `"version":"1.10.0+metadata"`, "duplicate release version"},
 		{`"before_pvetui":"2.0.0"`, `"before_pvetui":"1.0.0"`, "bounds"},
 		{`https://example.test/asset`, `https://user:pass@example.test/asset`, "invalid artifact URL"},
+		{`"repository":"https://github.com/example/demo"`, `"repository":"https://github.com/example/demo","release_repository":"http://example.test/releases"`, "invalid release repository URL"},
 		{strings.Repeat("a", 64), "sha256", "invalid artifact SHA-256"},
 	} {
 		raw := strings.Replace(good, test.old, test.replacement, 1)
 		if _, err := decodeRegistry([]byte(raw)); err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("changed %q: want %q, got %v", test.old, test.want, err)
 		}
+	}
+}
+
+func TestRegistrySplitReleaseRepositoryKeepsSourceOrigin(t *testing.T) {
+	t.Parallel()
+	raw := `{"schema_version":1,"plugins":[{"id":"demo","name":"Demo","publisher":"Example",
+		"repository":"https://github.com/example/pvetui",
+		"release_repository":"https://github.com/example/pvetui-plugins",
+		"releases":[{"version":"1.0.0","min_pvetui":"1.0.0","artifacts":{"linux-amd64":{"url":"https://github.com/example/pvetui-plugins/releases/download/plugins-v1/demo.zip","sha256":"` + strings.Repeat("a", 64) + `"}}}]}]}`
+	index, err := decodeRegistry([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, err := index.Resolve("demo", "", "1.5.0", "linux-amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selected.Repository != "https://github.com/example/pvetui" {
+		t.Fatalf("selection origin = %q, want source repository", selected.Repository)
 	}
 }

@@ -70,6 +70,25 @@ The install directory is independent of the configuration file selected with `--
 
 The [Guest Insights source](../cmd/pvetui-guest-insights/) adds a node target, a host request, progress, and guest-linked table rows. Native packages need an executable for each supported OS and architecture. A plugin may use any language that can implement the protocol.
 
+### Standalone greetings example
+
+The [greetings example](../examples/plugin-greetings/) is a complete plugin that uses only the Go standard library and the JSON protocol. It does not import pvetui packages, so it can be copied into its own directory outside a pvetui checkout, built there, and installed as an ordinary package. It exercises global and node menu actions, an interactive `ui.prompt` request, a scoped `node.guests` host request, persistent settings in `data_dir`, a CLI namespace with an alias, subcommand alias, boolean flag, completion, and structured results.
+
+From the example directory outside pvetui:
+
+```sh
+go build -o pvetui-plugin-greetings .
+mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/pvetui/plugins/greetings"
+cp manifest.json pvetui-plugin-greetings "${XDG_CONFIG_HOME:-$HOME/.config}/pvetui/plugins/greetings/"
+```
+
+Add `greetings` to `plugins.enabled` and restart pvetui. In the TUI, **Global Actions → Compose greeting** prompts for a name, **Greeting template** saves a new `%s` template, and **Count node guests** in a node menu requests the node inventory. From the CLI, `pvetui plugin run greetings compose --set name=Ada` avoids prompting, and the manifest registers:
+
+- `pvetui greetings show NAME [--shout]` and its aliases `pvetui greet show NAME` / `pvetui greet get NAME`.
+- `pvetui greetings template TEMPLATE`, which saves the template used by later greetings.
+
+Shell completion for `pvetui greetings show` asks the executable for candidates. Verify with `pvetui __complete greetings show Gr`. The sample stores `settings.json` under `plugin-data/greetings/` with `0600` file permissions. Restart any open TUI after installing or updating the executable. The sample is a reference implementation, not a request to add a Go SDK: a plugin in another repository or language can implement the same frames with any JSON library.
+
 ## Manifest reference
 
 Manifests use one JSON object up to 64 KiB. Unknown fields are rejected. Package, action, and field IDs match `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`. The package ID matches the directory name. Action IDs must be unique within a package.
@@ -122,6 +141,19 @@ the profiles it requested with `profiles: true`. A registered CLI command
 with a resolved target receives only that profile’s mapping in
 `input.target.legacy_profile`. Use existing settings in `data_dir` when
 present. The plugin owns validation, import, and updates.
+
+### Persistent storage
+
+`data_dir` in the initial request is the package’s per-user persistent
+directory: `plugin-data/<id>` beside the plugins directory. It is based on the
+default pvetui configuration directory regardless of the configuration file
+passed with `--config`. The plugin owns the directory contents and creates it
+when needed; use `0700` for the directory and `0600` for files that contain
+private values. Removing or updating the package directory leaves `data_dir`
+intact. The host stores encrypted legacy-setting snapshots under
+`legacy-settings/` inside it when `settings.legacy` is used. Keep secrets out
+of progress messages, result tables, and diagnostics; the host does not
+redact values stored by the plugin.
 
 ### Migrating package settings
 
@@ -304,6 +336,34 @@ A table has 1–32 column labels and a `rows` array of up to 10,000 rows. Each r
 
 Use raw numeric strings for sortable numeric cells. The `uptime` style formats raw seconds for human-readable output. The `usage` style takes a percentage from 0 to 100. A `memory` cell contains `used/total` in bytes and sorts by utilization. The CLI JSON output retains the raw table and metadata. In the TUI, users can filter and sort locally. Enter on a guest-linked row selects that guest when it is visible in pvetui.
 
+## Host operations and limits
+
+Host operations are granted only when declared in the action’s `host_operations` list and the action has the required scope and manifest options. Undeclared or invalid combinations fail manifest discovery. Every request is scoped to the invocation’s resolved profile and target; a plugin cannot substitute another target or read API credentials outside the explicitly granted operations.
+
+| Operation | Scope and declaration | Limits |
+| --- | --- | --- |
+| `node.guests` | Node action; also `node_guests: true` delivers the inventory in the initial message | Read-only guest projection for the selected node and profile; optional `guest_agent_status` bounded QEMU checks |
+| `target.exec` | Node or guest action | One command per action; host resolves SSH or guest agent; no replacement target or credentials; bounded output |
+| `target.terminal` | Node or LXC guest action | One interactive command; TUI suspends; CLI requires terminal stdin; output goes to stderr |
+| `ui.prompt` | Action with declared fields; TUI only | Fields must be declared; CLI requires `--set` values and fails if a prompt is attempted; up to five minutes |
+| `settings.legacy` | Table action | Imported per configuration path into an encrypted snapshot; only declared secret paths are decrypted |
+| `profile.connection` | Global table action with `local_tools: true` | Effective connection fields; credentials only when `include_credentials: true` |
+| `local.terminal` | Table action with `local_tools: true` | One terminal or target command per invocation; TUI suspends; CLI requires terminal stdin; timeout 1–1,800,000 ms |
+| `inventory.script` | Global table action with `cluster_inventory: true` and `local_tools: true` | Up to 32 targets, parallelism 1–16, bounded output per target; host resolves credentials and transport |
+| `cli.ssh` | Global structured-result CLI action | One streamed SSH invocation; target is host-resolved and constrained to the command’s `target_guest_type` |
+| `stack_installers` | Structured global action mapped by source | One enabled provider per source; preflight/apply metadata stays opaque; host keeps validation and adoption |
+
+For `local_tools: true`, the process has the caller’s working directory and a small allowlist environment (binary lookup, home and temporary directories, locale, terminal type, and SSH agent socket). Other environment variables are not inherited. The initial message must fit within 4 MiB; plugin output and host replies share a separate 4 MiB session budget with at most 1,024 plugin frames. Default execution allows 30 seconds; prompt-enabled actions can wait five minutes, and local-tool actions can wait 30 minutes, with shorter caller deadlines respected. Escape cancels an active TUI run; cancellation stops waiting and the host cleans up the process. A command already sent to a remote target may finish there.
+
+## Compatibility and failures
+
+- Protocol 1 is experimental ahead of the public rollout. Manifests require `protocol_version: 1`, reject unknown fields, and are limited to 64 KiB. The manifest ID must match the package directory name; action IDs must be unique; field and action definitions must remain unchanged after discovery.
+- Invalid IDs, scopes, shortcuts, host-operation combinations, or option dependencies fail discovery without blocking pvetui startup or other packages. A disabled package is never launched. An enabled package with an unavailable or incomplete directory is reported and skipped.
+- Plugin actions must emit exactly one terminal result (or a bare table) and exit successfully. A `{"type":"error","message":"..."}` frame, malformed or oversized frames, output after the result, a missing result, nonzero exit status, or timeout fails the action. The host does not surface child stderr as action output.
+- `host_response` errors, denied operations, unavailable prompts, invalid values, or disconnected CLI targets fail the action while keeping the plugin process isolated. A plugin can report failure with an error frame or by setting `"failed": true` on a result table to preserve displayed output while returning a nonzero CLI status; the latter is useful after receiving a failed host command result.
+- Table output must contain 1–32 columns and at most 10,000 rows with one string per column. `row_guests` must reference non-template guests from the invocation’s scoped inventory. Plain text is stripped of terminal control characters before display.
+- Registry releases declare `min_pvetui` inclusively and optional `before_pvetui` exclusively. A pvetui build with version `dev` is not usable for registry compatibility selection; rebuild with a semantic version. Package installation validates archive digests, ZIP layout, manifest identity, and native executable headers for the declared platform before activation. Plugins outside the host’s declared platforms fail installation rather than being launched.
+
 ## Trust and testing
 
 Install native plugins from sources you trust. They execute with the current user's privileges. The restricted environment and scoped host operations do not sandbox the process. pvetui passes projected data rather than API credentials through the protocol. Plugin fields and output are intended for ordinary display data.
@@ -335,11 +395,11 @@ Run `make build-plugins` to build package directories under `bin/plugins/<GOOS>-
 
 Run `make package-plugins` with Info-ZIP `zip` installed to build a first-party bundle and one ZIP per plugin under `dist/plugins/`. For a different target, set `GOOS` and `GOARCH` as in `make package-plugins GOOS=windows GOARCH=amd64`. Each ZIP contains one or more plugin ID directories. A package may also include `LICENSE` and `THIRD_PARTY_LICENSES.md`. Use the verified install commands below for ZIP packages.
 
-GoReleaser calls `make release-plugins` with the host release version and includes the first-party ZIPs in the release assets and the shared SHA-256 checksum file. The `linux-arm` ZIP targets ARMv6 and also runs with the ARMv7 host build. Use a GoReleaser snapshot to rehearse the full release packaging locally. [GoReleaser release assets](https://goreleaser.com/customization/publish/scm/) and [checksum configuration](https://goreleaser.com/customization/package/checksum/).
+`make release-plugins VERSION=<version>` stages the full release matrix — one offline bundle and four single-plugin ZIPs for each of nine targets — under `bin/release-plugins/<version>`. First-party packages are published from the separate [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins) repository. Its release workflow checks out a pinned pvetui commit, runs this target, verifies the archives and their embedded revision with `scripts/verify-plugin-release.py`, writes `checksums_<version>.txt` and `release-metadata.json`, and publishes them with the ZIPs. The pvetui host release and its checksum file exclude plugin ZIPs. The `linux-arm` ZIP targets ARMv6 and also runs with the ARMv7 host build.
 
 To install a single-plugin ZIP using pvetui, obtain its SHA-256 digest from the publisher through a trusted source. Use `pvetui plugin install ID --file PACKAGE.zip --sha256 DIGEST`. The installer checks the digest and validates the manifest and native executable header. Installation requires a new package ID in the plugin directory. Enable it in `plugins.enabled` and restart any open TUI session to load it. `pvetui plugin remove ID` removes the installed package directory and preserves its plugin data and existing enablement setting.
 
-For a first-party bundle, use `pvetui plugin install-bundle BUNDLE.zip --sha256 DIGEST`. Use the digest for the platform bundle from the release checksum file. The installer verifies the complete ZIP and stages every package before activation. If any ID is already installed, install the missing plugins from their individual ZIPs. Enablement and saved plugin data remain in the existing configuration and data directories.
+For a first-party bundle, use `pvetui plugin install-bundle BUNDLE.zip --sha256 DIGEST`. Use the digest for the platform bundle from the matching `checksums_<version>.txt` in the [pvetui-plugins release](https://github.com/devnullvoid/pvetui-plugins/releases). The installer verifies the complete ZIP and stages every package before activation. If any ID is already installed, install the missing plugins from their individual ZIPs. Enablement and saved plugin data remain in the existing configuration and data directories.
 
 ### Registry index
 
@@ -379,11 +439,13 @@ The index is a public JSON document. Releases use full semantic versions. `min_p
 
 Replace the example digest with the release archive's SHA-256. Publish an artifact entry for each platform you build and test. The CLI uses an explicitly configured registry during development ahead of the official registry rollout.
 
+Each plugin entry's `repository` is its public source repository. Release archive URLs must point to GitHub release assets in that repository. When a publisher hosts archives in a separate release repository, the entry may declare `release_repository` with a public github.com repository URL whose GitHub owner matches the source repository. Every artifact URL must then point to a release ZIP in that declared repository. The first-party entries use `repository: https://github.com/devnullvoid/pvetui` and `release_repository: https://github.com/devnullvoid/pvetui-plugins`. The declared source repository remains the package's origin in install and update receipts, so updates still require the original registry and source repository.
+
 ### Registry submission checks
 
-Build and test your plugin for each platform you list. Create single-plugin ZIPs in the package layout above, upload them to a public GitHub release in the plugin's source repository, and submit the index entry in a registry pull request. Use the release asset's `browser_download_url` and the SHA-256 of the exact ZIP. Registry maintainers should confirm the publisher's relationship to the source repository, review changes to existing entries, and inspect the plugin's requested capabilities. See the [registry JSON schema](schemas/plugin-registry-v1.schema.json) and [GitHub release asset reference](https://docs.github.com/en/rest/releases/assets#get-a-release-asset).
+Build and test your plugin for each platform you list. Create single-plugin ZIPs in the package layout above, upload them to a public GitHub release in the plugin's source repository, and submit the index entry in a registry pull request. Use the release asset's `browser_download_url` and the SHA-256 of the exact ZIP. Publishers with first-party or split release hosting may declare `release_repository` as described above; its owner must match the source repository owner. Registry maintainers should confirm the publisher's relationship to the source repository and any declared release repository, review changes to existing entries, and inspect the plugin's requested capabilities. See the [registry JSON schema](schemas/plugin-registry-v1.schema.json) and [GitHub release asset reference](https://docs.github.com/en/rest/releases/assets#get-a-release-asset).
 
-From a trusted pvetui checkout, run `go run ./cmd/pvetui-registry-check /path/to/index.json`. The checker validates the index, downloads the public release ZIPs, and verifies their digests, directory contents, manifest IDs, protocol versions, and executable headers for the declared targets. It accepts release ZIP URLs in the listed GitHub repository and restricts redirects to GitHub release asset storage. For unpublished artifacts, use `-assets /path/to/staging` before the index argument. Put each staged archive at `ID/VERSION/PLATFORM.zip` under that directory, with the same digest it will have in the release.
+From a trusted pvetui checkout, run `go run ./cmd/pvetui-registry-check /path/to/index.json`. The checker validates the index, downloads the public release ZIPs, and verifies their digests, directory contents, manifest IDs, protocol versions, and executable headers for the declared targets. It accepts release ZIP URLs in the listed GitHub source repository, or in the entry's declared same-owner `release_repository`, and restricts redirects to GitHub release asset storage. For unpublished artifacts, use `-assets /path/to/staging` before the index argument. Put each staged archive at `ID/VERSION/PLATFORM.zip` under that directory, with the same digest it will have in the release.
 
 In registry CI, run the checker from a pinned trusted pvetui revision and pass the proposed index as data. Use read-only permissions and public asset URLs. Archive checks read package files and never execute the downloaded binaries. Platform behavior and source provenance still need reviewer verification.
 

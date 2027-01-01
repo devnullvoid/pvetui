@@ -48,12 +48,13 @@ type RegistryIndex struct {
 
 // RegistryPlugin is a publisher's entry in a registry index.
 type RegistryPlugin struct {
-	ID          string            `json:"id"`
-	Name        string            `json:"name"`
-	Description string            `json:"description,omitempty"`
-	Publisher   string            `json:"publisher"`
-	Repository  string            `json:"repository"`
-	Releases    []RegistryRelease `json:"releases"`
+	ID                string            `json:"id"`
+	Name              string            `json:"name"`
+	Description       string            `json:"description,omitempty"`
+	Publisher         string            `json:"publisher"`
+	Repository        string            `json:"repository"`
+	ReleaseRepository string            `json:"release_repository,omitempty"`
+	Releases          []RegistryRelease `json:"releases"`
 }
 
 // RegistryRelease specifies compatibility and assets for one released version.
@@ -206,6 +207,11 @@ func validateRegistryPlugin(plugin RegistryPlugin) error {
 	}
 	if repo, err := url.Parse(plugin.Repository); err != nil || validateRegistryURL(repo) != nil {
 		return fmt.Errorf("invalid source repository URL")
+	}
+	if plugin.ReleaseRepository != "" {
+		if repo, err := url.Parse(plugin.ReleaseRepository); err != nil || validateRegistryURL(repo) != nil {
+			return fmt.Errorf("invalid release repository URL")
+		}
 	}
 	if len(plugin.Releases) == 0 {
 		return fmt.Errorf("requires at least one release")

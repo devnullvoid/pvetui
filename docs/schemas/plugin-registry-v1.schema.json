@@ -57,6 +57,7 @@
         "name": { "type": "string", "pattern": "\\S" },
         "publisher": { "type": "string", "pattern": "\\S" },
         "repository": { "$ref": "#/$defs/httpsUrl" },
+        "release_repository": { "$ref": "#/$defs/httpsUrl" },
         "description": { "type": "string" },
         "releases": {
           "type": "array",

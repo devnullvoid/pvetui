@@ -12,11 +12,15 @@ import (
 
 const testGitHubRelease = "https://github.com/example/demo/releases/download/v1/demo.zip"
 
-func fixtureReleaseIndex(platform, assetURL, digest string) string {
+func fixtureReleaseIndexFor(repository, releaseRepository, platform, assetURL, digest string) string {
+	release := ""
+	if releaseRepository != "" {
+		release = fmt.Sprintf(`,"release_repository":%q`, releaseRepository)
+	}
 	return fmt.Sprintf(`{"schema_version":1,"plugins":[{
-		"id":"demo","name":"Demo","publisher":"Example","repository":"https://github.com/example/demo",
+		"id":"demo","name":"Demo","publisher":"Example","repository":%q%s,
 		"releases":[{"version":"1.0.0","min_pvetui":"1.0.0","artifacts":{%q:{"url":%q,"sha256":%q}}}]
-	}]}`, platform, assetURL, digest)
+	}]}`, repository, release, platform, assetURL, digest)
 }
 
 func TestCheckRegistryLocalArchives(t *testing.T) {
@@ -24,17 +28,23 @@ func TestCheckRegistryLocalArchives(t *testing.T) {
 	platform := runtime.GOOS + "-" + runtime.GOARCH
 	entries := nativePackageEntries(t)
 	goodZIP, digest := makePackageZIP(t, entries)
+	splitRepo := "https://github.com/example/demo-plugins"
+	splitAsset := "https://github.com/example/demo-plugins/releases/download/plugins-v1/demo.zip"
 	for _, tc := range []struct {
-		name, platform, url, digest string
-		archive                     []byte
-		want                        string
+		name, platform, repository, releaseRepository, url, digest string
+		archive                                                    []byte
+		want                                                       string
 	}{
-		{"compatible ZIP", platform, testGitHubRelease, digest, goodZIP, ""},
-		{"monorepo tag", platform, strings.Replace(testGitHubRelease, "/download/v1/", "/download/demo%2Fv1/", 1), digest, goodZIP, ""},
-		{"missing ZIP", platform, testGitHubRelease, digest, nil, "open release archive"},
-		{"wrong repository", platform, strings.Replace(testGitHubRelease, "/example/demo/", "/another/demo/", 1), digest, goodZIP, "source repository"},
-		{"wrong checksum", platform, testGitHubRelease, strings.Repeat("0", 64), goodZIP, "checksum mismatch"},
-		{"unsupported platform", "openbsd-amd64", testGitHubRelease, digest, goodZIP, "unsupported release platform"},
+		{"compatible ZIP", platform, "", "", testGitHubRelease, digest, goodZIP, ""},
+		{"monorepo tag", platform, "", "", strings.Replace(testGitHubRelease, "/download/v1/", "/download/demo%2Fv1/", 1), digest, goodZIP, ""},
+		{"separate same-owner release repository", platform, "", splitRepo, splitAsset, digest, goodZIP, ""},
+		{"release repository different owner", platform, "", "https://github.com/other/demo-plugins", splitAsset, digest, goodZIP, "same GitHub owner"},
+		{"release archive outside release repository", platform, "", splitRepo, testGitHubRelease, digest, goodZIP, "declared release repository"},
+		{"invalid release repository", platform, "", "http://github.com/example/demo-plugins", splitAsset, digest, goodZIP, "invalid release repository URL"},
+		{"missing ZIP", platform, "", "", testGitHubRelease, digest, nil, "open release archive"},
+		{"wrong repository", platform, "", "", strings.Replace(testGitHubRelease, "/example/demo/", "/another/demo/", 1), digest, goodZIP, "source repository"},
+		{"wrong checksum", platform, "", "", testGitHubRelease, strings.Repeat("0", 64), goodZIP, "checksum mismatch"},
+		{"unsupported platform", "openbsd-amd64", "", "", testGitHubRelease, digest, goodZIP, "unsupported release platform"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			staged := t.TempDir()
@@ -47,7 +57,11 @@ func TestCheckRegistryLocalArchives(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			index := fixtureReleaseIndex(tc.platform, tc.url, tc.digest)
+			repository := tc.repository
+			if repository == "" {
+				repository = "https://github.com/example/demo"
+			}
+			index := fixtureReleaseIndexFor(repository, tc.releaseRepository, tc.platform, tc.url, tc.digest)
 			count, err := CheckRegistry(t.Context(), strings.NewReader(index), staged)
 			if tc.want == "" {
 				if err != nil || count != 1 {

@@ -1,0 +1,61 @@
+{
+  "protocol_version": 1,
+  "id": "greetings",
+  "name": "Greetings",
+  "actions": [
+    {
+      "id": "compose",
+      "label": "Compose greeting",
+      "scope": "global",
+      "host_operations": ["ui.prompt"],
+      "fields": [{"id": "name", "label": "Name"}]
+    },
+    {
+      "id": "configure",
+      "label": "Greeting template",
+      "scope": "global",
+      "host_operations": ["ui.prompt"],
+      "fields": [{"id": "template", "label": "Greeting template"}]
+    },
+    {
+      "id": "guest-summary",
+      "label": "Count node guests",
+      "scope": "node",
+      "host_operations": ["node.guests"]
+    },
+    {
+      "id": "lookup",
+      "label": "Look up a greeting",
+      "scope": "global",
+      "structured_result": true
+    },
+    {
+      "id": "store",
+      "label": "Store greeting template",
+      "scope": "global",
+      "structured_result": true
+    }
+  ],
+  "cli": {
+    "name": "greetings",
+    "aliases": ["greet"],
+    "summary": "Look up and configure greetings",
+    "commands": [
+      {
+        "name": "show",
+        "summary": "Show a greeting",
+        "arguments": ["name"],
+        "aliases": ["get"],
+        "action": "lookup",
+        "complete": true,
+        "flags": [{"name": "shout", "type": "boolean", "help": "Uppercase the greeting"}]
+      },
+      {
+        "name": "template",
+        "summary": "Save the greeting template",
+        "arguments": ["template"],
+        "action": "store"
+      }
+    ]
+  }
+}

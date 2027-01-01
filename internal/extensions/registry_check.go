@@ -69,7 +69,7 @@ func checkRegistry(ctx context.Context, reader io.Reader, open openReleaseAsset)
 }
 
 func checkReleaseAsset(ctx context.Context, plugin RegistryPlugin, version, platform string, asset RegistryAsset, open openReleaseAsset) error {
-	if err := validateGitHubReleaseAsset(plugin.Repository, asset.URL); err != nil {
+	if err := validateGitHubReleaseAsset(plugin.Repository, plugin.ReleaseRepository, asset.URL); err != nil {
 		return err
 	}
 	if !filepath.IsLocal(plugin.ID) {
@@ -105,27 +105,49 @@ func checkReleaseAsset(ctx context.Context, plugin RegistryPlugin, version, plat
 	return err
 }
 
-func validateGitHubReleaseAsset(repositoryURL, assetURL string) error {
-	repo, err := url.Parse(repositoryURL)
-	if err != nil || validateRegistryURL(repo) != nil {
+func validateGitHubReleaseAsset(repositoryURL, releaseRepositoryURL, assetURL string) error {
+	repoParts, err := parseGitHubRepository(repositoryURL)
+	if err != nil {
 		return fmt.Errorf("invalid source repository URL")
+	}
+	assetParts := repoParts
+	if releaseRepositoryURL != "" {
+		releaseParts, err := parseGitHubRepository(releaseRepositoryURL)
+		if err != nil {
+			return fmt.Errorf("invalid release repository URL")
+		}
+		if !strings.EqualFold(releaseParts[0], repoParts[0]) {
+			return fmt.Errorf("release repository must have the same GitHub owner as the source repository")
+		}
+		assetParts = releaseParts
 	}
 	asset, err := url.Parse(assetURL)
 	if err != nil || validateRegistryURL(asset) != nil {
 		return fmt.Errorf("invalid release archive URL")
 	}
-	repoParts := strings.Split(strings.TrimPrefix(strings.TrimSuffix(repo.Path, "/"), "/"), "/")
-	if !strings.EqualFold(repo.Host, "github.com") || !repoFieldsValid(repoParts) || repo.RawQuery != "" || repo.ForceQuery {
-		return fmt.Errorf("source repository must be a public github.com owner/repository URL")
-	}
 	parts := strings.Split(strings.TrimPrefix(asset.EscapedPath(), "/"), "/")
 	if !strings.EqualFold(asset.Host, "github.com") || asset.RawQuery != "" || asset.ForceQuery ||
-		len(parts) != 6 || !strings.EqualFold(parts[0], repoParts[0]) || !strings.EqualFold(parts[1], repoParts[1]) ||
+		len(parts) != 6 || !strings.EqualFold(parts[0], assetParts[0]) || !strings.EqualFold(parts[1], assetParts[1]) ||
 		parts[2] != "releases" || parts[3] != "download" ||
 		!validReleaseTag(parts[4]) || !validGitHubPathPart(parts[5]) || !strings.HasSuffix(parts[5], ".zip") {
-		return fmt.Errorf("archive URL must point to a release ZIP in the source repository")
+		if releaseRepositoryURL == "" {
+			return fmt.Errorf("archive URL must point to a release ZIP in the source repository")
+		}
+		return fmt.Errorf("archive URL must point to a release ZIP in the declared release repository")
 	}
 	return nil
+}
+
+func parseGitHubRepository(rawURL string) ([]string, error) {
+	repo, err := url.Parse(rawURL)
+	if err != nil || validateRegistryURL(repo) != nil {
+		return nil, fmt.Errorf("invalid repository URL")
+	}
+	parts := strings.Split(strings.TrimPrefix(strings.TrimSuffix(repo.Path, "/"), "/"), "/")
+	if !strings.EqualFold(repo.Host, "github.com") || !repoFieldsValid(parts) || repo.RawQuery != "" || repo.ForceQuery {
+		return nil, fmt.Errorf("repository must be a public github.com owner/repository URL")
+	}
+	return parts, nil
 }
 
 func repoFieldsValid(parts []string) bool {
