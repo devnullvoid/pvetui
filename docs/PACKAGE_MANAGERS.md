@@ -252,6 +252,8 @@ docker run -it --rm ghcr.io/devnullvoid/pvetui:v0.6.0
 
 ## Release Workflow
 
+The [plugin distribution plan](PLUGIN_DISTRIBUTION.md) covers first-party plugin assets and the release gate for the external-plugin rollout.
+
 ### Complete Release Process
 
 1. **Prepare the release**:
