@@ -255,7 +255,7 @@ func (i RegistryIndex) Search(query, hostVersion, platform string) ([]RegistrySe
 	for _, plugin := range i.Plugins {
 		text := strings.Join([]string{plugin.ID, plugin.Name, plugin.Description, plugin.Publisher}, " ")
 		if strings.Contains(strings.ToLower(text), query) {
-			if selected, ok := plugin.selectRelease("", host, platform); ok {
+			if selected, ok := plugin.selectRelease("", host, platform, false); ok {
 				selected.indexURL = i.indexURL
 				results = append(results, selected)
 			}
@@ -282,7 +282,31 @@ func (i RegistryIndex) Resolve(id, requestedVersion, hostVersion, platform strin
 		if plugin.ID != id {
 			continue
 		}
-		selected, ok := plugin.selectRelease(requestedVersion, host, platform)
+		selected, ok := plugin.selectRelease(requestedVersion, host, platform, false)
+		if !ok {
+			return RegistrySelection{}, fmt.Errorf("plugin %q has no matching release for pvetui %s on %s", id, host, platform)
+		}
+		selected.indexURL = i.indexURL
+		return selected, nil
+	}
+	return RegistrySelection{}, fmt.Errorf("plugin %q is absent from the registry", id)
+}
+
+// resolveAuto selects a stable compatible release for automatic installation,
+// falling back to a compatible prerelease for prerelease host versions.
+func (i RegistryIndex) resolveAuto(id, hostVersion, platform string) (RegistrySelection, error) {
+	host, err := registryHostVersion(hostVersion)
+	if err != nil {
+		return RegistrySelection{}, err
+	}
+	for _, plugin := range i.Plugins {
+		if plugin.ID != id {
+			continue
+		}
+		selected, ok := plugin.selectRelease("", host, platform, false)
+		if !ok && len(host.Pre) != 0 {
+			selected, ok = plugin.selectRelease("", host, platform, true)
+		}
 		if !ok {
 			return RegistrySelection{}, fmt.Errorf("plugin %q has no matching release for pvetui %s on %s", id, host, platform)
 		}
@@ -300,14 +324,18 @@ func registryHostVersion(version string) (semver.Version, error) {
 	return host, nil
 }
 
-func (p RegistryPlugin) selectRelease(requested string, host semver.Version, platform string) (RegistrySelection, bool) {
+func (p RegistryPlugin) selectRelease(requested string, host semver.Version, platform string, allowPrerelease bool) (RegistrySelection, bool) {
 	var best *RegistryRelease
 	for idx := range p.Releases {
 		release := &p.Releases[idx]
 		if _, exists := release.Artifacts[platform]; !exists || host.LT(*release.MinPvetui) || (release.Before != nil && !host.LT(*release.Before)) {
 			continue
 		}
-		if requested != "" && release.Version.String() != requested || requested == "" && len(release.Version.Pre) != 0 {
+		if requested != "" {
+			if release.Version.String() != requested {
+				continue
+			}
+		} else if len(release.Version.Pre) != 0 && !allowPrerelease {
 			continue
 		}
 		if best == nil || best.Version.LT(*release.Version) {

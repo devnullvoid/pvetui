@@ -11,13 +11,13 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/devnullvoid/pvetui/pkg/api"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/wire"
 )
 
 func TestInventoryDefinesHostVarsOnce(t *testing.T) {
-	guests := []*api.VM{
-		{ID: 100, Name: "web", IP: "192.0.2.20", Node: "pve-a", Type: api.VMTypeQemu, Status: api.VMStatusRunning, Tags: "prod; web-api;prod;192.0.2.20;2001:db8::20;"},
-		{ID: 101, Name: "db", IP: "192.0.2.21", Node: "pve-a", Type: api.VMTypeLXC, Tags: "web_api"},
+	guests := []wire.Guest{
+		{ID: 100, Name: "web", IP: "192.0.2.20", Node: "pve-a", Type: "qemu", Status: "running", Tags: "prod; web-api;prod;192.0.2.20;2001:db8::20;"},
+		{ID: 101, Name: "db", IP: "192.0.2.21", Node: "pve-a", Type: "lxc", Tags: "web_api"},
 	}
 	const web = "guest_100_web"
 	const db = "guest_101_db"
@@ -75,14 +75,14 @@ func TestInventoryDefinesHostVarsOnce(t *testing.T) {
 }
 
 func TestBuildInventory_GeneratesNodeAndGuestGroups(t *testing.T) {
-	nodes := []*api.Node{
+	nodes := []wire.Node{
 		{Name: "pve-a", IP: "10.0.0.10", Online: true},
 		{Name: "pve-b", IP: "10.0.0.11", Online: false},
 	}
 
-	guests := []*api.VM{
-		{ID: 100, Name: "web-1", IP: "10.0.10.20", Node: "pve-a", Type: api.VMTypeQemu, Status: api.VMStatusRunning, Tags: "prod;web"},
-		{ID: 200, Name: "db 1", IP: "10.0.10.30", Node: "pve-b", Type: api.VMTypeLXC, Status: api.VMStatusStopped},
+	guests := []wire.Guest{
+		{ID: 100, Name: "web-1", IP: "10.0.10.20", Node: "pve-a", Type: "qemu", Status: "running", Tags: "prod;web"},
+		{ID: 200, Name: "db 1", IP: "10.0.10.30", Node: "pve-b", Type: "lxc", Status: "stopped"},
 	}
 
 	result := BuildInventoryWithFormat(nodes, guests, InventoryDefaults{NodeSSHUser: "root", VMSSHUser: "ubuntu"}, InventoryFormatINI)
@@ -102,8 +102,8 @@ func TestBuildInventory_GeneratesNodeAndGuestGroups(t *testing.T) {
 }
 
 func TestBuildInventoryWithFormat_YAML(t *testing.T) {
-	nodes := []*api.Node{{Name: "pve-a", IP: "10.0.0.10", Online: true}}
-	guests := []*api.VM{{ID: 100, Name: "web-1", IP: "10.0.10.20", Node: "pve-a", Type: api.VMTypeQemu, Status: api.VMStatusRunning}}
+	nodes := []wire.Node{{Name: "pve-a", IP: "10.0.0.10", Online: true}}
+	guests := []wire.Guest{{ID: 100, Name: "web-1", IP: "10.0.10.20", Node: "pve-a", Type: "qemu", Status: "running"}}
 
 	result := BuildInventoryWithFormat(nodes, guests, InventoryDefaults{
 		NodeSSHUser:       "root",
@@ -122,9 +122,9 @@ func TestBuildInventoryWithFormat_YAML(t *testing.T) {
 }
 
 func TestBuildInventory_DeduplicatesAliases(t *testing.T) {
-	guests := []*api.VM{
-		{ID: 101, Name: "same-name", IP: "192.168.1.10", Node: "node-1", Type: api.VMTypeQemu, Status: api.VMStatusRunning},
-		{ID: 102, Name: "same-name", IP: "192.168.1.11", Node: "node-1", Type: api.VMTypeQemu, Status: api.VMStatusRunning},
+	guests := []wire.Guest{
+		{ID: 101, Name: "same-name", IP: "192.168.1.10", Node: "node-1", Type: "qemu", Status: "running"},
+		{ID: 102, Name: "same-name", IP: "192.168.1.11", Node: "node-1", Type: "qemu", Status: "running"},
 	}
 
 	result := BuildInventoryWithFormat(nil, guests, InventoryDefaults{NodeSSHUser: "root", VMSSHUser: "ubuntu"}, InventoryFormatINI)
@@ -136,9 +136,9 @@ func TestBuildInventory_DeduplicatesAliases(t *testing.T) {
 }
 
 func TestBuildInventory_ExcludesTemplates(t *testing.T) {
-	guests := []*api.VM{
-		{ID: 100, Name: "base-template", IP: "10.0.10.10", Node: "pve-a", Type: api.VMTypeQemu, Status: api.VMStatusStopped, Template: true},
-		{ID: 101, Name: "real-vm", IP: "10.0.10.11", Node: "pve-a", Type: api.VMTypeQemu, Status: api.VMStatusRunning},
+	guests := []wire.Guest{
+		{ID: 100, Name: "base-template", IP: "10.0.10.10", Node: "pve-a", Type: "qemu", Status: "stopped", Template: true},
+		{ID: 101, Name: "real-vm", IP: "10.0.10.11", Node: "pve-a", Type: "qemu", Status: "running"},
 	}
 
 	result := BuildInventoryWithFormat(nil, guests, InventoryDefaults{NodeSSHUser: "root", VMSSHUser: "ubuntu"}, InventoryFormatINI)
@@ -231,7 +231,7 @@ func TestNormalizeInventorySource(t *testing.T) {
 }
 
 func TestBuildInventoryWithFormat_CompactYAMLMovesSharedVarsToAllVars(t *testing.T) {
-	nodes := []*api.Node{
+	nodes := []wire.Node{
 		{Name: "pve-a", IP: "10.0.0.10", Online: true},
 		{Name: "pve-b", IP: "10.0.0.11", Online: true},
 	}
@@ -253,7 +253,7 @@ func TestBuildInventoryWithFormat_CompactYAMLMovesSharedVarsToAllVars(t *testing
 }
 
 func TestBuildInventoryWithFormat_ExpandedINIDoesNotLiftSharedVars(t *testing.T) {
-	nodes := []*api.Node{
+	nodes := []wire.Node{
 		{Name: "pve-a", IP: "10.0.0.10", Online: true},
 		{Name: "pve-b", IP: "10.0.0.11", Online: true},
 	}
@@ -274,7 +274,7 @@ func TestBuildInventoryWithFormat_ExpandedINIDoesNotLiftSharedVars(t *testing.T)
 }
 
 func TestBuildInventoryWithFormat_CompactAppliesInventoryVarsInAllVars(t *testing.T) {
-	nodes := []*api.Node{{Name: "pve-a", IP: "10.0.0.10", Online: true}}
+	nodes := []wire.Node{{Name: "pve-a", IP: "10.0.0.10", Online: true}}
 
 	result := BuildInventoryWithFormat(nodes, nil, InventoryDefaults{
 		NodeSSHUser: "ansible",
@@ -290,7 +290,7 @@ func TestBuildInventoryWithFormat_CompactAppliesInventoryVarsInAllVars(t *testin
 }
 
 func TestBuildInventoryWithFormat_ExpandedRepeatsInventoryVarsPerHost(t *testing.T) {
-	nodes := []*api.Node{
+	nodes := []wire.Node{
 		{Name: "pve-a", IP: "10.0.0.10", Online: true},
 		{Name: "pve-b", IP: "10.0.0.11", Online: true},
 	}

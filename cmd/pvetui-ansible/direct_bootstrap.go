@@ -10,40 +10,40 @@ import (
 	"time"
 
 	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/ansible"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/wire"
 )
 
 type directTarget struct {
-	ref    extensions.InventoryTarget
+	ref    wire.InventoryTarget
 	alias  string
 	skip   string
 	canSSH bool
 }
 
-func runDirectBootstrap(decoder *json.Decoder, encoder *json.Encoder, snapshot *extensions.Inventory,
+func runDirectBootstrap(decoder *json.Decoder, encoder *json.Encoder, snapshot *wire.Inventory,
 	settings inventorySettings, limit string, dryRun bool, timeout time.Duration, interactive bool,
-) (extensions.Table, error) {
+) (wire.Table, error) {
 	cfg := settings.Bootstrap
 	key, err := ansible.BootstrapPublicKey(cfg)
 	if err != nil {
-		return extensions.Table{}, err
+		return wire.Table{}, err
 	}
 	script, err := ansible.BuildDirectBootstrapScript(cfg, key, dryRun)
 	if err != nil {
-		return extensions.Table{}, err
+		return wire.Table{}, err
 	}
 	// Inventory variables may override display variables, so build execution identities from the snapshot.
 	targetSettings := settings
 	targetSettings.InventoryVars = nil
 	targets := directTargets(snapshot, renderInventory(snapshot, targetSettings).Hosts, limit)
 	if len(targets) == 0 {
-		return extensions.Table{}, fmt.Errorf("no matching direct bootstrap targets")
+		return wire.Table{}, fmt.Errorf("no matching direct bootstrap targets")
 	}
 	title := "Bootstrap Access (Direct)"
 	if dryRun {
 		title = "Bootstrap Dry Run (Direct)"
 	}
-	result := extensions.Table{Title: title, Columns: []string{"Output"}, Rows: [][]string{}, OutputView: true, RepeatOnClose: interactive}
+	result := wire.Table{Title: title, Columns: []string{"Output"}, Rows: [][]string{}, OutputView: true, RepeatOnClose: interactive}
 	deadline := time.Now().Add(timeout)
 	for batch := range slices.Chunk(targets, 32) {
 		run := make([]directTarget, 0, len(batch))
@@ -58,11 +58,11 @@ func runDirectBootstrap(decoder *json.Decoder, encoder *json.Encoder, snapshot *
 			continue
 		}
 		if err := encoder.Encode(map[string]string{"type": "progress", "message": fmt.Sprintf("%s on %d hosts", title, len(run))}); err != nil {
-			return extensions.Table{}, err
+			return wire.Table{}, err
 		}
 		results, err := invokeInventoryScript(decoder, encoder, run, script, cfg.Parallelism, deadline, false)
 		if err != nil {
-			return extensions.Table{}, err
+			return wire.Table{}, err
 		}
 		var fallbacks []directTarget
 		var retryIndex []int
@@ -75,7 +75,7 @@ func runDirectBootstrap(decoder *json.Decoder, encoder *json.Encoder, snapshot *
 		if len(fallbacks) > 0 && time.Until(deadline) > 0 {
 			viaSSH, err := invokeInventoryScript(decoder, encoder, fallbacks, script, cfg.Parallelism, deadline, true)
 			if err != nil {
-				return extensions.Table{}, err
+				return wire.Table{}, err
 			}
 			for i, response := range viaSSH {
 				index := retryIndex[i]
@@ -113,7 +113,7 @@ func runDirectBootstrap(decoder *json.Decoder, encoder *json.Encoder, snapshot *
 	return result, nil
 }
 
-func appendBootstrapOutput(table *extensions.Table, text, password string) {
+func appendBootstrapOutput(table *wire.Table, text, password string) {
 	if secret := strings.TrimSpace(password); secret != "" {
 		text = strings.ReplaceAll(text, secret, "[redacted]")
 	}
@@ -132,11 +132,11 @@ func appendBootstrapOutput(table *extensions.Table, text, password string) {
 
 func invokeInventoryScript(decoder *json.Decoder, encoder *json.Encoder, targets []directTarget, script string,
 	parallelism int, deadline time.Time, guestSSH bool,
-) ([]extensions.InventoryScriptResult, error) {
+) ([]wire.InventoryScriptResult, error) {
 	if time.Until(deadline) <= 0 {
 		return nil, fmt.Errorf("direct bootstrap timed out before the next batch")
 	}
-	request := extensions.InventoryScriptRequest{
+	request := wire.InventoryScriptRequest{
 		Script: script, Parallelism: min(16, max(1, parallelism)), TimeoutMS: max(1, time.Until(deadline).Milliseconds()),
 		Elevated: true, GuestSSH: guestSSH,
 	}
@@ -144,11 +144,11 @@ func invokeInventoryScript(decoder *json.Decoder, encoder *json.Encoder, targets
 		request.Targets = append(request.Targets, target.ref)
 	}
 	if err := encoder.Encode(map[string]any{
-		"type": "host_request", "id": "direct", "operation": extensions.InventoryScriptOperation, "inventory_script": request,
+		"type": "host_request", "id": "direct", "operation": wire.InventoryScriptOperation, "inventory_script": request,
 	}); err != nil {
 		return nil, err
 	}
-	var result []extensions.InventoryScriptResult
+	var result []wire.InventoryScriptResult
 	if err := readToolkitResponse(decoder, "direct", &result); err != nil {
 		return nil, err
 	}
@@ -158,21 +158,21 @@ func invokeInventoryScript(decoder *json.Decoder, encoder *json.Encoder, targets
 	return result, nil
 }
 
-func directTargets(snapshot *extensions.Inventory, hosts []ansible.InventoryHost, limit string) []directTarget {
-	online := make(map[extensions.InventoryTarget]bool, len(snapshot.Nodes))
+func directTargets(snapshot *wire.Inventory, hosts []ansible.InventoryHost, limit string) []directTarget {
+	online := make(map[wire.InventoryTarget]bool, len(snapshot.Nodes))
 	for _, node := range snapshot.Nodes {
-		online[extensions.InventoryTarget{Profile: node.SourceProfile, Node: node.Name}] = node.Online
+		online[wire.InventoryTarget{Profile: node.SourceProfile, Node: node.Name}] = node.Online
 	}
-	guests := make(map[extensions.InventoryTarget]extensions.Guest, len(snapshot.Guests))
+	guests := make(map[wire.InventoryTarget]wire.Guest, len(snapshot.Guests))
 	for _, guest := range snapshot.Guests {
-		guests[extensions.InventoryTarget{Profile: guest.SourceProfile, Node: guest.Node, Type: guest.Type, ID: guest.ID}] = guest
+		guests[wire.InventoryTarget{Profile: guest.SourceProfile, Node: guest.Node, Type: guest.Type, ID: guest.ID}] = guest
 	}
 	var result []directTarget
 	for _, host := range hosts {
 		if !matchesDirectLimit(host, limit) {
 			continue
 		}
-		node := extensions.InventoryTarget{Profile: host.Vars["pvetui_source_profile"], Node: host.Vars["pvetui_node"]}
+		node := wire.InventoryTarget{Profile: host.Vars["pvetui_source_profile"], Node: host.Vars["pvetui_node"]}
 		target := directTarget{alias: host.Alias, ref: node}
 		if host.Vars["pvetui_kind"] == "guest" {
 			target.ref.Type = host.Vars["pvetui_guest_type"]

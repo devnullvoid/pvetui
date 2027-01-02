@@ -5,12 +5,12 @@ This guide explains how to work with the pvetui plugin system, including enablin
 ## Overview
 
 - pvetui discovers separately installed plugin packages from their manifests. See the [External plugin API](EXTERNAL_PLUGIN_API.md) to build and install one.
-- At startup pvetui loads the plugin identifiers listed under `plugins.enabled` in your configuration file.
+- At startup pvetui loads the plugin identifiers listed under `plugins.enabled` in your configuration file. Missing enabled packages are auto-installed from the configured registry by default (see below).
 - When `plugins.enabled` is omitted or empty, no optional functionality is activated.
 
 ## Installing and upgrading plugins
 
-The four first-party packages are Ansible Toolkit, Community Scripts, Command Runner, and Guest Insights. Install them for your OS and architecture before launching an upgraded pvetui that uses external plugins. Keep the existing `plugins.enabled` entries and configuration when upgrading. The plugins reuse saved Command Runner commands and import legacy Ansible and Community Scripts settings on first use. First-party packages and their checksum file are published from [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins/releases), separately from the pvetui host release.
+The four first-party packages are Ansible Toolkit, Community Scripts, Command Runner, and Guest Insights. Keep the existing `plugins.enabled` entries and configuration when upgrading; pvetui auto-installs missing enabled packages from the configured registry on startup by default. Install them explicitly for offline use or pin a specific registry version. The plugins reuse saved Command Runner commands and import legacy Ansible and Community Scripts settings on first use. First-party packages and their checksum file are published from [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins/releases), separately from the pvetui host release.
 
 - **First-party ZIP bundle**. Download the bundle for your platform and get its SHA-256 from the matching `checksums_<version>.txt` in the [pvetui-plugins release](https://github.com/devnullvoid/pvetui-plugins/releases). Run `pvetui plugin install-bundle BUNDLE.zip --sha256 DIGEST`. If some packages are already installed, use the individual ZIPs for the missing packages.
 - **Individual ZIP**. Run `pvetui plugin install ID --file PACKAGE.zip --sha256 DIGEST` with the publisher's checksum. For a ZIP upgrade, keep the replacement ZIP and checksum ready, remove the old package with `pvetui plugin remove ID`, then install its replacement. Removal preserves plugin data and enablement.
@@ -32,7 +32,9 @@ plugins:
     - "guest-insights"
 ```
 
-Restart pvetui after editing the configuration to apply the change. If an unknown plugin ID is listed, the application prints a warning similar to `⚠️ Unavailable plugins: my-plugin` during startup.
+Restart pvetui after editing the configuration to apply the change. If an unknown or incompatible plugin ID remains unavailable (for example when auto-install is disabled or the registry is unreachable), the application prints a warning similar to `⚠️ Unavailable plugins: my-plugin` during startup.
+
+Auto-install uses the HTTPS registry URL resolved in this order: `--registry` where supported, `PVETUI_PLUGIN_REGISTRY`, `plugins.registry`, then the official index at `https://raw.githubusercontent.com/devnullvoid/pvetui-plugin-registry/main/index.json`. It only installs IDs listed in `plugins.enabled` that are not already installed, verifies the archive checksum and package metadata, preserves plugin data, and warns on stderr without blocking startup on failure. Disable it with `plugins.auto_install: false`.
 
 ## Ansible Toolkit Plugin
 

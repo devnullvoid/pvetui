@@ -102,6 +102,8 @@ theme:
 plugins:
   enabled:
     - "community-scripts"  # Enable the default community scripts plugin
+  registry: "https://raw.githubusercontent.com/devnullvoid/pvetui-plugin-registry/main/index.json"
+  auto_install: true       # Install missing enabled plugin packages from the registry at startup
 ```
 
 `vm_ssh_user` lets you specify a different login for QEMU VM shells. If omitted, pvetui falls back to `ssh_user`, so you only need to set it when your VM accounts differ from the Proxmox host user. `ssh_jump_host` is optional and lets you route SSH connections through a bastion host when your Proxmox nodes or VMs are not directly reachable.
@@ -324,7 +326,7 @@ pvetui loads optional features through a plugin system. Plugins contribute UI ac
 - When omitted or left empty, no plugins are loaded. Enable functionality explicitly to opt in.
 - Set `plugins.enabled: []` to keep all optional features disabled (e.g., in hardened environments).
 - The first-party package IDs are `ansible`, `community-scripts`, `command-runner`, and `guest-insights`.
-- Install the corresponding package for each ID you enable. See the [plugin guide](PLUGINS.md#installing-and-upgrading-plugins).
+- Missing enabled packages are auto-installed from the configured registry by default; set `plugins.auto_install: false` to disable it. `plugins.registry` overrides the official registry index, with `PVETUI_PLUGIN_REGISTRY` taking precedence. See the [plugin guide](PLUGINS.md#installing-and-upgrading-plugins).
 
 ```yaml
 plugins:

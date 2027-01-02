@@ -6,6 +6,7 @@
 package bootstrap
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"github.com/devnullvoid/pvetui/internal/app"
 	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/display"
+	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/logger"
 	"github.com/devnullvoid/pvetui/internal/onboarding"
 	"github.com/devnullvoid/pvetui/internal/profile"
@@ -503,6 +505,8 @@ func StartApplication(result *BootstrapResult) error {
 	theme.ApplyCustomTheme(&result.Config.Theme)
 	theme.ApplyToTview()
 
+	autoInstallEnabledPlugins(result.Config)
+
 	appOpts := app.Options{
 		NoCache:      result.NoCache,
 		InitialGroup: result.InitialGroup,
@@ -547,6 +551,20 @@ func ResolveConfigPathForWizard(flagPath string) string {
 }
 
 // HandleConfigWizard launches the configuration wizard.
+func autoInstallEnabledPlugins(cfg *config.Config) {
+	if cfg == nil || !cfg.Plugins.AutoInstallEnabled() || len(cfg.Plugins.Enabled) == 0 {
+		return
+	}
+	info := version.GetBuildInfo()
+	_, warnings := extensions.EnsureEnabled(context.Background(), extensions.Directory(), extensions.AutoInstallOptions{
+		Enabled: cfg.Plugins.Enabled, RegistryURL: cfg.Plugins.Registry,
+		HostVersion: info.Version, Platform: info.OS + "-" + info.Arch,
+	})
+	for _, warning := range warnings {
+		fmt.Fprintln(os.Stderr, "Plugin auto-install:", warning)
+	}
+}
+
 func HandleConfigWizard(cfg *config.Config, configPath string, activeProfile string) error {
 	res := components.LaunchConfigWizard(cfg, configPath, activeProfile)
 

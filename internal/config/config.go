@@ -201,12 +201,24 @@ type ThemeConfig struct {
 	Colors map[string]string `yaml:"colors"`
 }
 
+// DefaultPluginRegistryURL is the official HTTPS plugin registry index.
+const DefaultPluginRegistryURL = "https://raw.githubusercontent.com/devnullvoid/pvetui-plugin-registry/main/index.json"
+
 // PluginConfig holds plugin related configuration options.
 type PluginConfig struct {
 	// Enabled lists plugin identifiers that should be activated.
 	Enabled []string `yaml:"enabled"`
+	// Registry overrides the default plugin registry index URL.
+	Registry string `yaml:"registry,omitempty"`
+	// AutoInstall controls automatic installation of missing enabled plugins. Nil means enabled.
+	AutoInstall *bool `yaml:"auto_install,omitempty"`
 	// Extra preserves legacy settings for packages that no longer have a built-in schema.
 	Extra map[string]any `yaml:",inline" json:"-"`
+}
+
+// AutoInstallEnabled reports whether missing enabled plugins may be installed automatically.
+func (p PluginConfig) AutoInstallEnabled() bool {
+	return p.AutoInstall == nil || *p.AutoInstall
 }
 
 // DefaultKeyBindings returns a KeyBindings struct with the default key mappings.
@@ -447,8 +459,10 @@ func (c *Config) MergeWithFile(path string) error {
 			Colors map[string]string `yaml:"colors"`
 		} `yaml:"theme"`
 		Plugins struct {
-			Enabled []string       `yaml:"enabled"`
-			Extra   map[string]any `yaml:",inline"`
+			Enabled     []string       `yaml:"enabled"`
+			Registry    string         `yaml:"registry,omitempty"`
+			AutoInstall *bool          `yaml:"auto_install,omitempty"`
+			Extra       map[string]any `yaml:",inline"`
 		} `yaml:"plugins"`
 		CLI struct {
 			DefaultOutput string `yaml:"default_output"`
@@ -758,6 +772,13 @@ func (c *Config) MergeWithFile(path string) error {
 	}
 	if fileConfig.Plugins.Enabled != nil {
 		c.Plugins.Enabled = append([]string{}, fileConfig.Plugins.Enabled...)
+	}
+	if fileConfig.Plugins.Registry != "" {
+		c.Plugins.Registry = strings.TrimSpace(fileConfig.Plugins.Registry)
+	}
+	if fileConfig.Plugins.AutoInstall != nil {
+		value := *fileConfig.Plugins.AutoInstall
+		c.Plugins.AutoInstall = &value
 	}
 	if fileConfig.CLI.DefaultOutput != "" {
 		c.CLI.DefaultOutput = fileConfig.CLI.DefaultOutput

@@ -5,8 +5,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-
-	"github.com/devnullvoid/pvetui/pkg/api"
 )
 
 // BuildBootstrapPlaybook renders the managed access-bootstrap tasks.
@@ -193,7 +191,7 @@ func StageBootstrapPlaybook(content string) (path string, cleanup func(), err er
 // IsWindowsGuest reports whether the inventory identifies a QEMU guest as Windows.
 func IsWindowsGuest(guestType, osType, name string) bool {
 	guestType = strings.ToLower(strings.TrimSpace(guestType))
-	if guestType != strings.ToLower(api.VMTypeQemu) {
+	if guestType != "qemu" {
 		return false
 	}
 

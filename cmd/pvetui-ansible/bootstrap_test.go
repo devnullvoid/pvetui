@@ -9,15 +9,15 @@ import (
 	"testing"
 
 	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/ansible"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/wire"
 )
 
 func TestBootstrapDefaultsToCheckAndCleansStagedFiles(t *testing.T) {
 	const reply = `{"type":"host_response","id":"terminal","result":{"exit_code":0}}`
 	var out bytes.Buffer
-	input := extensions.Input{
-		Inventory: &extensions.Inventory{
-			Nodes: []extensions.Node{{Name: "pve", IP: "127.0.0.1", Online: true}},
+	input := wire.Input{
+		Inventory: &wire.Inventory{
+			Nodes: []wire.Node{{Name: "pve", IP: "127.0.0.1", Online: true}},
 		},
 		Values: map[string]string{"terminal": "true", "scope": "nodes"},
 	}
@@ -28,7 +28,7 @@ func TestBootstrapDefaultsToCheckAndCleansStagedFiles(t *testing.T) {
 		t.Fatalf("unexpected bootstrap result: %+v (%v)", result, err)
 	}
 	var request struct {
-		Terminal extensions.LocalTerminalRequest `json:"terminal"`
+		Terminal wire.LocalTerminalRequest `json:"terminal"`
 	}
 	if err := json.NewDecoder(&out).Decode(&request); err != nil {
 		t.Fatal(err)

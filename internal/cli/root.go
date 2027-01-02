@@ -30,7 +30,9 @@ nodes, and other Proxmox resources directly from the terminal.`,
 
 // Execute adds all child commands to the root command and sets flags appropriately.
 func Execute() {
-	registerPluginCommands(RootCmd, pluginRegistrationConfig(os.Args[1:]), extensions.Directory())
+	cfg := pluginRegistrationConfig(os.Args[1:])
+	autoInstallEnabledPlugins(cfg, os.Args[1:])
+	registerPluginCommands(RootCmd, cfg, extensions.Directory())
 	if cmd, err := RootCmd.ExecuteC(); err != nil {
 		if cmd == nil {
 			cmd = RootCmd

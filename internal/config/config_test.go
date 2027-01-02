@@ -579,6 +579,32 @@ plugins:
 	assert.Equal(t, []string{"alpha", "beta"}, cfg.Plugins.Enabled)
 }
 
+func TestConfig_MergeWithFile_PluginsAutoInstallAndRegistry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	content := `
+plugins:
+  enabled: [alpha]
+  registry: https://plugins.example.test/index.json
+  auto_install: false
+`
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+
+	cfg := NewConfig()
+	require.True(t, cfg.Plugins.AutoInstallEnabled())
+	require.NoError(t, cfg.MergeWithFile(path))
+	assert.Equal(t, []string{"alpha"}, cfg.Plugins.Enabled)
+	assert.Equal(t, "https://plugins.example.test/index.json", cfg.Plugins.Registry)
+	require.NotNil(t, cfg.Plugins.AutoInstall)
+	assert.False(t, *cfg.Plugins.AutoInstall)
+	assert.False(t, cfg.Plugins.AutoInstallEnabled())
+
+	data, err := yaml.Marshal(cfg)
+	require.NoError(t, err)
+	text := string(data)
+	assert.Contains(t, text, "auto_install: false")
+	assert.Contains(t, text, "registry: https://plugins.example.test/index.json")
+}
+
 func TestConfig_MergeWithFile_PluginsEmpty(t *testing.T) {
 	tempFile, err := os.CreateTemp(t.TempDir(), "config-empty-*.yaml")
 	require.NoError(t, err)

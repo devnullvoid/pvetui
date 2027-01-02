@@ -4,12 +4,11 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/devnullvoid/pvetui/internal/cache"
 	"github.com/stretchr/testify/require"
 )
 
 func TestFetchScriptsFallbackAndRecovery(t *testing.T) {
-	c := cache.NewMemoryCache()
+	c := NewMemoryCache()
 	t.Cleanup(func() { require.NoError(t, c.Close()) })
 	primary := `{"scripts":[]}`
 	var calls int

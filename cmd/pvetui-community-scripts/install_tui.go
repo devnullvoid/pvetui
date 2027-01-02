@@ -4,10 +4,10 @@ import (
 	"fmt"
 
 	cs "github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/communityscripts"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/wire"
 )
 
-func prepareTUIInstall(input extensions.Input, reference string, env []cs.EnvOverride, preset string, verify func(cs.Script) error) (string, error) {
+func prepareTUIInstall(input wire.Input, reference string, env []cs.EnvOverride, preset string, verify func(cs.Script) error) (string, error) {
 	script, err := cs.ParseRepositoryScript(reference)
 	if err != nil {
 		return "", err

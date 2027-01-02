@@ -123,6 +123,9 @@ func run(ctx context.Context, dir string, action Action, input, result any, prog
 	}
 	exchangeErr := exchange(stdin, stdout, message, result, progress, func(event pluginEvent) (any, error) {
 		if host == nil {
+			if value, handled, err := runHostService(dir, action, event); handled {
+				return value, err
+			}
 			return nil, fmt.Errorf("host operation unavailable")
 		}
 		return host(ctx, event)
@@ -194,6 +197,10 @@ type pluginEvent struct {
 	LocalTerminal      *LocalTerminalRequest   `json:"terminal"`
 	Type               string                  `json:"type"`
 	Message            string                  `json:"message"`
+	Key                string                  `json:"key"`
+	Value              json.RawMessage         `json:"value"`
+	TTLMS              int64                   `json:"ttl_ms"`
+	Level              string                  `json:"level"`
 	ID                 string                  `json:"id"`
 	Operation          string                  `json:"operation"`
 	Field              string                  `json:"field"`

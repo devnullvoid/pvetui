@@ -216,6 +216,9 @@ func RunTable(ctx context.Context, dir string, action Action, input Input, progr
 		if !slices.Contains(action.HostOperations, operation) {
 			return nil, fmt.Errorf("host operation not granted")
 		}
+		if value, handled, err := runHostService(dir, action, event); handled {
+			return value, err
+		}
 		if operation == LegacySettingsOperation {
 			if commandHost.Config == nil {
 				return nil, fmt.Errorf("legacy plugin settings are unavailable")

@@ -9,6 +9,23 @@ import (
 	"testing"
 )
 
+func testResponseStream(t *testing.T, frames ...map[string]any) *json.Decoder {
+	t.Helper()
+	var lines []string
+	for _, frame := range frames {
+		data, err := json.Marshal(frame)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines = append(lines, string(data))
+	}
+	return json.NewDecoder(strings.NewReader(strings.Join(lines, "\n")))
+}
+
+func testHostResponse(id string, result any) map[string]any {
+	return map[string]any{"type": "host_response", "id": id, "result": result}
+}
+
 func TestEditSettingsKeepsExistingToolOptions(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.yml")
@@ -16,7 +33,8 @@ func TestEditSettingsKeepsExistingToolOptions(t *testing.T) {
 	if err := os.WriteFile(path, []byte(settings), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	initial, err := readInventorySettings(dir, "")
+	empty := testResponseStream(t)
+	initial, err := readInventorySettings(empty, json.NewEncoder(io.Discard), dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +43,7 @@ func TestEditSettingsKeepsExistingToolOptions(t *testing.T) {
 	if err != nil || !saved {
 		t.Fatalf("edit saved=%v (%v)", saved, err)
 	}
-	got, err := readInventorySettings(dir, "")
+	got, err := readInventorySettings(testResponseStream(t), json.NewEncoder(io.Discard), dir, "")
 	if err != nil || got.InventorySource != "community_proxmox" || !got.CommunityProxmox.WantFacts ||
 		got.DefaultUser != "ansible" || got.Env["ANSIBLE_HOST_KEY_CHECKING"] != "True" {
 		t.Fatalf("unexpected saved settings (%v)", err)
@@ -38,7 +56,7 @@ func TestPluginSettingsOverrideMigratedSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	const legacy = "inventory_format: ini\ndefault_user: legacy-user\nask_pass: true\nenv:\n  EXTRA: yes\nbootstrap:\n  create_home: false\n"
-	settings, err := readInventorySettings(dir, legacy)
+	settings, err := readInventorySettings(testResponseStream(t), json.NewEncoder(io.Discard), dir, legacy)
 	if err != nil || settings.InventoryFormat != "yaml" || settings.DefaultUser != "legacy-user" || settings.AskPass ||
 		len(settings.Env) != 0 || settings.Bootstrap.CreateHome || !settings.Bootstrap.ExcludeWindowsGuests {
 		t.Fatalf("unexpected migration overlay (%v)", err)
@@ -59,11 +77,14 @@ func TestSettingsProtectEditedSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	frame, err := json.Marshal(map[string]string{"type": "host_response", "id": "settings-form", "result": string(reply)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	saved, err := editSettings(json.NewDecoder(strings.NewReader(string(frame))), json.NewEncoder(io.Discard), dir, inventorySettings{})
+	decoder := testResponseStream(t,
+		testHostResponse("settings-form", string(reply)),
+		testHostResponse("protect-extra_args", "enc-extra-args"),
+		testHostResponse("protect-inventory_vars", "enc-inventory-vars"),
+		testHostResponse("protect-env", "enc-env"),
+		testHostResponse("protect-default_password", "enc-default-password"),
+	)
+	saved, err := editSettings(decoder, json.NewEncoder(io.Discard), dir, inventorySettings{})
 	if err != nil || !saved {
 		t.Fatalf("edit saved=%v (%v)", saved, err)
 	}
@@ -71,7 +92,12 @@ func TestSettingsProtectEditedSecrets(t *testing.T) {
 	if err != nil || strings.Contains(string(raw), password) || strings.Contains(string(raw), envSecret) {
 		t.Fatalf("expected protected settings on disk (%v)", err)
 	}
-	settings, err := readInventorySettings(dir, "env: {LEGACY: old}")
+	settings, err := readInventorySettings(testResponseStream(t,
+		testHostResponse("unprotect-default_password", `"age1:literal-password"`),
+		testHostResponse("unprotect-env", `{"DEMO_KEY":"test-tool-secret"}`),
+		testHostResponse("unprotect-inventory_vars", `{"ansible_var":"demo"}`),
+		testHostResponse("unprotect-extra_args", `["--verbose"]`),
+	), json.NewEncoder(io.Discard), dir, "env: {LEGACY: old}")
 	if err != nil || settings.DefaultPassword != password || settings.Env["DEMO_KEY"] != envSecret ||
 		len(settings.Env) != 1 || settings.InventoryVars["ansible_var"] != "demo" || len(settings.ExtraArgs) != 1 {
 		t.Fatalf("protected settings did not reload (%v)", err)
@@ -86,13 +112,13 @@ func TestBootstrapSettingsCanClearPasswordAndRetainLegacyFields(t *testing.T) {
 		"set-password": "false", "sudo": "false", "dry-run": "true", "fail-fast": "false", "clear-password": "true",
 	}
 	owned := make(map[string]any)
-	if err := updateBootstrapSettings(dir, owned, values, "legacy-password"); err != nil {
+	if err := updateBootstrapSettings(testResponseStream(t), json.NewEncoder(io.Discard), dir, owned, values, "legacy-password"); err != nil {
 		t.Fatal(err)
 	}
 	if saved, err := saveSettings(filepath.Join(dir, "settings.yml"), map[string]any{"bootstrap": owned}); err != nil || !saved {
 		t.Fatalf("bootstrap save=%v (%v)", saved, err)
 	}
-	settings, err := readInventorySettings(dir, "bootstrap:\n  password: legacy-password\n")
+	settings, err := readInventorySettings(testResponseStream(t), json.NewEncoder(io.Discard), dir, "bootstrap:\n  password: legacy-password\n")
 	if err != nil || settings.Bootstrap.Password != "" || settings.Bootstrap.CreateHome || !settings.Bootstrap.DryRunDefault ||
 		settings.Bootstrap.Username != "automation" || settings.Bootstrap.Parallelism != 4 {
 		t.Fatalf("bootstrap settings did not reload (%v)", err)

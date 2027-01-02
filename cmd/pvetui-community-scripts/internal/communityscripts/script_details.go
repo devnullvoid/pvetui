@@ -5,8 +5,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	"github.com/devnullvoid/pvetui/internal/cache"
 )
 
 const publicDetailURL = "https://community-scripts.org/api/script-detail"
@@ -43,7 +41,7 @@ type publicScriptDetail struct {
 	} `json:"script"`
 }
 
-func enrichScriptDetails(script Script, c cache.Cache, fetch func(string, any) error) Script {
+func enrichScriptDetails(script Script, c Cache, fetch func(string, any) error) Script {
 	if script.Slug == "" {
 		return script
 	}
@@ -63,7 +61,7 @@ func LookupScriptDetails(ref string) (Script, error) {
 	return lookupScriptDetails(ref, getPluginCache(), fetchMetadata)
 }
 
-func lookupScriptDetails(ref string, c cache.Cache, fetch func(string, any) error) (Script, error) {
+func lookupScriptDetails(ref string, c Cache, fetch func(string, any) error) (Script, error) {
 	slug, dev := strings.CutPrefix(strings.ToLower(strings.TrimSpace(ref)), "dev:")
 	if !repositoryScriptPath.MatchString("ct/" + slug + ".sh") {
 		return Script{}, fmt.Errorf("expected an exact script slug, optionally prefixed with dev: for development scripts")
@@ -87,7 +85,7 @@ func lookupScriptDetails(ref string, c cache.Cache, fetch func(string, any) erro
 	})), nil
 }
 
-func loadScriptDetail(slug string, c cache.Cache, fetch func(string, any) error) (publicScriptDetail, error) {
+func loadScriptDetail(slug string, c Cache, fetch func(string, any) error) (publicScriptDetail, error) {
 	var detail publicScriptDetail
 	escapedSlug := url.QueryEscape(slug)
 	key := "public_script_detail_v1:" + escapedSlug

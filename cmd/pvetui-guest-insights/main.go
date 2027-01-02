@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-guest-insights/internal/wire"
 )
 
 func main() {
@@ -22,14 +22,14 @@ func main() {
 func report(in io.Reader, out io.Writer) error {
 	decoder := json.NewDecoder(in)
 	encoder := json.NewEncoder(out)
-	var request extensions.Request
+	var request wire.Request
 	if err := decoder.Decode(&request); err != nil {
 		return fmt.Errorf("decode guest report request: %w", err)
 	}
 	if request.ProtocolVersion != 1 || request.Action != "list" {
 		return fmt.Errorf("unsupported Guest Insights request")
 	}
-	var input extensions.Input
+	var input wire.Input
 	if err := json.Unmarshal(request.Input, &input); err != nil {
 		return fmt.Errorf("decode report input: %w", err)
 	}
@@ -40,9 +40,9 @@ func report(in io.Reader, out io.Writer) error {
 		return fmt.Errorf("request node inventory: %w", err)
 	}
 	var reply struct {
-		Type   string             `json:"type"`
-		ID     string             `json:"id"`
-		Result []extensions.Guest `json:"result"`
+		Type   string       `json:"type"`
+		ID     string       `json:"id"`
+		Result []wire.Guest `json:"result"`
 	}
 	if err := decoder.Decode(&reply); err != nil {
 		return fmt.Errorf("decode node inventory: %w", err)
@@ -51,18 +51,18 @@ func report(in io.Reader, out io.Writer) error {
 		return fmt.Errorf("node inventory unavailable")
 	}
 
-	result := extensions.Table{
+	result := wire.Table{
 		Title:        "Guest Insights • " + input.Node,
 		Columns:      []string{"ID", "Guest", "Type", "Status", "CPU %", "Memory", "Uptime", "IP", "Tags", "Agent"},
 		TotalColumns: []int{4, 5},
 		Rows:         make([][]string, 0, len(reply.Result)),
 		ColumnStyles: []string{"primary", "primary", "secondary", "status", "usage", "memory", "uptime", "primary", "info", "agent"},
-		SortKeys: []extensions.TableSort{
+		SortKeys: []wire.TableSort{
 			{Column: 1, Key: "n"}, {Column: 4, Key: "c", Descending: true, Default: true},
 			{Column: 5, Key: "m", Descending: true}, {Column: 6, Key: "u", Descending: true},
 			{Column: 0, Key: "i"},
 		},
-		Toggle: &extensions.TableToggle{Column: 3, Value: "running", Label: "Running only", DefaultOn: true},
+		Toggle: &wire.TableToggle{Column: 3, Value: "running", Label: "Running only", DefaultOn: true},
 	}
 	query := strings.ToLower(strings.TrimSpace(input.Values["search"]))
 	for _, guest := range reply.Result {
@@ -75,18 +75,18 @@ func report(in io.Reader, out io.Writer) error {
 			continue
 		}
 		result.Rows = append(result.Rows, row)
-		result.RowGuests = append(result.RowGuests, &extensions.GuestRef{ID: guest.ID, Type: guest.Type})
+		result.RowGuests = append(result.RowGuests, &wire.GuestRef{ID: guest.ID, Type: guest.Type})
 	}
 	if err := encoder.Encode(struct {
-		Type   string           `json:"type"`
-		Result extensions.Table `json:"result"`
+		Type   string     `json:"type"`
+		Result wire.Table `json:"result"`
 	}{Type: "result", Result: result}); err != nil {
 		return fmt.Errorf("write guest report: %w", err)
 	}
 	return nil
 }
 
-func agentLabel(guest extensions.Guest) string {
+func agentLabel(guest wire.Guest) string {
 	if guest.Type != "qemu" {
 		return "N/A"
 	}

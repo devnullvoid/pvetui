@@ -5,10 +5,10 @@ import (
 	"strings"
 
 	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/ansible"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/wire"
 )
 
-func resolveDynamicInventory(decoder *json.Decoder, encoder *json.Encoder, snapshot *extensions.Inventory,
+func resolveDynamicInventory(decoder *json.Decoder, encoder *json.Encoder, snapshot *wire.Inventory,
 	settings inventorySettings, execute bool,
 ) (ansible.InventoryResult, error) {
 	active, err := requestProfile(decoder, encoder, false)
@@ -28,10 +28,10 @@ func resolveDynamicInventory(decoder *json.Decoder, encoder *json.Encoder, snaps
 	return ansible.BuildCommunityProxmoxInventory(opts)
 }
 
-func requestProfile(decoder *json.Decoder, encoder *json.Encoder, credentials bool) (extensions.ProfileConnection, error) {
-	var profile extensions.ProfileConnection
+func requestProfile(decoder *json.Decoder, encoder *json.Encoder, credentials bool) (wire.ProfileConnection, error) {
+	var profile wire.ProfileConnection
 	if err := encoder.Encode(map[string]any{
-		"type": "host_request", "id": "profile", "operation": extensions.ProfileConnectionOperation, "include_credentials": credentials,
+		"type": "host_request", "id": "profile", "operation": wire.ProfileConnectionOperation, "include_credentials": credentials,
 	}); err != nil {
 		return profile, err
 	}
@@ -39,7 +39,7 @@ func requestProfile(decoder *json.Decoder, encoder *json.Encoder, credentials bo
 	return profile, err
 }
 
-func dynamicOptions(snapshot *extensions.Inventory, settings inventorySettings, active extensions.ProfileConnection) ansible.CommunityProxmoxOptions {
+func dynamicOptions(snapshot *wire.Inventory, settings inventorySettings, active wire.ProfileConnection) ansible.CommunityProxmoxOptions {
 	community := settings.CommunityProxmox
 	defaults := inventoryDefaults(snapshot, settings)
 	url := proxmoxURL(community.URL)
@@ -68,7 +68,7 @@ func dynamicOptions(snapshot *extensions.Inventory, settings inventorySettings, 
 	}
 }
 
-func canInheritAuthentication(opts ansible.CommunityProxmoxOptions, active extensions.ProfileConnection, env map[string]string) bool {
+func canInheritAuthentication(opts ansible.CommunityProxmoxOptions, active wire.ProfileConnection, env map[string]string) bool {
 	url, user := proxmoxURL(active.Address), proxmoxUser(active)
 	switch {
 	case env["PROXMOX_PASSWORD"] != "" || env["PROXMOX_TOKEN_SECRET"] != "":
@@ -89,7 +89,7 @@ func proxmoxURL(value string) string {
 	return strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(value), "/"), "/api2/json")
 }
 
-func proxmoxUser(active extensions.ProfileConnection) string {
+func proxmoxUser(active wire.ProfileConnection) string {
 	user := strings.TrimSpace(active.User)
 	if user == "" || strings.Contains(user, "@") {
 		return user

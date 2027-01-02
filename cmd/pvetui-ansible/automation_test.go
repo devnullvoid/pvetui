@@ -8,12 +8,12 @@ import (
 	"testing"
 
 	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/ansible"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/wire"
 )
 
 func TestDefaultLimitResolvesDuplicateGuestAcrossProfiles(t *testing.T) {
-	inventory := &extensions.Inventory{
-		SelectedGuest: &extensions.Guest{ID: 101, Node: "pve", SourceProfile: "b"},
+	inventory := &wire.Inventory{
+		SelectedGuest: &wire.Guest{ID: 101, Node: "pve", SourceProfile: "b"},
 	}
 	hosts := []ansible.InventoryHost{
 		{Alias: "guest_a", Vars: map[string]string{"pvetui_kind": "guest", "pvetui_guest_id": "101", "pvetui_node": "pve", "pvetui_source_profile": "a"}},
@@ -66,7 +66,7 @@ func TestRunFormTargetSearchReturnsToEditableLimit(t *testing.T) {
 			}
 			decoder := json.NewDecoder(&requests)
 			var form struct {
-				Form []extensions.FormField `json:"form"`
+				Form []wire.FormField `json:"form"`
 			}
 			for range 3 {
 				if err := decoder.Decode(&form); err != nil {

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/ansible"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/wire"
 )
 
 func TestAutomationTerminalMode(t *testing.T) {
@@ -44,13 +44,13 @@ func TestTerminalAutomationPassesStatusAndCleansInventory(t *testing.T) {
 		t.Fatalf("unexpected terminal result: %+v, %v", table, err)
 	}
 	var frame struct {
-		Operation string                          `json:"operation"`
-		Terminal  extensions.LocalTerminalRequest `json:"terminal"`
+		Operation string                    `json:"operation"`
+		Terminal  wire.LocalTerminalRequest `json:"terminal"`
 	}
 	if err := json.NewDecoder(&out).Decode(&frame); err != nil {
 		t.Fatal(err)
 	}
-	if frame.Operation != extensions.LocalTerminalOperation || frame.Terminal.Executable != "ansible-playbook" ||
+	if frame.Operation != wire.LocalTerminalOperation || frame.Terminal.Executable != "ansible-playbook" ||
 		strings.Join(frame.Terminal.Args[2:], " ") != "example.yml --check" {
 		t.Fatalf("unexpected terminal request: %+v", frame)
 	}

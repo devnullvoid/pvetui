@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/ansible"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/wire"
 )
 
 const (
@@ -17,30 +17,30 @@ const (
 	bootstrapDryRun = "Bootstrap Dry Run"
 )
 
-func runBootstrap(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input, inventory ansible.InventoryResult,
+func runBootstrap(decoder *json.Decoder, encoder *json.Encoder, input wire.Input, inventory ansible.InventoryResult,
 	settings inventorySettings, interactive, direct bool,
-) (extensions.Table, error) {
+) (wire.Table, error) {
 	if inventory.Source == ansible.InventorySourceProxmox {
-		return extensions.Table{}, fmt.Errorf("bootstrap access requires the pvetui inventory source")
+		return wire.Table{}, fmt.Errorf("bootstrap access requires the pvetui inventory source")
 	}
 	cfg := settings.Bootstrap
 	if !cfg.Enabled {
-		return extensions.Table{}, fmt.Errorf("enable bootstrap in Bootstrap Settings before running it")
+		return wire.Table{}, fmt.Errorf("enable bootstrap in Bootstrap Settings before running it")
 	}
 	if cfg.ExcludeWindowsGuests {
 		snapshot := *input.Inventory
-		snapshot.Guests = slices.DeleteFunc(slices.Clone(snapshot.Guests), func(guest extensions.Guest) bool {
+		snapshot.Guests = slices.DeleteFunc(slices.Clone(snapshot.Guests), func(guest wire.Guest) bool {
 			return ansible.IsWindowsGuest(guest.Type, guest.OSType, guest.Name)
 		})
 		input.Inventory = &snapshot
 		inventory = renderInventory(&snapshot, settings)
 	}
 	if len(inventory.Hosts) == 0 {
-		return extensions.Table{}, fmt.Errorf("bootstrap inventory contains no eligible hosts")
+		return wire.Table{}, fmt.Errorf("bootstrap inventory contains no eligible hosts")
 	}
 	values := input.Values
 	if interactive {
-		fields := []extensions.FormField{{ID: "method", Label: "Method", Value: "Direct", Choices: []string{"Direct", "Ansible Playbook"}}}
+		fields := []wire.FormField{{ID: "method", Label: "Method", Value: "Direct", Choices: []string{"Direct", "Ansible Playbook"}}}
 		fields = append(fields, automationForm(bootstrapAccess, inventory.Hosts, "")...)
 		for i := range fields {
 			switch fields[i].ID {
@@ -53,13 +53,13 @@ func runBootstrap(decoder *json.Decoder, encoder *json.Encoder, input extensions
 		var err error
 		values, err = promptRunOptions(decoder, encoder, "bootstrap-run", bootstrapAccess, fields, inventory.Hosts)
 		if err != nil {
-			return extensions.Table{}, err
+			return wire.Table{}, err
 		}
 		direct = values["method"] == "Direct"
 	}
 	limit, err := runLimit(values)
 	if err != nil {
-		return extensions.Table{}, err
+		return wire.Table{}, err
 	}
 	dryRun := true
 	if raw := values["check"]; raw != "" {
@@ -68,7 +68,7 @@ func runBootstrap(decoder *json.Decoder, encoder *json.Encoder, input extensions
 		case "false":
 			dryRun = false
 		default:
-			return extensions.Table{}, fmt.Errorf("check must be true or false")
+			return wire.Table{}, fmt.Errorf("check must be true or false")
 		}
 	}
 	rawTimeout := strings.TrimSpace(values["timeout"])
@@ -79,7 +79,7 @@ func runBootstrap(decoder *json.Decoder, encoder *json.Encoder, input extensions
 	if rawTimeout != "" {
 		timeout, err = time.ParseDuration(rawTimeout)
 		if err != nil || timeout <= 0 || timeout > 30*time.Minute {
-			return extensions.Table{}, fmt.Errorf("timeout must be a positive duration of at most 30 minutes")
+			return wire.Table{}, fmt.Errorf("timeout must be a positive duration of at most 30 minutes")
 		}
 	}
 	if !dryRun && interactive {
@@ -89,10 +89,10 @@ func runBootstrap(decoder *json.Decoder, encoder *json.Encoder, input extensions
 			"allow_back": true,
 		})
 		if err != nil {
-			return extensions.Table{}, err
+			return wire.Table{}, err
 		}
 		if confirm != "Apply" {
-			return extensions.Table{}, errBack
+			return wire.Table{}, errBack
 		}
 	}
 	if direct {
@@ -104,16 +104,16 @@ func runBootstrap(decoder *json.Decoder, encoder *json.Encoder, input extensions
 	}
 	terminal, err := automationTerminal(values["terminal"], extra)
 	if err != nil {
-		return extensions.Table{}, err
+		return wire.Table{}, err
 	}
 
 	content, err := ansible.BuildBootstrapPlaybook(cfg)
 	if err != nil {
-		return extensions.Table{}, err
+		return wire.Table{}, err
 	}
 	path, cleanup, err := ansible.StageBootstrapPlaybook(content)
 	if err != nil {
-		return extensions.Table{}, fmt.Errorf("stage bootstrap playbook: %w", err)
+		return wire.Table{}, fmt.Errorf("stage bootstrap playbook: %w", err)
 	}
 	defer cleanup()
 

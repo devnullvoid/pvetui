@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/communityscripts"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/wire"
 )
 
 func TestSearchShowsExactFallbackReference(t *testing.T) {
@@ -28,7 +28,7 @@ func TestSearchShowsExactFallbackReference(t *testing.T) {
 	if err := decoder.Decode(&progress); err != nil || progress["type"] != "progress" {
 		t.Fatalf("unexpected progress: %v, %v", progress, err)
 	}
-	var table extensions.Table
+	var table wire.Table
 	if err := decoder.Decode(&table); err != nil || len(table.Rows) != 1 ||
 		table.Rows[0][1] != "ct/alpine.sh" || table.Rows[0][4] != "GitHub (discovery only)" {
 		t.Fatalf("unexpected catalog result: %+v, %v", table, err)
@@ -93,7 +93,7 @@ func TestLXCBrowseOnlyOffersAddons(t *testing.T) {
 }
 
 func TestPrepareTUIInstallVerifiesExactDevelopmentPath(t *testing.T) {
-	command, err := prepareTUIInstall(extensions.Input{SSHUser: "root"}, "dev:ct/alpine.sh", nil, "", func(script communityscripts.Script) error {
+	command, err := prepareTUIInstall(wire.Input{SSHUser: "root"}, "dev:ct/alpine.sh", nil, "", func(script communityscripts.Script) error {
 		if script.ScriptPath != "ct/alpine.sh" || !script.IsDev {
 			t.Fatalf("unexpected script: %+v", script)
 		}

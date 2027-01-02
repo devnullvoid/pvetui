@@ -11,7 +11,12 @@
       "shortcut": "i",
       "host_operations": [
         "ui.prompt",
-        "target.terminal"
+        "target.terminal",
+        "cache.get",
+        "cache.set",
+        "cache.delete",
+        "cache.clear",
+        "log.write"
       ],
       "fields": [
         {
@@ -43,7 +48,12 @@
       "shortcut": "i",
       "host_operations": [
         "ui.prompt",
-        "target.terminal"
+        "target.terminal",
+        "cache.get",
+        "cache.set",
+        "cache.delete",
+        "cache.clear",
+        "log.write"
       ],
       "fields": [
         {
@@ -82,7 +92,14 @@
       "id": "catalog",
       "label": "Community Scripts catalog",
       "scope": "global",
-      "structured_result": true
+      "structured_result": true,
+      "host_operations": [
+        "cache.get",
+        "cache.set",
+        "cache.delete",
+        "cache.clear",
+        "log.write"
+      ]
     },
     {
       "id": "defaults",
@@ -110,13 +127,27 @@
       "legacy_profile_key": "community_script_defaults",
       "label": "Community Scripts CLI",
       "scope": "global",
-      "structured_result": true
+      "structured_result": true,
+      "host_operations": [
+        "cache.get",
+        "cache.set",
+        "cache.delete",
+        "cache.clear",
+        "log.write"
+      ]
     },
     {
       "id": "stack-installer",
       "label": "Stack installer",
       "scope": "global",
-      "structured_result": true
+      "structured_result": true,
+      "host_operations": [
+        "cache.get",
+        "cache.set",
+        "cache.delete",
+        "cache.clear",
+        "log.write"
+      ]
     },
     {
       "id": "cli-install",
@@ -125,7 +156,12 @@
       "scope": "global",
       "structured_result": true,
       "host_operations": [
-        "cli.ssh"
+        "cli.ssh",
+        "cache.get",
+        "cache.set",
+        "cache.delete",
+        "cache.clear",
+        "log.write"
       ]
     }
   ],

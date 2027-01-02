@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/communityscripts"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/wire"
 )
 
 func main() {
@@ -22,20 +22,21 @@ func main() {
 }
 
 func report(in io.Reader, out io.Writer, fetch func() ([]communityscripts.Script, error), enrich func(communityscripts.Script) communityscripts.Script) error {
-	var request extensions.Request
+	var request wire.Request
 	decoder := json.NewDecoder(in)
 	if err := decoder.Decode(&request); err != nil {
 		return fmt.Errorf("decode catalog request: %w", err)
 	}
+	encoder := json.NewEncoder(out)
+	installHostServices(decoder, encoder)
 	if request.ProtocolVersion == 1 && request.Action == "defaults" {
 		return editDefaults(decoder, json.NewEncoder(out), request.Input, request.DataDir)
 	}
 	if request.ProtocolVersion == 1 && request.Action == "stack-installer" {
-		var input extensions.StackRequest
+		var input wire.StackRequest
 		if err := json.Unmarshal(request.Input, &input); err != nil {
 			return err
 		}
-		encoder := json.NewEncoder(out)
 		result, err := prepareStackInstaller(input)
 		if err != nil {
 			return encoder.Encode(map[string]string{"type": "error", "message": err.Error()})
@@ -43,11 +44,10 @@ func report(in io.Reader, out io.Writer, fetch func() ([]communityscripts.Script
 		return encoder.Encode(map[string]any{"type": "result", "result": result})
 	}
 	if request.ProtocolVersion == 1 && (request.Action == "cli" || request.Action == "cli-install") {
-		var input extensions.CLIRequest
+		var input wire.CLIRequest
 		if err := json.Unmarshal(request.Input, &input); err != nil {
 			return fmt.Errorf("decode CLI request: %w", err)
 		}
-		encoder := json.NewEncoder(out)
 		if !input.Complete && (input.Command == "install") != (request.Action == "cli-install") {
 			return encoder.Encode(map[string]string{"type": "error", "message": "invalid CLI action binding"})
 		}
@@ -62,7 +62,6 @@ func report(in io.Reader, out io.Writer, fetch func() ([]communityscripts.Script
 		if err := json.Unmarshal(request.Input, &input); err != nil {
 			return fmt.Errorf("decode CLI catalog input: %w", err)
 		}
-		encoder := json.NewEncoder(out)
 		result, err := communityscripts.QueryCatalog(input)
 		if err != nil {
 			return encoder.Encode(map[string]string{"type": "error", "message": err.Error()})
@@ -72,12 +71,11 @@ func report(in io.Reader, out io.Writer, fetch func() ([]communityscripts.Script
 	if request.ProtocolVersion != 1 || (request.Action != "install" && request.Action != "install-guest") {
 		return fmt.Errorf("unsupported catalog request")
 	}
-	var input extensions.Input
+	var input wire.Input
 	if err := json.Unmarshal(request.Input, &input); err != nil {
 		return fmt.Errorf("decode search input: %w", err)
 	}
 	query := strings.TrimSpace(input.Values["query"])
-	encoder := json.NewEncoder(out)
 	failure := func(err error) error {
 		return encoder.Encode(map[string]string{"type": "error", "message": err.Error()})
 	}
@@ -115,14 +113,14 @@ func report(in io.Reader, out io.Writer, fetch func() ([]communityscripts.Script
 		if guest && !script.SupportsGuestInstall() {
 			return failure(fmt.Errorf("only tools/addon scripts can run inside an existing LXC"))
 		}
-		return encoder.Encode(extensions.Table{Title: "Community Scripts • " + script.Name, Columns: []string{"Field", "Value"}, Rows: detailRows(enrich(script)), OutputView: true})
+		return encoder.Encode(wire.Table{Title: "Community Scripts • " + script.Name, Columns: []string{"Field", "Value"}, Rows: detailRows(enrich(script)), OutputView: true})
 	}
 	query = strings.TrimSpace(query)
 	scripts, err := loadCatalog(encoder, fetch)
 	if err != nil {
 		return failure(err)
 	}
-	table := extensions.Table{
+	table := wire.Table{
 		Title:   "Community Scripts • Search",
 		Columns: []string{"Name", "Reference", "Type", "Target", "Source", "Description"},
 		Rows:    make([][]string, 0),
@@ -153,10 +151,10 @@ func catalogMatches(scripts []communityscripts.Script, query, category string, g
 var errInstalled = errors.New("installation completed")
 var errUpdated = errors.New("update command finished")
 
-func browse(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input, dataDir string, fetch func() ([]communityscripts.Script, error), enrich func(communityscripts.Script) communityscripts.Script, failure func(error) error) (result error) {
+func browse(decoder *json.Decoder, encoder *json.Encoder, input wire.Input, dataDir string, fetch func() ([]communityscripts.Script, error), enrich func(communityscripts.Script) communityscripts.Script, failure func(error) error) (result error) {
 	defer func() {
 		if errors.Is(result, errInstalled) {
-			result = encoder.Encode(extensions.Table{
+			result = encoder.Encode(wire.Table{
 				Title: "Community Scripts", Columns: []string{"Status"},
 				Rows: [][]string{{"Installation completed successfully."}}, OutputView: true,
 			})
@@ -213,7 +211,7 @@ func browse(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input
 	}
 }
 
-func browsePath(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input, dataDir string, enrich func(communityscripts.Script) communityscripts.Script) error {
+func browsePath(decoder *json.Decoder, encoder *json.Encoder, input wire.Input, dataDir string, enrich func(communityscripts.Script) communityscripts.Script) error {
 	for {
 		path, err := prompt(decoder, encoder, "path", nil, true, false, "")
 		if err != nil || path == "" {
@@ -235,7 +233,7 @@ func browsePath(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 	}
 }
 
-func browseMatches(decoder *json.Decoder, encoder *json.Encoder, matches []communityscripts.Script, enrich func(communityscripts.Script) communityscripts.Script, input extensions.Input, dataDir string) error {
+func browseMatches(decoder *json.Decoder, encoder *json.Encoder, matches []communityscripts.Script, enrich func(communityscripts.Script) communityscripts.Script, input wire.Input, dataDir string) error {
 	if len(matches) == 0 {
 		_, err := prompt(decoder, encoder, "script", nil, true, false, "No matching scripts")
 		return err
@@ -243,7 +241,7 @@ func browseMatches(decoder *json.Decoder, encoder *json.Encoder, matches []commu
 	choices := make([]string, len(matches))
 	for i, script := range matches {
 		reference, _ := catalogReference(script)
-		choices[i] = fmt.Sprintf("%d. %s [%s]", i+1, extensions.PlainText(script.Name), extensions.PlainText(reference))
+		choices[i] = fmt.Sprintf("%d. %s [%s]", i+1, wire.PlainText(script.Name), wire.PlainText(reference))
 	}
 	for {
 		selection, err := prompt(decoder, encoder, "script", choices, true, true, "")
@@ -260,7 +258,7 @@ func browseMatches(decoder *json.Decoder, encoder *json.Encoder, matches []commu
 	}
 }
 
-func previewScript(decoder *json.Decoder, encoder *json.Encoder, script communityscripts.Script, input extensions.Input, dataDir string) error {
+func previewScript(decoder *json.Decoder, encoder *json.Encoder, script communityscripts.Script, input wire.Input, dataDir string) error {
 	var text strings.Builder
 	fmt.Fprintln(&text, script.Name)
 	for _, row := range detailRows(script) {
@@ -336,13 +334,13 @@ func previewScript(decoder *json.Decoder, encoder *json.Encoder, script communit
 }
 
 func writeUpdateResult(encoder *json.Encoder) error {
-	return encoder.Encode(extensions.Table{
+	return encoder.Encode(wire.Table{
 		Title: "Community Scripts", Columns: []string{"Status"},
 		Rows: [][]string{{"Update command finished. The upstream output shows whether an update was applied."}}, OutputView: true,
 	})
 }
 
-func previewUpdate(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input) error {
+func previewUpdate(decoder *json.Decoder, encoder *json.Encoder, input wire.Input) error {
 	guest := input.Guest
 	preview := fmt.Sprintf("Target LXC: %s (ID %d)\nTarget node: %s\nConnection profile: %s\n\nRun the updater already installed in this container. Review any prompts and advisories in the SSH session.", guest.Name, guest.ID, input.Node, input.SourceProfile)
 	choice, err := prompt(decoder, encoder, "update-choice", []string{"Run update"}, true, false, preview)
@@ -364,7 +362,7 @@ func previewUpdate(decoder *json.Decoder, encoder *json.Encoder, input extension
 }
 
 func runTerminalOperation(decoder *json.Decoder, encoder *json.Encoder, id, command string) (string, error) {
-	request := map[string]any{"type": "host_request", "id": id, "operation": extensions.TargetTerminalOperation, "command": command}
+	request := map[string]any{"type": "host_request", "id": id, "operation": wire.TargetTerminalOperation, "command": command}
 	if err := encoder.Encode(request); err != nil {
 		return "", fmt.Errorf("request Community Scripts operation: %w", err)
 	}

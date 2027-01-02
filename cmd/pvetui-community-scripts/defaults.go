@@ -7,16 +7,16 @@ import (
 	"strconv"
 
 	"github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/communityscripts"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/wire"
 )
 
 func editDefaults(decoder *json.Decoder, encoder *json.Encoder, raw json.RawMessage, dataDir string) error {
-	var input extensions.Input
+	var input wire.Input
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return err
 	}
 	if len(input.Profiles) == 0 {
-		return encoder.Encode(extensions.Table{
+		return encoder.Encode(wire.Table{
 			Title: "Community Scripts Defaults", Columns: []string{"Status"},
 			Rows: [][]string{{"Create a connection profile before setting defaults."}}, OutputView: true,
 		})
@@ -59,7 +59,7 @@ func editDefaults(decoder *json.Decoder, encoder *json.Encoder, raw json.RawMess
 				err = communityscripts.SaveProfileDefaultsAt(dataDir, profile, next)
 			}
 			if err == nil {
-				return encoder.Encode(extensions.Table{
+				return encoder.Encode(wire.Table{
 					Title: "Community Scripts Defaults", Columns: []string{"Profile", "Status"},
 					Rows: [][]string{{profile, "Defaults saved."}}, OutputView: true,
 				})
@@ -78,7 +78,7 @@ func editDefaults(decoder *json.Decoder, encoder *json.Encoder, raw json.RawMess
 	}
 }
 
-func defaultsFields(defaults communityscripts.ProfileDefaults) []extensions.FormField {
+func defaultsFields(defaults communityscripts.ProfileDefaults) []wire.FormField {
 	vlan := ""
 	if defaults.VLAN != 0 {
 		vlan = strconv.Itoa(defaults.VLAN)
@@ -90,7 +90,7 @@ func defaultsFields(defaults communityscripts.ProfileDefaults) []extensions.Form
 			ssh = "Enabled"
 		}
 	}
-	return []extensions.FormField{
+	return []wire.FormField{
 		{ID: "vlan", Label: "VLAN Tag", Value: vlan},
 		{ID: "bridge", Label: "Bridge", Value: defaults.Bridge},
 		modeField("ipv4", "IPv4 Mode", defaults.IPv4, "dhcp"),
@@ -104,7 +104,7 @@ func defaultsFields(defaults communityscripts.ProfileDefaults) []extensions.Form
 	}
 }
 
-func modeField(id, label, value string, options ...string) extensions.FormField {
+func modeField(id, label, value string, options ...string) wire.FormField {
 	choices := append([]string{"Upstream default"}, options...)
 	if value == "" {
 		value = choices[0]
@@ -112,5 +112,5 @@ func modeField(id, label, value string, options ...string) extensions.FormField 
 	if !slices.Contains(choices, value) {
 		choices = append(choices, value)
 	}
-	return extensions.FormField{ID: id, Label: label, Value: value, Choices: choices}
+	return wire.FormField{ID: id, Label: label, Value: value, Choices: choices}
 }

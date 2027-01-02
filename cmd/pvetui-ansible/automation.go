@@ -14,14 +14,14 @@ import (
 	"time"
 
 	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/ansible"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/wire"
 )
 
 var errBack = errors.New("return to toolkit menu")
 
-func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input, inventory ansible.InventoryResult,
+func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input wire.Input, inventory ansible.InventoryResult,
 	settings inventorySettings, mode string, interactive bool,
-) (extensions.Table, error) {
+) (wire.Table, error) {
 	title := runPing
 	switch mode {
 	case runAdhoc, "adhoc":
@@ -35,7 +35,7 @@ func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input extension
 		if title == runPlaybook && input.Values["run-options"] != "" {
 			var previous map[string]string
 			if err := json.Unmarshal([]byte(input.Values["run-options"]), &previous); err != nil {
-				return extensions.Table{}, fmt.Errorf("decode previous playbook options: %w", err)
+				return wire.Table{}, fmt.Errorf("decode previous playbook options: %w", err)
 			}
 			previous["target"] = manualInventoryTarget
 			restoreRunFields(fields, previous)
@@ -43,12 +43,12 @@ func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input extension
 		var err error
 		values, err = promptRunOptions(decoder, encoder, "run-options", title, fields, inventory.Hosts)
 		if err != nil {
-			return extensions.Table{}, err
+			return wire.Table{}, err
 		}
 	}
 	limit, err := runLimit(values)
 	if err != nil {
-		return extensions.Table{}, err
+		return wire.Table{}, err
 	}
 	timeout := 5 * time.Minute
 	if title == runPlaybook {
@@ -57,26 +57,26 @@ func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input extension
 	if value := strings.TrimSpace(values["timeout"]); value != "" {
 		timeout, err = time.ParseDuration(value)
 		if err != nil || timeout <= 0 || timeout > 30*time.Minute {
-			return extensions.Table{}, fmt.Errorf("timeout must be a duration between zero and 30 minutes")
+			return wire.Table{}, fmt.Errorf("timeout must be a duration between zero and 30 minutes")
 		}
 	}
 	playbook := strings.TrimSpace(values["playbook"])
 	check := false
 	if title == runPlaybook {
 		if playbook == "" {
-			return extensions.Table{}, fmt.Errorf("playbook path is required")
+			return wire.Table{}, fmt.Errorf("playbook path is required")
 		}
 		info, err := os.Stat(playbook)
 		if err != nil {
-			return extensions.Table{}, fmt.Errorf("open playbook: %w", err)
+			return wire.Table{}, fmt.Errorf("open playbook: %w", err)
 		}
 		if !info.Mode().IsRegular() {
-			return extensions.Table{}, fmt.Errorf("playbook path must be a regular file")
+			return wire.Table{}, fmt.Errorf("playbook path must be a regular file")
 		}
 		if raw := values["check"]; raw != "" {
 			check, err = strconv.ParseBool(raw)
 			if err != nil {
-				return extensions.Table{}, fmt.Errorf("check mode must be true or false")
+				return wire.Table{}, fmt.Errorf("check mode must be true or false")
 			}
 		}
 	}
@@ -87,13 +87,13 @@ func runAutomation(decoder *json.Decoder, encoder *json.Encoder, input extension
 	extra := automationExtraArgs(settings, values["extra-args"])
 	terminal, err := automationTerminal(values["terminal"], extra)
 	if err != nil {
-		return extensions.Table{}, err
+		return wire.Table{}, err
 	}
 
 	if inventory.Source == ansible.InventorySourceProxmox {
 		inventory, err = resolveDynamicInventory(decoder, encoder, input.Inventory, settings, true)
 		if err != nil {
-			return extensions.Table{}, err
+			return wire.Table{}, err
 		}
 	}
 	adhoc := ansible.AdhocOptions{Pattern: "all", Module: module, ModuleArgs: values["module-args"], Limit: limit, ExtraArgs: extra}
@@ -118,7 +118,7 @@ func automationExtraArgs(settings inventorySettings, raw string) []string {
 
 func executeAutomation(decoder *json.Decoder, encoder *json.Encoder, title string, timeout time.Duration, interactive, terminal bool,
 	inventory ansible.InventoryResult, settings inventorySettings, adhoc ansible.AdhocOptions, playbookOptions ansible.PlaybookOptions,
-) (extensions.Table, error) {
+) (wire.Table, error) {
 	if terminal {
 		return terminalAutomation(decoder, encoder, title, timeout, interactive, inventory, settings, adhoc, playbookOptions)
 	}
@@ -139,7 +139,7 @@ func executeAutomation(decoder *json.Decoder, encoder *json.Encoder, title strin
 
 func runWithOutput(decoder *json.Decoder, encoder *json.Encoder, title string, timeout time.Duration, interactive bool,
 	secrets []string, run func(context.Context, ansible.OutputLineHandler) ansible.CommandResult,
-) (extensions.Table, error) {
+) (wire.Table, error) {
 	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
 	replacements := make([]string, 0, len(secrets)*2)
 	for _, secret := range secrets {
@@ -156,7 +156,7 @@ func runWithOutput(decoder *json.Decoder, encoder *json.Encoder, title string, t
 		cancel()
 	}()
 	if err := encoder.Encode(map[string]string{"type": "progress", "message": title}); err != nil {
-		return extensions.Table{}, err
+		return wire.Table{}, err
 	}
 
 	var mu sync.Mutex
@@ -165,7 +165,7 @@ func runWithOutput(decoder *json.Decoder, encoder *json.Encoder, title string, t
 		mu.Lock()
 		defer mu.Unlock()
 		if lines < 192 {
-			line = extensions.PlainText(redact(line))
+			line = wire.PlainText(redact(line))
 			if len(line) > 1024 {
 				line = line[:1024]
 			}
@@ -177,7 +177,7 @@ func runWithOutput(decoder *json.Decoder, encoder *json.Encoder, title string, t
 	}
 
 	command := run(ctx, stream)
-	result := extensions.Table{
+	result := wire.Table{
 		Title: title + " · Result", Columns: []string{"Output"}, OutputView: true, RepeatOnClose: interactive,
 		Rows: [][]string{{"Duration: " + command.Duration.Round(time.Millisecond).String()}},
 	}
@@ -196,37 +196,37 @@ func runWithOutput(decoder *json.Decoder, encoder *json.Encoder, title string, t
 	return result, nil
 }
 
-func automationForm(title string, hosts []ansible.InventoryHost, limit string) []extensions.FormField {
-	var fields []extensions.FormField
+func automationForm(title string, hosts []ansible.InventoryHost, limit string) []wire.FormField {
+	var fields []wire.FormField
 	timeout := "5m"
 	switch title {
 	case runPlaybook:
 		timeout = "20m"
-		fields = append(fields, extensions.FormField{ID: "playbook", Label: "Playbook"})
+		fields = append(fields, wire.FormField{ID: "playbook", Label: "Playbook"})
 	case runPing, runAdhoc:
 		module := "command"
 		if title == runPing {
 			module = "ping"
 		}
-		fields = append(fields, extensions.FormField{ID: "module", Label: "Module", Value: module},
-			extensions.FormField{ID: "module-args", Label: "Module Args"})
+		fields = append(fields, wire.FormField{ID: "module", Label: "Module", Value: module},
+			wire.FormField{ID: "module-args", Label: "Module Args"})
 	}
 	fields = append(fields, targetingFields(hosts, limit)...)
 	if title == bootstrapAccess {
 		fields = append(fields, boolSetting("check", "Dry Run (--check)", true),
-			extensions.FormField{ID: "timeout", Label: "Timeout", Value: timeout},
-			extensions.FormField{ID: "extra-args", Label: "Extra Args"})
+			wire.FormField{ID: "timeout", Label: "Timeout", Value: timeout},
+			wire.FormField{ID: "extra-args", Label: "Extra Args"})
 	} else {
-		fields = append(fields, extensions.FormField{ID: "extra-args", Label: "Extra Args"})
+		fields = append(fields, wire.FormField{ID: "extra-args", Label: "Extra Args"})
 		if title == runPlaybook {
 			fields = append(fields, boolSetting("check", "Check Mode", false))
 		}
-		fields = append(fields, extensions.FormField{ID: "timeout", Label: "Timeout", Value: timeout})
+		fields = append(fields, wire.FormField{ID: "timeout", Label: "Timeout", Value: timeout})
 	}
-	return append(fields, extensions.FormField{ID: "terminal", Label: "Terminal", Value: "auto", Choices: []string{"auto", "true", "false"}})
+	return append(fields, wire.FormField{ID: "terminal", Label: "Terminal", Value: "auto", Choices: []string{"auto", "true", "false"}})
 }
 
-func targetingFields(hosts []ansible.InventoryHost, limit string) []extensions.FormField {
+func targetingFields(hosts []ansible.InventoryHost, limit string) []wire.FormField {
 	scopes := []string{"all", "nodes", "guests"}
 	scopeLimits := map[string]string{"all": "all", "nodes": "proxmox_nodes", "guests": "proxmox_guests"}
 	scope := "all"
@@ -261,7 +261,7 @@ func targetingFields(hosts []ansible.InventoryHost, limit string) []extensions.F
 			fills[label] = extras[label]
 		}
 	}
-	return []extensions.FormField{
+	return []wire.FormField{
 		{ID: "scope", Label: "Scope", Value: scope, Choices: scopes, FillField: "limit", FillValues: scopeLimits},
 		{ID: "limit", Label: "Limit", Value: limit},
 		{ID: "target", Label: "Target", Value: manualInventoryTarget, Choices: targets, FillField: "limit", FillValues: fills, SubmitChoice: search},
@@ -270,7 +270,7 @@ func targetingFields(hosts []ansible.InventoryHost, limit string) []extensions.F
 
 const manualInventoryTarget = "(manual/custom)"
 
-func promptRunOptions(decoder *json.Decoder, encoder *json.Encoder, field, title string, fields []extensions.FormField, hosts []ansible.InventoryHost) (map[string]string, error) {
+func promptRunOptions(decoder *json.Decoder, encoder *json.Encoder, field, title string, fields []wire.FormField, hosts []ansible.InventoryHost) (map[string]string, error) {
 	for {
 		values, err := promptForm(decoder, encoder, field, title, "Run", fields)
 		if err != nil {
@@ -299,7 +299,7 @@ func promptRunOptions(decoder *json.Decoder, encoder *json.Encoder, field, title
 	}
 }
 
-func restoreRunFields(fields []extensions.FormField, values map[string]string) {
+func restoreRunFields(fields []wire.FormField, values map[string]string) {
 	for i := range fields {
 		field := &fields[i]
 		if value, ok := values[field.ID]; ok && (len(field.Choices) == 0 || slices.Contains(field.Choices, value)) {
@@ -372,7 +372,7 @@ func runLimit(values map[string]string) (string, error) {
 	}
 }
 
-func defaultLimit(inventory *extensions.Inventory, hosts []ansible.InventoryHost, mode string) string {
+func defaultLimit(inventory *wire.Inventory, hosts []ansible.InventoryHost, mode string) string {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case "none":
 		return ""

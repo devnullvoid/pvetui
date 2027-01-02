@@ -2,7 +2,6 @@ package components
 
 import (
 	"context"
-	"os"
 	"strings"
 
 	"github.com/gdamore/tcell/v2"
@@ -27,7 +26,7 @@ type pluginPackageMenu struct {
 func (a *App) showManagePluginsDialog() {
 	menu := &pluginPackageMenu{
 		app: a, previous: a.GetFocus(), root: extensions.Directory(),
-		registry: extensions.NewRegistryClient(nil), registryURL: os.Getenv("PVETUI_PLUGIN_REGISTRY"),
+		registry: extensions.NewRegistryClient(nil), registryURL: extensions.ResolveRegistryURL(a.Config().Plugins.Registry),
 	}
 	menu.home()
 }

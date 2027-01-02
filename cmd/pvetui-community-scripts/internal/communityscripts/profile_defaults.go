@@ -9,8 +9,6 @@ import (
 	"strings"
 
 	"golang.org/x/crypto/ssh"
-
-	"github.com/devnullvoid/pvetui/internal/config"
 )
 
 // ProfileInstallEnv adds profile defaults not replaced by explicit installer overrides.
@@ -66,7 +64,7 @@ func ProfileInstallEnv(defaults ProfileDefaults, overrides []EnvOverride) ([]Env
 		add("var_ssh", value)
 	}
 	if defaults.SSHPublicKeyFile != "" && !explicit["var_ssh_authorized_key"] {
-		path := config.ExpandHomePath(defaults.SSHPublicKeyFile)
+		path := expandHomePath(defaults.SSHPublicKeyFile)
 		if !strings.HasSuffix(path, ".pub") {
 			return nil, false, fmt.Errorf("community script SSH public key file must end in .pub")
 		}

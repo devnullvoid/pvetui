@@ -5,12 +5,11 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/devnullvoid/pvetui/internal/cache"
 	"github.com/stretchr/testify/require"
 )
 
 func TestEnrichScriptDetails(t *testing.T) {
-	c := cache.NewMemoryCache()
+	c := NewMemoryCache()
 	t.Cleanup(func() { require.NoError(t, c.Close()) })
 	script, err := ParseRepositoryScript("ct/example")
 	require.NoError(t, err)
@@ -46,7 +45,7 @@ func TestEnrichScriptDetails(t *testing.T) {
 }
 
 func TestLookupUnlistedDevelopmentScript(t *testing.T) {
-	c := cache.NewMemoryCache()
+	c := NewMemoryCache()
 	t.Cleanup(func() { require.NoError(t, c.Close()) })
 	var calls int
 	fetch := func(endpoint string, dest any) error {

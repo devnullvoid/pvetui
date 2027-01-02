@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/devnullvoid/pvetui/pkg/api"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/wire"
 	"gopkg.in/yaml.v3"
 )
 
@@ -72,7 +72,7 @@ type CommunityProxmoxOptions struct {
 }
 
 // BuildInventoryWithFormat renders an inventory in the requested format.
-func BuildInventoryWithFormat(nodes []*api.Node, guests []*api.VM, defaults InventoryDefaults, format string) InventoryResult {
+func BuildInventoryWithFormat(nodes []wire.Node, guests []wire.Guest, defaults InventoryDefaults, format string) InventoryResult {
 	format = NormalizeInventoryFormat(format)
 	style := NormalizeInventoryStyle(defaults.Style)
 
@@ -87,10 +87,6 @@ func BuildInventoryWithFormat(nodes []*api.Node, guests []*api.VM, defaults Inve
 	}
 
 	for _, node := range nodes {
-		if node == nil {
-			continue
-		}
-
 		target := chooseHostTarget(node.IP, node.Name)
 		if target == "" {
 			continue
@@ -131,9 +127,6 @@ func BuildInventoryWithFormat(nodes []*api.Node, guests []*api.VM, defaults Inve
 	}
 
 	for _, guest := range guests {
-		if guest == nil {
-			continue
-		}
 		if guest.Template {
 			continue
 		}
@@ -186,12 +179,12 @@ func BuildInventoryWithFormat(nodes []*api.Node, guests []*api.VM, defaults Inve
 			}
 		}
 		switch guest.Type {
-		case api.VMTypeQemu:
+		case "qemu":
 			groupNames = append(groupNames, "qemu")
-		case api.VMTypeLXC:
+		case "lxc":
 			groupNames = append(groupNames, "lxc")
 		}
-		if strings.EqualFold(guest.Status, api.VMStatusRunning) {
+		if strings.EqualFold(guest.Status, "running") {
 			groupNames = append(groupNames, "running")
 		} else {
 			groupNames = append(groupNames, "stopped")

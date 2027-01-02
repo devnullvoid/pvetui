@@ -6,11 +6,11 @@ import (
 	"strings"
 
 	cs "github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/communityscripts"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/wire"
 )
 
-func runInstallerCLI(decoder *json.Decoder, encoder *json.Encoder, req extensions.CLIRequest, dataDir string) (extensions.CLIResult, error) {
-	var result extensions.CLIResult
+func runInstallerCLI(decoder *json.Decoder, encoder *json.Encoder, req wire.CLIRequest, dataDir string) (wire.CLIResult, error) {
+	var result wire.CLIResult
 	target := req.Target
 	if target == nil || target.SSHUser == "" {
 		return result, fmt.Errorf("SSH user not configured; set ssh_user in config or use --ssh-user")

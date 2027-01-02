@@ -14,7 +14,7 @@ import (
 func loadPluginRegistry(cmd *cobra.Command, registry *extensions.RegistryClient) (extensions.RegistryIndex, error) {
 	indexURL, _ := cmd.Flags().GetString("registry")
 	if indexURL == "" {
-		indexURL = os.Getenv("PVETUI_PLUGIN_REGISTRY")
+		indexURL = extensions.ResolveRegistryURL(pluginRegistrationConfig(os.Args[1:]).Plugins.Registry)
 	}
 	if indexURL == "" {
 		return extensions.RegistryIndex{}, fmt.Errorf("set --registry or PVETUI_PLUGIN_REGISTRY to an HTTPS registry index")

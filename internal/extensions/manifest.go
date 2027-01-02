@@ -243,6 +243,15 @@ func ReadManifest(dir string) (Manifest, error) {
 				}
 				continue
 			}
+			if operation == SettingsProtectOperation || operation == SettingsUnprotectOperation {
+				if action.StructuredResult {
+					return Manifest{}, fmt.Errorf("%s requires a table action", operation)
+				}
+				continue
+			}
+			if isSharedHostServiceOperation(operation) {
+				continue
+			}
 
 			if operation != "node.guests" && operation != targetExecOperation && operation != promptOperation {
 				return Manifest{}, fmt.Errorf("unsupported host operation %q", operation)
@@ -263,7 +272,8 @@ func ReadManifest(dir string) (Manifest, error) {
 
 	for source, id := range manifest.StackInstallers {
 		action, err := manifest.FindAction(id)
-		if source != "community_script" || err != nil || action.Scope != "global" || !action.StructuredResult || len(action.HostOperations) != 0 {
+		if source != "community_script" || err != nil || action.Scope != "global" || !action.StructuredResult ||
+			slices.ContainsFunc(action.HostOperations, func(operation string) bool { return !isSharedHostServiceOperation(operation) }) {
 			return Manifest{}, fmt.Errorf("invalid stack installer declaration for %q", source)
 		}
 	}

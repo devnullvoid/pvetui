@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/ansible"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/wire"
 )
 
 func automationTerminal(mode string, args []string) (bool, error) {
@@ -42,7 +42,7 @@ func automationTerminal(mode string, args []string) (bool, error) {
 
 func terminalAutomation(decoder *json.Decoder, encoder *json.Encoder, title string, timeout time.Duration, interactive bool,
 	inventory ansible.InventoryResult, settings inventorySettings, adhoc ansible.AdhocOptions, playbook ansible.PlaybookOptions,
-) (extensions.Table, error) {
+) (wire.Table, error) {
 	var (
 		args    []string
 		cleanup func()
@@ -56,29 +56,29 @@ func terminalAutomation(decoder *json.Decoder, encoder *json.Encoder, title stri
 		args, cleanup, err = ansible.PrepareAdhocInventory(inventory, adhoc)
 	}
 	if err != nil {
-		return extensions.Table{}, err
+		return wire.Table{}, err
 	}
 	defer cleanup()
 	env := make(map[string]string, len(settings.Env)+len(inventory.Env))
 	maps.Copy(env, settings.Env)
 	maps.Copy(env, inventory.Env)
-	request := extensions.LocalTerminalRequest{
+	request := wire.LocalTerminalRequest{
 		Executable: executable, Args: args, Env: env, TimeoutMS: max(1, timeout.Milliseconds()),
 	}
 	if err := encoder.Encode(map[string]any{
-		"type": "host_request", "operation": extensions.LocalTerminalOperation, "id": "terminal", "terminal": request,
+		"type": "host_request", "operation": wire.LocalTerminalOperation, "id": "terminal", "terminal": request,
 	}); err != nil {
-		return extensions.Table{}, err
+		return wire.Table{}, err
 	}
-	var status extensions.LocalTerminalResult
+	var status wire.LocalTerminalResult
 	if err := readToolkitResponse(decoder, "terminal", &status); err != nil {
-		return extensions.Table{}, err
+		return wire.Table{}, err
 	}
 	rows := [][]string{{fmt.Sprintf("Exit code: %d", status.ExitCode)}}
 	if status.Failure != "" {
 		rows = append(rows, []string{status.Failure})
 	}
-	return extensions.Table{
+	return wire.Table{
 		Title: title + " · Terminal Result", Columns: []string{"Status"}, Rows: rows,
 		OutputView: true, RepeatOnClose: interactive, CommandFailed: status.ExitCode != 0,
 	}, nil

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-guest-insights/internal/wire"
 )
 
 func TestReportExcludesTemplates(t *testing.T) {
@@ -20,7 +20,7 @@ func TestReportExcludesTemplates(t *testing.T) {
 	for _, want := range []string{"progress", "host_request", "result"} {
 		var frame struct {
 			Type   string
-			Result extensions.Table
+			Result wire.Table
 		}
 		if err := decoder.Decode(&frame); err != nil || frame.Type != want {
 			t.Fatalf("wanted %s frame, got %+v, %v", want, frame, err)

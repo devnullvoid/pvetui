@@ -39,4 +39,4 @@ Use one package manager behind the TUI plugin manager and the CLI. Keep `pvetui 
 
 The first release candidate passed native validation for package discovery, CLI and TUI behavior, settings and data retention on upgrade, preview focus behavior, home-relative paths, and Ansible form behavior on Linux, macOS, and Windows.
 
-Automatic updates and dependency resolution are outside the initial rollout.
+Automatic upgrades of already-installed plugin versions and dependency resolution are outside the initial rollout; auto-install of missing IDs in `plugins.enabled` is handled by the host as described in the [plugin API guide](EXTERNAL_PLUGIN_API.md#registry-index).

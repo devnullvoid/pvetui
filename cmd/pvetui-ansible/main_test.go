@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/wire"
 )
 
 func TestToolkitExportsProjectedInventory(t *testing.T) {
@@ -21,10 +21,10 @@ func TestToolkitExportsProjectedInventory(t *testing.T) {
 	if err := os.WriteFile(path, []byte("old inventory"), 0o644); err != nil { // #nosec G306 -- Non-sensitive test fixture.
 		t.Fatal(err)
 	}
-	payload, err := json.Marshal(extensions.Input{
-		Inventory: &extensions.Inventory{
-			Nodes: []extensions.Node{{Name: "pve", IP: "192.0.2.1", Online: true, SourceProfile: "lab"}},
-			Guests: []extensions.Guest{
+	payload, err := json.Marshal(wire.Input{
+		Inventory: &wire.Inventory{
+			Nodes: []wire.Node{{Name: "pve", IP: "192.0.2.1", Online: true, SourceProfile: "lab"}},
+			Guests: []wire.Guest{
 				{ID: 101, Name: "demo", Node: "pve", SourceProfile: "lab", Type: "lxc", Status: "running", Tags: "infra"},
 				{ID: 102, Name: "template", Node: "pve", Type: "qemu", Template: true},
 			},
@@ -35,7 +35,7 @@ func TestToolkitExportsProjectedInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	var in, out bytes.Buffer
-	if err := json.NewEncoder(&in).Encode(extensions.Request{ProtocolVersion: 1, Action: "toolkit", DataDir: dir, Input: payload}); err != nil {
+	if err := json.NewEncoder(&in).Encode(wire.Request{ProtocolVersion: 1, Action: "toolkit", DataDir: dir, Input: payload}); err != nil {
 		t.Fatal(err)
 	}
 	in.WriteString("{\"type\":\"host_response\",\"id\":\"legacy\",\"result\":\"\"}\n")
@@ -47,7 +47,7 @@ func TestToolkitExportsProjectedInventory(t *testing.T) {
 	if err := decoder.Decode(&hostRequest); err != nil {
 		t.Fatal(err)
 	}
-	var result extensions.Table
+	var result wire.Table
 	if err := decoder.Decode(&result); err != nil || len(result.Rows) != 1 || result.Rows[0][0] != "Inventory saved to "+path {
 		t.Fatalf("unexpected export response: %+v (%v)", result, err)
 	}

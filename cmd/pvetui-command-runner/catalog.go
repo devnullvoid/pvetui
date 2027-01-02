@@ -6,11 +6,10 @@ import (
 	"slices"
 
 	commandrunner "github.com/devnullvoid/pvetui/cmd/pvetui-command-runner/internal/command-runner"
-	"github.com/devnullvoid/pvetui/internal/extensions"
-	"github.com/devnullvoid/pvetui/pkg/api"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-command-runner/internal/wire"
 )
 
-func commandNames(input extensions.Input, scope string) ([]string, error) {
+func commandNames(input wire.Input, scope string) ([]string, error) {
 	validator := commandrunner.NewValidator(commandrunner.DefaultConfig())
 	var names []string
 	switch scope {
@@ -24,9 +23,9 @@ func commandNames(input extensions.Input, scope string) ([]string, error) {
 			return nil, fmt.Errorf("command catalog requires a non-template guest")
 		}
 		switch input.Guest.Type {
-		case api.VMTypeLXC:
+		case "lxc":
 			names = validator.GetAllowedCommands(commandrunner.TargetContainer)
-		case api.VMTypeQemu:
+		case "qemu":
 			names = validator.GetAllowedVMCommands(input.Guest.OSType)
 		}
 	default:
@@ -38,7 +37,7 @@ func commandNames(input extensions.Input, scope string) ([]string, error) {
 
 var safeCommandParameter = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.@:-]{0,254}$`)
 
-func approvedCommand(input extensions.Input, scope string) (string, error) {
+func approvedCommand(input wire.Input, scope string) (string, error) {
 	names, err := commandNames(input, scope)
 	if err != nil {
 		return "", err
@@ -63,7 +62,7 @@ func approvedCommand(input extensions.Input, scope string) (string, error) {
 
 const customCommandChoice = "Custom Command…"
 
-func selectedCommand(input extensions.Input, scope string, saved map[string]string) (string, bool, error) {
+func selectedCommand(input wire.Input, scope string, saved map[string]string) (string, bool, error) {
 	if command, ok := saved[input.Values["command"]]; ok {
 		if input.Values["parameter"] != "" || input.Values["custom-command"] != "" {
 			return "", false, fmt.Errorf("saved commands do not accept additional input")

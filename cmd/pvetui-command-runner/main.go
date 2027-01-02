@@ -10,7 +10,7 @@ import (
 	"slices"
 
 	commandrunner "github.com/devnullvoid/pvetui/cmd/pvetui-command-runner/internal/command-runner"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-command-runner/internal/wire"
 )
 
 func main() {
@@ -23,14 +23,14 @@ func main() {
 func report(in io.Reader, out io.Writer) error {
 	decoder := json.NewDecoder(in)
 	encoder := json.NewEncoder(out)
-	var request extensions.Request
+	var request wire.Request
 	if err := decoder.Decode(&request); err != nil {
 		return fmt.Errorf("decode plugin request: %w", err)
 	}
 	if request.ProtocolVersion != 1 {
 		return fmt.Errorf("unsupported command runner request")
 	}
-	var input extensions.Input
+	var input wire.Input
 	if err := json.Unmarshal(request.Input, &input); err != nil {
 		return fmt.Errorf("decode command runner input: %w", err)
 	}
@@ -95,8 +95,8 @@ func report(in io.Reader, out io.Writer) error {
 			title = fmt.Sprintf("guest %d (%s)", input.Guest.ID, input.Node)
 		}
 		storage := savedCommandDir(request.DataDir, target)
-		call := func(action, command string) extensions.ActionCall {
-			return extensions.ActionCall{Action: action, Values: map[string]string{"target": target, "command": command}}
+		call := func(action, command string) wire.ActionCall {
+			return wire.ActionCall{Action: action, Values: map[string]string{"target": target, "command": command}}
 		}
 		command := input.Values["command"]
 		interactive := command == ""
@@ -117,7 +117,7 @@ func report(in io.Reader, out io.Writer) error {
 				for _, name := range names {
 					descriptions[name] = commandrunner.GetCommandDescription(name)
 				}
-				deletes := make(map[string]extensions.ActionCall, len(saved))
+				deletes := make(map[string]wire.ActionCall, len(saved))
 				for id, line := range saved {
 					descriptions[id] = "Saved custom command"
 					deletes[id] = call("delete-command", line)
@@ -169,9 +169,9 @@ func report(in io.Reader, out io.Writer) error {
 			if !interactive {
 				return failure(err)
 			}
-			return encoder.Encode(extensions.Table{Title: "Command Runner • Error", Columns: []string{"Message"}, Rows: [][]string{{err.Error()}}, RepeatOnClose: true, OutputView: true})
+			return encoder.Encode(wire.Table{Title: "Command Runner • Error", Columns: []string{"Message"}, Rows: [][]string{{err.Error()}}, RepeatOnClose: true, OutputView: true})
 		}
-		result := extensions.Table{Title: "Command Runner • Result", Columns: []string{"Stream", "Output"}, Rows: rows, RepeatOnClose: interactive, OutputView: true}
+		result := wire.Table{Title: "Command Runner • Result", Columns: []string{"Stream", "Output"}, Rows: rows, RepeatOnClose: interactive, OutputView: true}
 		if interactive && storage != "" && command == customCommandChoice &&
 			slices.ContainsFunc(rows, func(row []string) bool { return slices.Equal(row, []string{"Exit code", "0"}) }) &&
 			!slices.ContainsFunc(rows, func(row []string) bool { return len(row) > 0 && row[0] == "Error" }) {

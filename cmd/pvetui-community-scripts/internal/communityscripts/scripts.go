@@ -10,12 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
-
-	"github.com/devnullvoid/pvetui/internal/cache"
-	"github.com/devnullvoid/pvetui/internal/logger"
-	"github.com/devnullvoid/pvetui/pkg/api/interfaces"
 )
 
 // Endpoints for the upstream Community Scripts repositories.
@@ -91,34 +86,7 @@ var allowedEnvOverrideNames = map[string]struct{}{
 	"var_docker_socket": {}, "var_docker_compose": {}, "var_docker_lxcfs": {}, "var_external_installer": {},
 }
 
-// Scripts logger instance.
-var (
-	scriptsLogger     interfaces.Logger
-	scriptsLoggerOnce sync.Once
-	pluginCache       cache.Cache
-	pluginCacheOnce   sync.Once
-)
-
 var htmlTagPattern = regexp.MustCompile(`<[^>]+>`)
-
-// getScriptsLogger returns the scripts logger, initializing it if necessary.
-func getScriptsLogger() interfaces.Logger {
-	scriptsLoggerOnce.Do(func() {
-		// Use the global logger system for unified logging
-		scriptsLogger = logger.GetPackageLogger("scripts")
-	})
-
-	return scriptsLogger
-}
-
-// getPluginCache returns a cache instance dedicated to the community scripts plugin.
-func getPluginCache() cache.Cache {
-	pluginCacheOnce.Do(func() {
-		pluginCache = cache.GetNamespacedCache("communityscripts")
-	})
-
-	return pluginCache
-}
 
 func validateMetadataURL(rawURL string) (string, error) {
 	parsed, err := url.Parse(rawURL)
@@ -323,7 +291,7 @@ func FetchScripts() ([]Script, error) {
 	return fetchScripts(getPluginCache(), fetchMetadata)
 }
 
-func fetchScripts(c cache.Cache, fetch func(string, any) error) ([]Script, error) {
+func fetchScripts(c Cache, fetch func(string, any) error) ([]Script, error) {
 	var cachedScripts []Script
 	found, err := c.Get(ScriptListCacheKey, &cachedScripts)
 	if err != nil {

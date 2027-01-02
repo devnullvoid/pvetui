@@ -11,12 +11,11 @@ import (
 	"strings"
 
 	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/ansible"
-	"github.com/devnullvoid/pvetui/internal/config"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/wire"
 	"gopkg.in/yaml.v3"
 )
 
-func readInventorySettings(dir, legacy string) (inventorySettings, error) {
+func readInventorySettings(decoder *json.Decoder, encoder *json.Encoder, dir, legacy string) (inventorySettings, error) {
 	defaults := inventorySettings{
 		InventoryFormat: ansible.InventoryFormatYAML,
 		Bootstrap: ansible.BootstrapConfig{
@@ -39,7 +38,7 @@ func readInventorySettings(dir, legacy string) (inventorySettings, error) {
 	if combined == nil {
 		combined = make(map[string]any)
 	}
-	if err := openOwnedSecrets(dir, owned); err != nil {
+	if err := openOwnedSecrets(decoder, encoder, dir, owned); err != nil {
 		return settings, err
 	}
 	if bootstrap, ok := owned["bootstrap"].(map[string]any); ok && len(bootstrap) != 0 {
@@ -74,8 +73,8 @@ func readInventorySettings(dir, legacy string) (inventorySettings, error) {
 	if settings.Bootstrap.Parallelism <= 0 {
 		settings.Bootstrap.Parallelism = defaults.Bootstrap.Parallelism
 	}
-	settings.SSHPrivateKeyFile = config.ExpandHomePath(strings.TrimSpace(settings.SSHPrivateKeyFile))
-	settings.Bootstrap.SSHPublicKeyFile = config.ExpandHomePath(strings.TrimSpace(settings.Bootstrap.SSHPublicKeyFile))
+	settings.SSHPrivateKeyFile = expandHomePath(strings.TrimSpace(settings.SSHPrivateKeyFile))
+	settings.Bootstrap.SSHPublicKeyFile = expandHomePath(strings.TrimSpace(settings.Bootstrap.SSHPublicKeyFile))
 	return settings, nil
 }
 
@@ -100,7 +99,7 @@ func editSettings(decoder *json.Decoder, encoder *json.Encoder, dataDir string, 
 	if !slices.Contains(limits, limitMode) {
 		limitMode = "selection"
 	}
-	fields := []extensions.FormField{
+	fields := []wire.FormField{
 		{ID: "source", Label: "Inventory Source", Value: ansible.NormalizeInventorySource(settings.InventorySource),
 			Choices: []string{ansible.InventorySourcePvetui, ansible.InventorySourceProxmox}},
 		{ID: "format", Label: "Inventory Format", Value: ansible.NormalizeInventoryFormat(settings.InventoryFormat),
@@ -144,7 +143,7 @@ func editSettings(decoder *json.Decoder, encoder *json.Encoder, dataDir string, 
 		}
 	}
 	if raw, ok := values["extra-args"]; ok {
-		if err := protectSetting(dataDir, existing, "extra_args", append([]string{}, strings.Fields(raw)...)); err != nil {
+		if err := protectSetting(decoder, encoder, dataDir, existing, "extra_args", append([]string{}, strings.Fields(raw)...)); err != nil {
 			return false, err
 		}
 	}
@@ -153,7 +152,7 @@ func editSettings(decoder *json.Decoder, encoder *json.Encoder, dataDir string, 
 		if err != nil {
 			return false, fmt.Errorf("invalid inventory variables: %w", err)
 		}
-		if err := protectSetting(dataDir, existing, "inventory_vars", vars); err != nil {
+		if err := protectSetting(decoder, encoder, dataDir, existing, "inventory_vars", vars); err != nil {
 			return false, err
 		}
 	}
@@ -162,21 +161,21 @@ func editSettings(decoder *json.Decoder, encoder *json.Encoder, dataDir string, 
 		if err != nil {
 			return false, fmt.Errorf("invalid environment variables: %w", err)
 		}
-		if err := protectSetting(dataDir, existing, "env", vars); err != nil {
+		if err := protectSetting(decoder, encoder, dataDir, existing, "env", vars); err != nil {
 			return false, err
 		}
 	}
-	if err := setPassword(dataDir, existing, "default_password", values); err != nil {
+	if err := setPassword(decoder, encoder, dataDir, existing, "default_password", values); err != nil {
 		return false, err
 	}
 	return saveSettings(path, existing)
 }
 
-func promptSettings(decoder *json.Decoder, encoder *json.Encoder, field string, fields []extensions.FormField) (map[string]string, error) {
+func promptSettings(decoder *json.Decoder, encoder *json.Encoder, field string, fields []wire.FormField) (map[string]string, error) {
 	return promptForm(decoder, encoder, field, "", "Save", fields)
 }
 
-func promptForm(decoder *json.Decoder, encoder *json.Encoder, field, title, submit string, fields []extensions.FormField) (map[string]string, error) {
+func promptForm(decoder *json.Decoder, encoder *json.Encoder, field, title, submit string, fields []wire.FormField) (map[string]string, error) {
 	reply, err := toolkitPrompt(decoder, encoder, field, map[string]any{"title": title, "form": fields, "submit_label": submit, "allow_back": true})
 	if err != nil || reply == "" {
 		return nil, err
@@ -188,8 +187,8 @@ func promptForm(decoder *json.Decoder, encoder *json.Encoder, field, title, subm
 	return values, nil
 }
 
-func boolSetting(id, label string, enabled bool) extensions.FormField {
-	return extensions.FormField{ID: id, Label: label, Value: strconv.FormatBool(enabled), Checkbox: true}
+func boolSetting(id, label string, enabled bool) wire.FormField {
+	return wire.FormField{ID: id, Label: label, Value: strconv.FormatBool(enabled), Checkbox: true}
 }
 
 func inventoryVarsYAML(vars map[string]string) string {
@@ -216,7 +215,7 @@ func parseSettingMap(raw string) (map[string]string, error) {
 	return values, nil
 }
 
-func setPassword(dir string, section map[string]any, key string, values map[string]string) error {
+func setPassword(decoder *json.Decoder, encoder *json.Encoder, dir string, section map[string]any, key string, values map[string]string) error {
 	password := strings.TrimSpace(values["password"])
 	if values["clear-password"] == "true" {
 		if password != "" {
@@ -225,17 +224,30 @@ func setPassword(dir string, section map[string]any, key string, values map[stri
 		delete(section, key+"_protected")
 		section[key] = ""
 	} else if password != "" {
-		return protectSetting(dir, section, key, password)
+		return protectSetting(decoder, encoder, dir, section, key, password)
 	}
 	return nil
 }
 
-func protectSetting(dir string, fields map[string]any, key string, value any) error {
+func hostSettingOperation(decoder *json.Decoder, encoder *json.Encoder, id, operation, value string) (string, error) {
+	request := map[string]any{"type": "host_request", "id": id, "operation": operation, "value": value}
+	if err := encoder.Encode(request); err != nil {
+		return "", fmt.Errorf("send %s request: %w", operation, err)
+	}
+	var result string
+	if err := readToolkitResponse(decoder, id, &result); err != nil {
+		return "", err
+	}
+	return result, nil
+}
+
+func protectSetting(decoder *json.Decoder, encoder *json.Encoder, dir string, fields map[string]any, key string, value any) error {
+	_ = dir
 	encoded, err := json.Marshal(value)
 	if err != nil {
 		return fmt.Errorf("encode %s setting: %w", key, err)
 	}
-	protected, err := config.EncryptFieldAt(filepath.Join(dir, "keys"), string(encoded))
+	protected, err := hostSettingOperation(decoder, encoder, "protect-"+key, wire.SettingsProtectOperation, string(encoded))
 	if err != nil {
 		return fmt.Errorf("protect %s setting: %w", key, err)
 	}
@@ -244,12 +256,19 @@ func protectSetting(dir string, fields map[string]any, key string, value any) er
 	return nil
 }
 
-func openOwnedSecrets(dir string, owned map[string]any) error {
-	keyDir := filepath.Join(dir, "keys")
+func openOwnedSecrets(decoder *json.Decoder, encoder *json.Encoder, dir string, owned map[string]any) error {
+	_ = dir
 	bootstrap, _ := owned["bootstrap"].(map[string]any)
-	for key, fields := range map[string]map[string]any{
-		"default_password": owned, "password": bootstrap, "env": owned, "inventory_vars": owned, "extra_args": owned,
+	for _, item := range []struct {
+		key    string
+		fields map[string]any
+	}{
+		{"default_password", owned}, {"password", bootstrap}, {"env", owned}, {"inventory_vars", owned}, {"extra_args", owned},
 	} {
+		key, fields := item.key, item.fields
+		if fields == nil {
+			continue
+		}
 		if _, manual := fields[key]; manual {
 			continue
 		}
@@ -257,7 +276,7 @@ func openOwnedSecrets(dir string, owned map[string]any) error {
 		if !ok {
 			continue
 		}
-		text, err := config.DecryptFieldAt(keyDir, protected)
+		text, err := hostSettingOperation(decoder, encoder, "unprotect-"+key, wire.SettingsUnprotectOperation, protected)
 		if err != nil {
 			return fmt.Errorf("open %s setting: %w", key, err)
 		}

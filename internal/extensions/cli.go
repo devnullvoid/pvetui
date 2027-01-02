@@ -113,8 +113,19 @@ func (m Manifest) validateCLI() error {
 			}
 		}
 		action, err := m.FindAction(command.Action)
-		if err != nil || !action.StructuredResult || action.Scope != "global" || slices.ContainsFunc(action.HostOperations, func(op string) bool { return op != CLISSHOperation || command.TargetGuestType == "" }) {
+		if err != nil || !action.StructuredResult || action.Scope != "global" {
 			return fmt.Errorf("CLI command %q requires a structured global action", command.Name)
+		}
+		for _, operation := range action.HostOperations {
+			if operation == CLISSHOperation {
+				if command.TargetGuestType == "" {
+					return fmt.Errorf("CLI command %q requires a target guest type for %s", command.Name, operation)
+				}
+				continue
+			}
+			if !isSharedHostServiceOperation(operation) {
+				return fmt.Errorf("CLI command %q cannot request host operation %q", command.Name, operation)
+			}
 		}
 	}
 	return nil
@@ -135,6 +146,9 @@ type CLISSHResult struct {
 func RunCLI(ctx context.Context, dir string, action Action, request CLIRequest, result *CLIResult, progress func(string), ssh func(context.Context, string, bool) (CLISSHResult, error)) error {
 	called := false
 	return run(ctx, dir, action, request, result, progress, func(ctx context.Context, event pluginEvent) (any, error) {
+		if value, handled, err := runHostService(dir, action, event); handled {
+			return value, err
+		}
 		if event.Operation != CLISSHOperation || !slices.Contains(action.HostOperations, CLISSHOperation) || ssh == nil || request.Complete {
 			return nil, fmt.Errorf("CLI host operation unavailable")
 		}

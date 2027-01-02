@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/ansible"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/wire"
 )
 
 func editBootstrapSettings(decoder *json.Decoder, encoder *json.Encoder, dir string, settings ansible.BootstrapConfig) (bool, error) {
@@ -17,7 +17,7 @@ func editBootstrapSettings(decoder *json.Decoder, encoder *json.Encoder, dir str
 	if settings.UID > 0 {
 		uid = strconv.Itoa(settings.UID)
 	}
-	fields := []extensions.FormField{
+	fields := []wire.FormField{
 		boolSetting("enabled", "Enabled", settings.Enabled),
 		{ID: "username", Label: "Username", Value: settings.Username},
 		{ID: "uid", Label: "UID", Value: uid},
@@ -49,14 +49,14 @@ func editBootstrapSettings(decoder *json.Decoder, encoder *json.Encoder, dir str
 	if bootstrap == nil {
 		bootstrap = make(map[string]any)
 	}
-	if err := updateBootstrapSettings(dir, bootstrap, values, settings.Password); err != nil {
+	if err := updateBootstrapSettings(decoder, encoder, dir, bootstrap, values, settings.Password); err != nil {
 		return false, err
 	}
 	owned["bootstrap"] = bootstrap
 	return saveSettings(path, owned)
 }
 
-func updateBootstrapSettings(dir string, bootstrap map[string]any, values map[string]string, currentPassword string) error {
+func updateBootstrapSettings(decoder *json.Decoder, encoder *json.Encoder, dir string, bootstrap map[string]any, values map[string]string, currentPassword string) error {
 	if strings.TrimSpace(values["username"]) == "" {
 		return fmt.Errorf("bootstrap username is required")
 	}
@@ -98,5 +98,5 @@ func updateBootstrapSettings(dir string, bootstrap map[string]any, values map[st
 		bootstrap[key] = strings.TrimSpace(values[id])
 	}
 	bootstrap["uid"], bootstrap["parallelism"], bootstrap["timeout"] = uid, parallelism, duration
-	return setPassword(dir, bootstrap, "password", values)
+	return setPassword(decoder, encoder, dir, bootstrap, "password", values)
 }

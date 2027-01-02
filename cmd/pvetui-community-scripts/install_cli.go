@@ -6,11 +6,11 @@ import (
 	"strings"
 
 	cs "github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/communityscripts"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/wire"
 )
 
-func executeInstallerCLI(decoder *json.Decoder, encoder *json.Encoder, target *extensions.CLITarget, script cs.ScriptOutput, env []cs.EnvOverride, command string, unattended bool) (extensions.CLIResult, error) {
-	var result extensions.CLIResult
+func executeInstallerCLI(decoder *json.Decoder, encoder *json.Encoder, target *wire.CLITarget, script cs.ScriptOutput, env []cs.EnvOverride, command string, unattended bool) (wire.CLIResult, error) {
+	var result wire.CLIResult
 	message := fmt.Sprintf("Installing %s on %s (%s) as %s...", script.Slug, target.Node, target.Host, target.SSHUser)
 	var guest string
 	if target.GuestID != 0 {
@@ -21,16 +21,16 @@ func executeInstallerCLI(decoder *json.Decoder, encoder *json.Encoder, target *e
 		return result, err
 	}
 	if err := encoder.Encode(map[string]any{
-		"type": "host_request", "id": "install", "operation": extensions.CLISSHOperation,
+		"type": "host_request", "id": "install", "operation": wire.CLISSHOperation,
 		"command": command, "unattended": unattended,
 	}); err != nil {
 		return result, err
 	}
 	var response struct {
-		Type   string                   `json:"type"`
-		ID     string                   `json:"id"`
-		Error  string                   `json:"error"`
-		Result *extensions.CLISSHResult `json:"result"`
+		Type   string             `json:"type"`
+		ID     string             `json:"id"`
+		Error  string             `json:"error"`
+		Result *wire.CLISSHResult `json:"result"`
 	}
 	if err := decoder.Decode(&response); err != nil {
 		return result, err

@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/communityscripts"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/wire"
 	"github.com/stretchr/testify/require"
 )
 
@@ -14,8 +14,8 @@ func TestStackInstallerPreparesUnattendedCommand(t *testing.T) {
 	require.NoError(t, err)
 	data, err := json.Marshal(script)
 	require.NoError(t, err)
-	request := extensions.StackRequest{Reference: "alpine", Prepared: data, SSHUser: "root",
-		Guest: &extensions.StackGuest{VMID: 2125, Hostname: "demo", PendingTag: "pending-test", RootStorage: "local-lvm", ImageStorage: "local"}}
+	request := wire.StackRequest{Reference: "alpine", Prepared: data, SSHUser: "root",
+		Guest: &wire.StackGuest{VMID: 2125, Hostname: "demo", PendingTag: "pending-test", RootStorage: "local-lvm", ImageStorage: "local"}}
 	result, err := prepareStackInstaller(request)
 	require.NoError(t, err)
 	require.Contains(t, result.Command, "var_ctid")

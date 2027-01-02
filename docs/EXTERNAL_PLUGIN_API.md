@@ -4,7 +4,7 @@ External plugins are independently built executables. They declare actions in a 
 
 Protocol 1 is experimental ahead of the public rollout. Develop and test against the pvetui revisions you intend to support.
 
-The manifest and JSON protocol are the public integration surface. Plugins in their own repositories can implement them using their language's JSON library. The first-party Go examples are built in this checkout and reuse internal protocol types and utilities. The installed executables run independently of the source tree.
+The manifest and JSON protocol are the public integration surface. Plugins in their own repositories can implement them using their language's JSON library. The complete wire contract is described in [docs/schemas/plugin-protocol-v1.schema.json](schemas/plugin-protocol-v1.schema.json). First-party Go executables in this checkout use a small dependency-free plugin-local wire package and do not import pvetui host packages. The installed executables run independently of the source tree.
 
 The first public rollout includes all four first-party packages and follows native verification. See [building release archives](#building-and-installing-local-packages) and [registry submission checks](#registry-submission-checks).
 
@@ -87,7 +87,7 @@ Add `greetings` to `plugins.enabled` and restart pvetui. In the TUI, **Global Ac
 - `pvetui greetings show NAME [--shout]` and its aliases `pvetui greet show NAME` / `pvetui greet get NAME`.
 - `pvetui greetings template TEMPLATE`, which saves the template used by later greetings.
 
-Shell completion for `pvetui greetings show` asks the executable for candidates. Verify with `pvetui __complete greetings show Gr`. The sample stores `settings.json` under `plugin-data/greetings/` with `0600` file permissions. Restart any open TUI after installing or updating the executable. The sample is a reference implementation, not a request to add a Go SDK: a plugin in another repository or language can implement the same frames with any JSON library.
+Shell completion for `pvetui greetings show` asks the executable for candidates. Verify with `pvetui __complete greetings show Gr`. The sample stores `settings.json` under `plugin-data/greetings/` with `0600` file permissions. Restart any open TUI after installing or updating the executable. The sample is a reference implementation, not a request to add a Go SDK: a plugin in another repository or language can implement the same frames with any JSON library. A Python standard-library example is also available at [examples/plugin-python-greetings](../examples/plugin-python-greetings/).
 
 ## Manifest reference
 
@@ -347,11 +347,19 @@ Host operations are granted only when declared in the action’s `host_operation
 | `target.terminal` | Node or LXC guest action | One interactive command; TUI suspends; CLI requires terminal stdin; output goes to stderr |
 | `ui.prompt` | Action with declared fields; TUI only | Fields must be declared; CLI requires `--set` values and fails if a prompt is attempted; up to five minutes |
 | `settings.legacy` | Table action | Imported per configuration path into an encrypted snapshot; only declared secret paths are decrypted |
+| `settings.protect` | Table action | Encrypts one plugin-owned settings value with the plugin's `data_dir/keys` age identity; value and result limited to 64 KiB; existing `age1:` values remain readable |
+| `settings.unprotect` | Table action | Decrypts one plugin-owned settings value with the plugin's `data_dir/keys` age identity; value and result limited to 64 KiB; secrets are never logged |
+| `cache.get` | Any action | Reads a JSON value from the cache namespace derived from the plugin ID; key at most 256 safe bytes; returns `{found, value}` |
+| `cache.set` | Any action | Writes a JSON value up to 1 MiB with optional `ttl_ms` (0–30 days) to the plugin's cache namespace; returns `true` |
+| `cache.delete` / `cache.clear` | Any action | Deletes one key or clears the plugin's cache namespace; returns `true`; `cache.clear` needs no key |
+| `log.write` | Any action | Writes a message up to 4 KiB to the unified pvetui log at `debug`, `info`, `warn`, or `error` level; returns `true` |
 | `profile.connection` | Global table action with `local_tools: true` | Effective connection fields; credentials only when `include_credentials: true` |
 | `local.terminal` | Table action with `local_tools: true` | One terminal or target command per invocation; TUI suspends; CLI requires terminal stdin; timeout 1–1,800,000 ms |
 | `inventory.script` | Global table action with `cluster_inventory: true` and `local_tools: true` | Up to 32 targets, parallelism 1–16, bounded output per target; host resolves credentials and transport |
 | `cli.ssh` | Global structured-result CLI action | One streamed SSH invocation; target is host-resolved and constrained to the command’s `target_guest_type` |
 | `stack_installers` | Structured global action mapped by source | One enabled provider per source; preflight/apply metadata stays opaque; host keeps validation and adoption |
+
+Shared host services replace the host utilities the original Go plugins imported directly. A `settings.protect` request sends `"value"` and receives an encrypted string; `settings.unprotect` sends the protected string and receives plaintext. A `cache.get` request sends `"key"`; `cache.set` sends `"key"`, `"value"`, and optional `"ttl_ms"`; `cache.delete` sends `"key"`. `log.write` sends `"level"` and `"message"`. Plugin-local concerns such as home-path expansion and VM type/status strings are implemented in the plugin rather than through host calls. See the [protocol schema](schemas/plugin-protocol-v1.schema.json) for all request and result fields.
 
 For `local_tools: true`, the process has the caller’s working directory and a small allowlist environment (binary lookup, home and temporary directories, locale, terminal type, and SSH agent socket). Other environment variables are not inherited. The initial message must fit within 4 MiB; plugin output and host replies share a separate 4 MiB session budget with at most 1,024 plugin frames. Default execution allows 30 seconds; prompt-enabled actions can wait five minutes, and local-tool actions can wait 30 minutes, with shorter caller deadlines respected. Escape cancels an active TUI run; cancellation stops waiting and the host cleans up the process. A command already sent to a remote target may finish there.
 
@@ -403,7 +411,9 @@ For a first-party bundle, use `pvetui plugin install-bundle BUNDLE.zip --sha256 
 
 ### Registry index
 
-Point `--registry` or `PVETUI_PLUGIN_REGISTRY` at a trusted HTTPS index. Run `pvetui plugin search [QUERY]` to see compatible stable releases for your pvetui version and platform. `pvetui plugin install ID` shows the selected version, publisher, source, and compatibility bounds. Add `--yes` to download and install the package. Use `--version VERSION` to select a specific release, including a prerelease. Registry downloads are checked using the same SHA-256 and package validation as local ZIPs. Registry entries vouch for the archive digest. Installed executables run with your privileges.
+Point `--registry`, `PVETUI_PLUGIN_REGISTRY`, or `plugins.registry` in the config file at a trusted HTTPS index; otherwise pvetui uses the official registry at `https://raw.githubusercontent.com/devnullvoid/pvetui-plugin-registry/main/index.json`. Run `pvetui plugin search [QUERY]` to see compatible stable releases for your pvetui version and platform. `pvetui plugin install ID` shows the selected version, publisher, source, and compatibility bounds. Add `--yes` to download and install the package. Use `--version VERSION` to select a specific release, including a prerelease. Registry downloads are checked using the same SHA-256 and package validation as local ZIPs. Registry entries vouch for the archive digest. Installed executables run with your privileges.
+
+At startup, if `plugins.enabled` lists a package that is not installed, pvetui attempts to install it from the configured registry after verifying its archive digest and package metadata. Failures are reported as warnings on stderr and do not block startup; disabled or unknown IDs are never installed and existing packages are not overwritten. Set `plugins.auto_install: false` to disable this behavior. A prerelease host may select a compatible prerelease plugin when no compatible stable release exists. During development, `PVETUI_PLUGIN_REGISTRY` and `plugins.registry` override the official index.
 
 Use `pvetui plugin update ID --yes` to install a newer compatible release from the original registry and repository. You can pin the new release with `--version VERSION`. Registry installs record their origin and version in the package directory. For a package installed from a ZIP or an earlier development build that lacks this record, remove the package and reinstall it from the registry. Its settings and data carry over.
 
@@ -437,7 +447,7 @@ The index is a public JSON document. Releases use full semantic versions. `min_p
 }
 ```
 
-Replace the example digest with the release archive's SHA-256. Publish an artifact entry for each platform you build and test. The CLI uses an explicitly configured registry during development ahead of the official registry rollout.
+Replace the example digest with the release archive's SHA-256. Publish an artifact entry for each platform you build and test. The official registry is the default for registry commands and auto-install; use an explicit registry override for development or private staging.
 
 Each plugin entry's `repository` is its public source repository. Release archive URLs must point to GitHub release assets in that repository. When a publisher hosts archives in a separate release repository, the entry may declare `release_repository` with a public github.com repository URL whose GitHub owner matches the source repository. Every artifact URL must then point to a release ZIP in that declared repository. The first-party entries use `repository: https://github.com/devnullvoid/pvetui` and `release_repository: https://github.com/devnullvoid/pvetui-plugins`. The declared source repository remains the package's origin in install and update receipts, so updates still require the original registry and source repository.
 

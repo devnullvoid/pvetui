@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-command-runner/internal/wire"
 )
 
 func TestApprovedCommandValidatesTemplateBeforeExpansion(t *testing.T) {
@@ -16,7 +16,7 @@ func TestApprovedCommandValidatesTemplateBeforeExpansion(t *testing.T) {
 		{"systemctl status {service}", "two words", ""},
 		{"systemctl status {service}", "a;b", ""},
 	} {
-		input := extensions.Input{Node: "pve", Values: map[string]string{"command": tc.command, "parameter": tc.parameter}}
+		input := wire.Input{Node: "pve", Values: map[string]string{"command": tc.command, "parameter": tc.parameter}}
 		got, err := approvedCommand(input, "node")
 		if tc.want == "" {
 			if err == nil {
@@ -29,7 +29,7 @@ func TestApprovedCommandValidatesTemplateBeforeExpansion(t *testing.T) {
 }
 
 func TestCustomCommandRequiresExplicitSelection(t *testing.T) {
-	input := extensions.Input{Node: "pve", Values: map[string]string{
+	input := wire.Input{Node: "pve", Values: map[string]string{
 		"command": "uptime", "custom-command": "printf '%s' test",
 	}}
 	if _, _, err := selectedCommand(input, "node", nil); err == nil {

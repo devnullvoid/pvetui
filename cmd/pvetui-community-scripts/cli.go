@@ -5,11 +5,11 @@ import (
 	"fmt"
 
 	"github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/communityscripts"
-	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-community-scripts/internal/wire"
 )
 
-func runCatalogCLI(decoder *json.Decoder, encoder *json.Encoder, request extensions.CLIRequest, dataDir string) (extensions.CLIResult, error) {
-	var result extensions.CLIResult
+func runCatalogCLI(decoder *json.Decoder, encoder *json.Encoder, request wire.CLIRequest, dataDir string) (wire.CLIResult, error) {
+	var result wire.CLIResult
 	if request.Complete {
 		catalog, err := communityscripts.QueryCatalog(communityscripts.CatalogRequest{Mode: "complete", Reference: request.Prefix})
 		if err != nil {

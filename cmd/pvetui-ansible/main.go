@@ -13,9 +13,7 @@ import (
 	"time"
 
 	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/ansible"
-	"github.com/devnullvoid/pvetui/internal/config"
-	"github.com/devnullvoid/pvetui/internal/extensions"
-	"github.com/devnullvoid/pvetui/pkg/api"
+	"github.com/devnullvoid/pvetui/cmd/pvetui-ansible/internal/wire"
 )
 
 const (
@@ -55,14 +53,14 @@ func main() {
 
 func report(in io.Reader, out io.Writer) error {
 	decoder, encoder := json.NewDecoder(in), json.NewEncoder(out)
-	var request extensions.Request
+	var request wire.Request
 	if err := decoder.Decode(&request); err != nil {
 		return fmt.Errorf("decode toolkit request: %w", err)
 	}
 	if request.ProtocolVersion != 1 || request.Action != "toolkit" {
 		return fmt.Errorf("unsupported Ansible Toolkit request")
 	}
-	var input extensions.Input
+	var input wire.Input
 	if err := json.Unmarshal(request.Input, &input); err != nil {
 		return fmt.Errorf("decode toolkit input: %w", err)
 	}
@@ -73,30 +71,30 @@ func report(in io.Reader, out io.Writer) error {
 	return encoder.Encode(result)
 }
 
-func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.Input, dataDir string) (extensions.Table, error) {
+func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input wire.Input, dataDir string) (wire.Table, error) {
 	if input.Inventory == nil {
-		return extensions.Table{}, fmt.Errorf("cluster inventory snapshot is required")
+		return wire.Table{}, fmt.Errorf("cluster inventory snapshot is required")
 	}
 	var legacy string
-	if err := encoder.Encode(map[string]string{"type": "host_request", "operation": extensions.LegacySettingsOperation, "id": "legacy"}); err != nil {
-		return extensions.Table{}, err
+	if err := encoder.Encode(map[string]string{"type": "host_request", "operation": wire.LegacySettingsOperation, "id": "legacy"}); err != nil {
+		return wire.Table{}, err
 	}
 	if err := readToolkitResponse(decoder, "legacy", &legacy); err != nil {
-		return extensions.Table{}, err
+		return wire.Table{}, err
 	}
-	settings, err := readInventorySettings(dataDir, legacy)
+	settings, err := readInventorySettings(decoder, encoder, dataDir, legacy)
 	if err != nil {
-		return extensions.Table{}, err
+		return wire.Table{}, err
 	}
 	source := settings.InventorySource
 	if override := input.Values["inventory-source"]; override != "" {
 		if override != ansible.InventorySourcePvetui && override != ansible.InventorySourceProxmox {
-			return extensions.Table{}, fmt.Errorf("inventory source must be pvetui or community_proxmox")
+			return wire.Table{}, fmt.Errorf("inventory source must be pvetui or community_proxmox")
 		}
 		source = override
 	}
 	dynamic := ansible.NormalizeInventorySource(source) == ansible.InventorySourceProxmox
-	result := extensions.Table{Title: "Ansible Toolkit", Columns: []string{"Output"}, OutputView: true}
+	result := wire.Table{Title: "Ansible Toolkit", Columns: []string{"Output"}, OutputView: true}
 	mode := input.Values["mode"]
 	path := input.Values["path"]
 	interactive := mode == ""
@@ -121,7 +119,7 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 				},
 			})
 			if err != nil {
-				return extensions.Table{}, err
+				return wire.Table{}, err
 			}
 		}
 		result.RepeatOnClose = interactive
@@ -134,12 +132,12 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 		switch mode {
 		case previewInventory, "preview":
 			if path != "" {
-				return extensions.Table{}, fmt.Errorf("path is only accepted when saving inventory")
+				return wire.Table{}, fmt.Errorf("path is only accepted when saving inventory")
 			}
 			if dynamic {
 				inventory, err = resolveDynamicInventory(decoder, encoder, input.Inventory, settings, true)
 				if err != nil {
-					return extensions.Table{}, err
+					return wire.Table{}, err
 				}
 				return runWithOutput(decoder, encoder, "Resolve Proxmox Inventory", 2*time.Minute, interactive,
 					dynamicSecrets(inventory, settings), func(ctx context.Context, stream ansible.OutputLineHandler) ansible.CommandResult {
@@ -164,12 +162,12 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 					destination = filepath.Join(home, "ansible")
 				}
 				var values map[string]string
-				values, err = promptForm(decoder, encoder, "path", saveInventory, "Save", []extensions.FormField{
+				values, err = promptForm(decoder, encoder, "path", saveInventory, "Save", []wire.FormField{
 					{ID: "path", Label: "Path", Value: filepath.Join(destination, filename)},
 				})
 				path = values["path"]
 				if err != nil {
-					return extensions.Table{}, err
+					return wire.Table{}, err
 				}
 				if path == "" {
 					continue
@@ -177,20 +175,20 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 			}
 			path = strings.TrimSpace(path)
 			if path == "" {
-				return extensions.Table{}, fmt.Errorf("inventory export requires a file path")
+				return wire.Table{}, fmt.Errorf("inventory export requires a file path")
 			}
-			path, err = filepath.Abs(config.ExpandHomePath(path))
+			path, err = filepath.Abs(expandHomePath(path))
 			if err != nil {
-				return extensions.Table{}, fmt.Errorf("resolve inventory export path: %w", err)
+				return wire.Table{}, fmt.Errorf("resolve inventory export path: %w", err)
 			}
 			if dynamic {
 				inventory, err = resolveDynamicInventory(decoder, encoder, input.Inventory, settings, false)
 				if err != nil {
-					return extensions.Table{}, err
+					return wire.Table{}, err
 				}
 			}
 			if err := ansible.SaveInventory(path, inventory.Text); err != nil {
-				return extensions.Table{}, err
+				return wire.Table{}, err
 			}
 			result.Rows = [][]string{{"Inventory saved to " + path}}
 		case setupGuide, "setup-guide":
@@ -201,7 +199,7 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 		case generalSettings:
 			saved, err := editSettings(decoder, encoder, dataDir, settings)
 			if err != nil {
-				return extensions.Table{}, err
+				return wire.Table{}, err
 			}
 			if !saved {
 				continue
@@ -210,7 +208,7 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 		case bootstrapSettings:
 			saved, err := editBootstrapSettings(decoder, encoder, dataDir, settings.Bootstrap)
 			if err != nil {
-				return extensions.Table{}, err
+				return wire.Table{}, err
 			}
 			if !saved {
 				continue
@@ -229,28 +227,17 @@ func runToolkit(decoder *json.Decoder, encoder *json.Encoder, input extensions.I
 			}
 			return report, err
 		default:
-			return extensions.Table{}, fmt.Errorf("select preview, save, ping, adhoc, playbook, bootstrap, or setup-guide")
+			return wire.Table{}, fmt.Errorf("select preview, save, ping, adhoc, playbook, bootstrap, or setup-guide")
 		}
 		return result, nil
 	}
 }
 
-func renderInventory(snapshot *extensions.Inventory, settings inventorySettings) ansible.InventoryResult {
-	nodes := make([]*api.Node, 0, len(snapshot.Nodes))
-	for _, node := range snapshot.Nodes {
-		nodes = append(nodes, &api.Node{Name: node.Name, IP: node.IP, Online: node.Online, SourceProfile: node.SourceProfile})
-	}
-	guests := make([]*api.VM, 0, len(snapshot.Guests))
-	for _, guest := range snapshot.Guests {
-		guests = append(guests, &api.VM{
-			ID: guest.ID, Name: guest.Name, Node: guest.Node, SourceProfile: guest.SourceProfile, Type: guest.Type,
-			Status: guest.Status, IP: guest.IP, Tags: guest.Tags, OSType: guest.OSType, Template: guest.Template,
-		})
-	}
-	return ansible.BuildInventoryWithFormat(nodes, guests, inventoryDefaults(snapshot, settings), settings.InventoryFormat)
+func renderInventory(snapshot *wire.Inventory, settings inventorySettings) ansible.InventoryResult {
+	return ansible.BuildInventoryWithFormat(snapshot.Nodes, snapshot.Guests, inventoryDefaults(snapshot, settings), settings.InventoryFormat)
 }
 
-func inventoryDefaults(snapshot *extensions.Inventory, settings inventorySettings) ansible.InventoryDefaults {
+func inventoryDefaults(snapshot *wire.Inventory, settings inventorySettings) ansible.InventoryDefaults {
 	defaults := ansible.InventoryDefaults{
 		NodeSSHUser: snapshot.NodeSSHUser, VMSSHUser: snapshot.GuestSSHUser, SSHPrivateKeyFile: settings.SSHPrivateKeyFile,
 		DefaultPassword: settings.DefaultPassword, InventoryVars: settings.InventoryVars, Style: settings.InventoryStyle,

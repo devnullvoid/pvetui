@@ -10,7 +10,7 @@
       "shortcut": "A",
       "cluster_inventory": true,
       "local_tools": true,
-      "host_operations": ["ui.prompt", "profile.connection", "local.terminal", "settings.legacy", "inventory.script"],
+      "host_operations": ["ui.prompt", "profile.connection", "local.terminal", "settings.legacy", "settings.protect", "settings.unprotect", "inventory.script"],
       "legacy_setting_secrets": ["default_password", "bootstrap.password", "env.PROXMOX_PASSWORD", "env.PROXMOX_TOKEN_SECRET"],
       "fields": [
         {"id": "mode", "label": "Ansible Toolkit", "required": true},
