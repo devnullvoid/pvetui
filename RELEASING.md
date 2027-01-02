@@ -114,10 +114,10 @@ via GoReleaser `skip_upload: auto`; Cloudsmith publishing and release
 announcements are skipped by the release workflow. The host GitHub release is
 marked prerelease automatically and contains host assets and checksums only.
 
-Publish the matching first-party plugin packages from the separate
-[pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins/releases)
-repository by running its release workflow with `version=1.4.8-rc.1` and
-`pvetui_revision=<pvetui RC tag commit SHA>`. Update the official registry
+Publish the matching first-party plugin packages from the
+[pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins) repository by
+running its release workflow with `version=1.4.8-rc.1` and
+`source_revision=<pvetui-plugins commit SHA>`. Update the official registry
 entries with the resulting archive digests and `min_pvetui` bounds. Registry
 prereleases require an explicit version selection during installation.
 Promote to a stable release later with the normal `make release
@@ -126,14 +126,14 @@ VERSION=v1.4.8` flow from `develop`.
 ## First-party Plugin Releases
 
 The pvetui host release does not build or attach first-party plugin ZIPs and its
-checksum file lists host assets only. First-party plugin packages are published
-from the separate [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins/releases)
-repository. Its release workflow takes a plugin version and a pinned full pvetui
-commit SHA, runs `make release-plugins` from that checkout, verifies the complete
-matrix with `scripts/verify-plugin-release.py`, and publishes the ZIPs with
-`checksums_<version>.txt` and `release-metadata.json`. The workflow template and
-local rehearsal commands live in
-[packaging/pvetui-plugins](packaging/pvetui-plugins/README.md).
+checksum file lists host assets only. First-party plugin sources and packages
+live in the [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins)
+repository. Its release workflow takes a plugin version and a pinned full
+`pvetui-plugins` commit SHA, runs tests and `make release-plugins` from that
+checkout, verifies the complete matrix with its `scripts/verify-plugin-release.py`,
+and publishes the ZIPs with `checksums_<version>.txt` and
+`release-metadata.json`. See the [pvetui-plugins README](https://github.com/devnullvoid/pvetui-plugins#readme)
+for local rehearsal commands.
 
 ## Release Checklist
 

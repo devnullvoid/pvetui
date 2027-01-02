@@ -4,7 +4,7 @@ External plugins are independently built executables. They declare actions in a 
 
 Protocol 1 is experimental ahead of the public rollout. Develop and test against the pvetui revisions you intend to support.
 
-The manifest and JSON protocol are the public integration surface. Plugins in their own repositories can implement them using their language's JSON library. The complete wire contract is described in [docs/schemas/plugin-protocol-v1.schema.json](schemas/plugin-protocol-v1.schema.json). First-party Go executables in this checkout use a small dependency-free plugin-local wire package and do not import pvetui host packages. The installed executables run independently of the source tree.
+The manifest and JSON protocol are the public integration surface. Plugins in their own repositories can implement them using their language's JSON library. The complete wire contract is described in [docs/schemas/plugin-protocol-v1.schema.json](schemas/plugin-protocol-v1.schema.json). First-party plugin sources live in [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins/tree/main) and use a shared dependency-free wire package rather than importing pvetui host packages. The installed executables run independently of the source tree.
 
 The first public rollout includes all four first-party packages and follows native verification. See [building release archives](#building-and-installing-local-packages) and [registry submission checks](#registry-submission-checks).
 
@@ -68,7 +68,7 @@ Use `pvetui-plugin-<id>` as the executable name and append `.exe` on Windows. Ex
 
 The install directory is independent of the configuration file selected with `--config`. Add `hello` to your existing `plugins.enabled` list and restart pvetui. Run `pvetui plugin list` to check discovery. Run `pvetui plugin run hello show` or choose **Show greeting** in the TUI Global Actions menu.
 
-The [Guest Insights source](../cmd/pvetui-guest-insights/) adds a node target, a host request, progress, and guest-linked table rows. Native packages need an executable for each supported OS and architecture. A plugin may use any language that can implement the protocol.
+The [Guest Insights source](https://github.com/devnullvoid/pvetui-plugins/tree/main/cmd/pvetui-guest-insights) adds a node target, a host request, progress, and guest-linked table rows. Native packages need an executable for each supported OS and architecture. A plugin may use any language that can implement the protocol.
 
 ### Standalone greetings example
 
@@ -124,7 +124,7 @@ resolves the target and credentials and returns the exit status and captured
 output. Command Runner owns saved-command storage. It supplies the picker
 labels and delete actions and offers a save action after a successful custom run.
 
-Build [Command Runner](../cmd/pvetui-command-runner/) with `go build -o pvetui-plugin-command-runner ./cmd/pvetui-command-runner` and install it with its manifest under `plugins/command-runner`. Use `pvetui-plugin-command-runner.exe` on Windows. The existing `command-runner` setting enables the plugin after installation.
+From a [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins) checkout, build [Command Runner](https://github.com/devnullvoid/pvetui-plugins/tree/main/cmd/pvetui-command-runner) with `go build -o pvetui-plugin-command-runner ./cmd/pvetui-command-runner` and install it with its manifest under `plugins/command-runner`. Use `pvetui-plugin-command-runner.exe` on Windows. The existing `command-runner` setting enables the plugin after installation.
 
 From the TUI, choose **Run Command** on a node or guest and select an approved command. The picker shows the target and command descriptions. It restores your selected command when you return from a result. Templates open a second prompt for the parameter. Use Back or Escape from the parameter form, or dismiss the result, to return to the picker. From the CLI, use `pvetui plugin run command-runner run-node --node NODE --set command=uptime` or `pvetui plugin run command-runner run-guest --guest NAME --set command=uptime` for a target whose catalog includes uptime. Use `--set parameter=VALUE` when the template includes a placeholder. Select **Custom Command…** and enter a single command line to run it on the selected target. In the CLI, use `--set command=custom --set custom-command=LINE`. Command Runner uses the custom text entered in the picker or supplied on the CLI. Custom commands run with the same target permissions as approved commands. After a successful TUI custom run, press `w` to save the exact command for the same target type. Saved commands appear below **Custom Command…** and persist between runs. Highlight a saved command and press **Delete**, then confirm to remove it from storage. The private command files live under `plugin-data/command-runner/` beside the plugins directory. Command lines are stored as text. Keep secrets out of commands you save. Escape cancels the local wait. A command already accepted by a remote target may finish there.
 
@@ -240,7 +240,7 @@ The CLI loads inventory for the current connection. A TUI snapshot can also
 include `selected_node` or `selected_guest`. API and SSH secrets are
 excluded from this snapshot.
 
-[The Ansible Toolkit executable](../cmd/pvetui-ansible/) uses this capability
+[The Ansible Toolkit executable](https://github.com/devnullvoid/pvetui-plugins/tree/main/cmd/pvetui-ansible) uses this capability
 to generate static inventory. In a development installation, use
 `pvetui plugin run ansible toolkit --set mode=preview` or pass
 `--set mode=save --set path=/absolute/inventory.yml` to export it. The
@@ -287,7 +287,7 @@ Install and enable the `ansible` package to open **Ansible Toolkit** with `A` in
 
 ## Community Scripts reference plugin
 
-Build the Community Scripts plugin with `go build -o pvetui-plugin-community-scripts ./cmd/pvetui-community-scripts`. Install the executable and manifest in `plugins/community-scripts` under the default pvetui configuration directory and enable that ID. Add the `.exe` suffix on Windows.
+From a [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins) checkout, build the Community Scripts plugin with `go build -o pvetui-plugin-community-scripts ./cmd/pvetui-community-scripts`. Install the executable and manifest in `plugins/community-scripts` under the default pvetui configuration directory and enable that ID. Add the `.exe` suffix on Windows.
 
 Open **Install Community Script** from the node or LXC context menu with `i`. The selector supports categories, live filtering by name or reference, and explicit path inspection. Press Esc from details to return to the filtered list, then Esc again to return to categories. LXC targets only show addon scripts. Fallback catalog results retain their exact repository paths. From script details, press Enter to select **Install**. Press Tab to focus and scroll the preview, then Tab again to return to the actions. The preview identifies the target and shows the redacted settings applied by **Install with profile defaults**. The defaults action appears when a compatible node installer has usable profile defaults. The TUI verifies the exact upstream file and hands the terminal to SSH. The existing `community-scripts` CLI commands and `scripts` alias use the installed plugin for search, details, installer resolution, command previews, and slug completion. The host resolves targets and handles SSH execution and inventory. The CLI requires the installed Community Scripts package.
 
@@ -399,11 +399,11 @@ The guest **Community Scripts** menu offers **Update** for running LXCs tagged `
 
 ### Building and installing local packages
 
-Run `make build-plugins` to build package directories under `bin/plugins/<GOOS>-<GOARCH>`. Run `make install-plugins` to build and copy the packages into the platform's plugin directory. Use `PLUGIN_DIR=/path/to/plugins` to stage them elsewhere. Enable packages separately in `plugins.enabled`.
+From a [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins) source checkout, run `make build-plugins` to build package directories under `bin/plugins/<GOOS>-<GOARCH>` and `make install-plugins` to build and copy the packages into the platform's plugin directory. Use `PLUGIN_DIR=/path/to/plugins` to stage them elsewhere. Enable packages separately in `plugins.enabled`.
 
 Run `make package-plugins` with Info-ZIP `zip` installed to build a first-party bundle and one ZIP per plugin under `dist/plugins/`. For a different target, set `GOOS` and `GOARCH` as in `make package-plugins GOOS=windows GOARCH=amd64`. Each ZIP contains one or more plugin ID directories. A package may also include `LICENSE` and `THIRD_PARTY_LICENSES.md`. Use the verified install commands below for ZIP packages.
 
-`make release-plugins VERSION=<version>` stages the full release matrix — one offline bundle and four single-plugin ZIPs for each of nine targets — under `bin/release-plugins/<version>`. First-party packages are published from the separate [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins) repository. Its release workflow checks out a pinned pvetui commit, runs this target, verifies the archives and their embedded revision with `scripts/verify-plugin-release.py`, writes `checksums_<version>.txt` and `release-metadata.json`, and publishes them with the ZIPs. The pvetui host release and its checksum file exclude plugin ZIPs. The `linux-arm` ZIP targets ARMv6 and also runs with the ARMv7 host build.
+`make release-plugins VERSION=<version>` in the `pvetui-plugins` repository stages the full release matrix — one offline bundle and four single-plugin ZIPs for each of nine targets — under `bin/release-plugins/<version>`. Its release workflow checks out a pinned `pvetui-plugins` commit, runs tests and this target, verifies archive contents and embedded plugin revision/platform with `scripts/verify-plugin-release.py`, writes `checksums_<version>.txt` and `release-metadata.json`, and publishes them with the ZIPs. The pvetui host release and its checksum file exclude plugin ZIPs. The `linux-arm` ZIP targets ARMv6 and also runs with the ARMv7 host build.
 
 To install a single-plugin ZIP using pvetui, obtain its SHA-256 digest from the publisher through a trusted source. Use `pvetui plugin install ID --file PACKAGE.zip --sha256 DIGEST`. The installer checks the digest and validates the manifest and native executable header. Installation requires a new package ID in the plugin directory. Enable it in `plugins.enabled` and restart any open TUI session to load it. `pvetui plugin remove ID` removes the installed package directory and preserves its plugin data and existing enablement setting.
 
@@ -449,7 +449,7 @@ The index is a public JSON document. Releases use full semantic versions. `min_p
 
 Replace the example digest with the release archive's SHA-256. Publish an artifact entry for each platform you build and test. The official registry is the default for registry commands and auto-install; use an explicit registry override for development or private staging.
 
-Each plugin entry's `repository` is its public source repository. Release archive URLs must point to GitHub release assets in that repository. When a publisher hosts archives in a separate release repository, the entry may declare `release_repository` with a public github.com repository URL whose GitHub owner matches the source repository. Every artifact URL must then point to a release ZIP in that declared repository. The first-party entries use `repository: https://github.com/devnullvoid/pvetui` and `release_repository: https://github.com/devnullvoid/pvetui-plugins`. The declared source repository remains the package's origin in install and update receipts, so updates still require the original registry and source repository.
+Each plugin entry's `repository` is its public source repository. Release archive URLs must point to GitHub release assets in that repository. When a publisher hosts archives in a separate release repository, the entry may declare `release_repository` with a public github.com repository URL whose GitHub owner matches the source repository. Every artifact URL must then point to a release ZIP in that declared repository. First-party entries use `repository: https://github.com/devnullvoid/pvetui-plugins` for both source and release assets; split source/release hosting with `release_repository` remains available for other publishers. The declared source repository remains the package's origin in install and update receipts, so updates still require the original registry and source repository.
 
 ### Registry submission checks
 

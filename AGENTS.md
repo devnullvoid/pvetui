@@ -1,6 +1,6 @@
 # AGENT INSTRUCTIONS
 
-**Last Updated:** November 2026 (CI, Nix, and WinGet preparation) | **For:** pvetui - Proxmox TUI
+**Last Updated:** January 2027 (plugin source split) | **For:** pvetui - Proxmox TUI
 
 ## Table of Contents
 - [Initial Setup](#initial-setup)
@@ -238,7 +238,8 @@ Comprehensive code review resulted in these fixes (Oct 2025):
 
 ### Plugin Architecture
 
-- First-party packages build from `cmd/pvetui-*/` and run as independent processes discovered from their manifests.
+- First-party plugin source, tests, packaging, and release assets live in the separate `pvetui-plugins` repository. The pvetui host repository retains the versioned JSON protocol/schema, host operations, standalone examples, and plugin management/install support.
+- First-party executables run as independent processes discovered from their manifests and must not import pvetui host packages. The `pvetui-plugins` repository owns its own Makefile targets and release workflow; do not reintroduce plugin sources or plugin ZIP staging targets into the host repository.
 - Enable installed packages with `plugins.enabled`. Use the shared [external plugin API](docs/EXTERNAL_PLUGIN_API.md) for TUI actions, CLI commands, and host operations.
 - Community Scripts uses the upstream public script index and public ProxmoxVE GitHub tree for fallback discovery. Explicit paths bypass catalog lookup. Require a URL existence check before execution. Keep DevScripts opt-in via `dev:` and stacks limited to LXC installers.
 
@@ -315,7 +316,7 @@ Key architectural decisions and rationale:
 - **CLI SSH credential resolution**: For operations that need SSH to a node (e.g., LXC exec), resolve credentials with: source profile from `vm.SourceProfile` → active profile → global config `SSHUser`/`SSHJumpHost`.
 - **SSH keyfile precedence**: Treat explicit `ssh_keyfile` / `vm_ssh_keyfile` configuration as higher priority than SSH agent or default key paths in both CLI and TUI paths. OpenSSH-based shell helpers should pass `-i <keyfile> -o IdentitiesOnly=yes` when a keyfile is configured.
 - **SSH agent signer lifetime**: Agent-backed signers make signing requests over the original agent socket. Return a cleanup function with signers/configuration, keep the socket open through target and jump-host authentication, and close it on every handshake success/failure path. Tests must actually sign data or complete a local SSH handshake; listing public keys alone misses premature socket closure.
-- **Community Scripts core package**: Community Scripts metadata, search, and command construction live under `cmd/pvetui-community-scripts/internal/communityscripts`. The executable uses the shared CLI registration and host-operation API. Use `community-scripts plan` before `deploy --yes`, and pass only allowlisted overrides. Unattended LXC installers use upstream generated mode, or use existing node defaults when explicitly requested. Neither mode should seed `default.vars`; retain the restore-or-remove workaround for legacy modes. Set both storage overrides to avoid a storage picker. Stack manifests must not override installer identity or storage variables. Keep host-update prompts suppressed and clear guest inventory cache after external installs before detecting new guests.
+- **Community Scripts core package**: Community Scripts metadata, search, and command construction live under `internal/communityscripts` in the `pvetui-plugins` repository. The executable uses the shared CLI registration and host-operation API. Use `community-scripts plan` before `deploy --yes`, and pass only allowlisted overrides. Unattended LXC installers use upstream generated mode, or use existing node defaults when explicitly requested. Neither mode should seed `default.vars`; retain the restore-or-remove workaround for legacy modes. Set both storage overrides to avoid a storage picker. Stack manifests must not override installer identity or storage variables. Keep host-update prompts suppressed and clear guest inventory cache after external installs before detecting new guests.
 - **Shell quoting for pct exec**: When building `pct exec <ctid> -- <cmd>` as a shell string for `session.Run()`, shell-quote each argument with single quotes and escape embedded single quotes as `'\''`. Passing unquoted arguments silently mis-parses commands with spaces or special characters.
 - **Degraded cluster recovery**: During node/storage outages, cluster-wide guest discovery can hang even when node-local APIs still work. Prefer `pvetui guests list --node <node>` for emergency inventory; it uses node-local listing by default. Use direct targeting (`--node <node> --type qemu|lxc`) for show, exec, lifecycle, and resize operations when the guest's location is already known. Pass `--cluster-scan` only when enriched cluster-wide inventory is explicitly needed.
 

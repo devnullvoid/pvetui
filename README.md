@@ -271,16 +271,16 @@ You can also edit these preferences in **Global Menu > Application Settings**. S
 
 ### Plugins
 
-pvetui loads optional features from separately installed plugin packages. Install the packages for your OS and architecture, then enable the plugin IDs you want to use. Existing enablement settings carry over after you install the corresponding packages. First-party plugin ZIPs, offline bundles, and their checksum file are published separately in [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins/releases). See the [plugin installation and upgrade guide](docs/PLUGINS.md#installing-and-upgrading-plugins).
+pvetui loads optional features from separately installed plugin packages. Install the packages for your OS and architecture, then enable the plugin IDs you want to use. Existing enablement settings carry over after you install the corresponding packages. First-party plugin source, ZIPs, offline bundles, and their checksum file live in [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins). See the [plugin installation and upgrade guide](docs/PLUGINS.md#installing-and-upgrading-plugins).
 
 #### External Guest Insights
 
 See the [external plugin API guide](docs/EXTERNAL_PLUGIN_API.md) to build or package a plugin.
 
-External plugins declare their actions and text inputs in a manifest. They can stream progress, request scoped host inventory, and return tables for pvetui to display. To try the Guest Insights reference plugin from a source checkout:
+External plugins declare their actions and text inputs in a manifest. They can stream progress, request scoped host inventory, and return tables for pvetui to display. To try the Guest Insights reference plugin from a [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins) source checkout:
 
 1. Create `plugins/guest-insights` under the default pvetui configuration directory (`${XDG_CONFIG_HOME:-~/.config}/pvetui` on Linux and macOS, `%APPDATA%\pvetui` on Windows).
-2. Copy `cmd/pvetui-guest-insights/manifest.json` there. Build with `go build -o /path/to/plugins/guest-insights/pvetui-plugin-guest-insights ./cmd/pvetui-guest-insights`. Use `pvetui-plugin-guest-insights.exe` on Windows.
+2. Copy `cmd/pvetui-guest-insights/manifest.json` there. Build with `go build -o /path/to/plugins/guest-insights/pvetui-plugin-guest-insights ./cmd/pvetui-guest-insights` from that checkout. Use `pvetui-plugin-guest-insights.exe` on Windows.
 3. Enable `guest-insights` under `plugins.enabled`. Use the node menu in the TUI or run `pvetui plugin run guest-insights list --node NODE`. Run `pvetui plugin list` to inspect installed manifests.
 
 Guest Insights requires the external package. Use `guest-insights` in `plugins.enabled`. Replace the old `demo-guest-list` entry if present. In the node menu, press `I` to open Guest Insights. The report starts with running guests. Press `a` to include stopped guests or `r` to refresh metrics. The Agent column shows QEMU guest-agent status and uses N/A for LXC. Sort directly with `n` (name), `c` (CPU), `m` (memory), `u` (uptime), or `i` (ID). Uptime is displayed as days, hours, and minutes. In external reports, press `/` to filter, `s` to move the sort to the next column, `S` to reverse the sort, and Enter on a guest-linked row to open that guest. Pass an initial search from the CLI with `--set search=VALUE`. Plugin progress is written to stderr so JSON output can be piped to another command. Installed native plugins run with your local user's privileges.
@@ -291,7 +291,7 @@ Install and enable `command-runner` to add **Run Command** to the node and guest
 
 #### External Ansible Toolkit and Community Scripts
 
-Install the packages with `make install-plugins` from a source checkout.
+Install the packages with `make install-plugins` from a [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins) checkout.
 Ansible Toolkit keeps the `ansible` ID and the `A` shortcut in Global Actions.
 Community Scripts keeps the `community-scripts` ID, context menu entries, and
 CLI commands. See the [plugin guide](docs/PLUGINS.md).

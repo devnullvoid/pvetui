@@ -20,19 +20,6 @@ GO_BUILD_FLAGS := -installsuffix cgo \
 	$(if $(filter 1 true yes,$(REBUILD)),-a,) \
 	$(if $(filter 1 true yes,$(TRIMPATH)),-trimpath,)
 
-# Local external plugin packages
-PLUGIN_SOURCES := $(wildcard cmd/pvetui-*/manifest.json)
-PLUGIN_BUILD_DIR := bin/plugins/$(GOOS)-$(GOARCH)
-PLUGIN_EXE := $(if $(filter windows,$(GOOS)),.exe)
-PLUGIN_ARCHIVE_DIR ?= $(CURDIR)/dist/plugins
-PLUGIN_LDFLAGS ?=
-# The ARMv6 plugin binaries also support the ARMv7 host release.
-PLUGIN_RELEASE_TARGETS := linux-386 linux-amd64 linux-arm linux-arm64 darwin-amd64 darwin-arm64 windows-386 windows-amd64 windows-arm64
-ifeq ($(OS),Windows_NT)
-PLUGIN_DIR ?= $(if $(APPDATA),$(APPDATA),$(HOME)/AppData/Roaming)/pvetui/plugins
-else
-PLUGIN_DIR ?= $(if $(XDG_CONFIG_HOME),$(XDG_CONFIG_HOME),$(HOME)/.config)/pvetui/plugins
-endif
 
 # Package lists (computed once)
 PKGS_ALL := $(shell go list ./...)
@@ -91,60 +78,6 @@ build-fast: ## Fast local build (skip version ldflags)
 	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build $(GO_BUILD_FLAGS) \
 		-o ./bin/$(APP_NAME) ./cmd/pvetui
 
-.PHONY: build-plugins install-plugins package-plugins release-plugins
-build-plugins: ## Build external plugins into bin/plugins
-	@set -e; for manifest in $(PLUGIN_SOURCES); do \
-		src=$${manifest%/manifest.json}; name=$${src##*/}; id=$${name#pvetui-}; \
-		dest="$(PLUGIN_BUILD_DIR)/$$id"; mkdir -p "$$dest"; \
-		CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) $(if $(filter arm,$(GOARCH)),GOARM=6) go build $(GO_BUILD_FLAGS) \
-			-ldflags="$(PLUGIN_LDFLAGS)" \
-			-o "$$dest/pvetui-plugin-$$id$(PLUGIN_EXE)" "./$$src"; \
-		cp "$$manifest" "$$dest/manifest.json"; \
-	done
-
-install-plugins: build-plugins ## Install external plugins into PLUGIN_DIR
-	@set -e; for manifest in $(PLUGIN_SOURCES); do \
-		src=$${manifest%/manifest.json}; name=$${src##*/}; id=$${name#pvetui-}; \
-		dest="$(PLUGIN_DIR)/$$id"; mkdir -p "$$dest"; \
-		install -m 0755 "$(PLUGIN_BUILD_DIR)/$$id/pvetui-plugin-$$id$(PLUGIN_EXE)" "$$dest/"; \
-		install -m 0644 "$(PLUGIN_BUILD_DIR)/$$id/manifest.json" "$$dest/"; \
-	done
-
-package-plugins: build-plugins ## Create first-party plugin ZIPs in dist/plugins (requires zip)
-	@set -eu; \
-	mkdir -p "$(PLUGIN_ARCHIVE_DIR)"; \
-	output=$$(cd "$(PLUGIN_ARCHIVE_DIR)" && pwd); \
-	staging=$$(mktemp -d "$$output/.package-XXXXXX"); \
-	trap 'rm -rf "$$staging"' EXIT; \
-	cd "$(PLUGIN_BUILD_DIR)"; \
-	set --; \
-	for manifest in $(PLUGIN_SOURCES); do \
-		src=$${manifest%/manifest.json}; name=$${src##*/}; id=$${name#pvetui-}; \
-		cp "$(CURDIR)/LICENSE" "$(CURDIR)/THIRD_PARTY_LICENSES.md" "$$id/"; \
-		executable="$$id/pvetui-plugin-$$id$(PLUGIN_EXE)"; manifest="$$id/manifest.json"; \
-		zip -q -X "$$staging/pvetui-plugin-$$id-$(VERSION)-$(GOOS)-$(GOARCH).zip" \
-			"$$manifest" "$$executable" "$$id/LICENSE" "$$id/THIRD_PARTY_LICENSES.md"; \
-		set -- "$$@" "$$manifest" "$$executable" "$$id/LICENSE" "$$id/THIRD_PARTY_LICENSES.md"; \
-	done; \
-	zip -q -X "$$staging/pvetui-plugins-$(VERSION)-$(GOOS)-$(GOARCH).zip" "$$@"; \
-	mv "$$staging/"*.zip "$$output/"
-
-release-plugins: ## Stage the full release plugin matrix for GoReleaser (requires zip)
-	@set -eu; \
-	release_root="$(CURDIR)/bin/release-plugins"; mkdir -p "$$release_root"; \
-	staging=$$(mktemp -d "$$release_root/.release-XXXXXX"); \
-	trap 'rm -rf "$$staging"' EXIT; \
-	for target in $(PLUGIN_RELEASE_TARGETS); do \
-		$(MAKE) --no-print-directory package-plugins VERSION="$(VERSION)" \
-			GOOS="$${target%-*}" GOARCH="$${target#*-}" PLUGIN_LDFLAGS='-s -w' PLUGIN_ARCHIVE_DIR="$$staging"; \
-	done; \
-	output="$$release_root/$(VERSION)"; mkdir -p "$$output"; \
-	for zip in "$$output"/*.zip; do \
-		if [ -f "$$zip" ] && [ ! -f "$$staging/$${zip##*/}" ]; then \
-			printf 'Unexpected staged release ZIP: %s\n' "$$zip" >&2; exit 1; \
-		fi; \
-	done; \
-	mv "$$staging/"*.zip "$$output/"
 
 install: ## Build and install the application from source
 	@printf "$(GREEN)Building and installing $(APP_NAME) from source...$(NC)\n"
