@@ -2,39 +2,76 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-	"maps"
 	"os"
-	"slices"
-	"strconv"
+	"path/filepath"
 	"strings"
 
-	core "github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
+	"github.com/devnullvoid/pvetui/internal/config"
+	"github.com/devnullvoid/pvetui/internal/extensions"
+	"github.com/devnullvoid/pvetui/internal/ssh"
 	"github.com/devnullvoid/pvetui/internal/stacks"
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
 
-func prepareStackScript(session *cliSession, node *api.Node, ref string) (*core.InstallOptions, error) {
-	script, err := resolveCommunityScriptInstall(ref, false)
+type stackInstaller struct {
+	dir    string
+	action extensions.Action
+}
+
+type stackScriptInstall struct {
+	provider            stackInstaller
+	prepared            json.RawMessage
+	user, host, keyfile string
+	jump                config.SSHJumpHost
+}
+
+func findStackInstaller(cfg *config.Config, source string) (stackInstaller, error) {
+	root := extensions.Directory()
+	manifests, _, err := extensions.Discover(root)
 	if err != nil {
+		return stackInstaller{}, err
+	}
+	var provider stackInstaller
+	for _, manifest := range manifests {
+		id := manifest.StackInstallers[source]
+		if id == "" || !extensions.Enabled(cfg.Plugins.Enabled, manifest.ID) {
+			continue
+		}
+		if provider.dir != "" {
+			return stackInstaller{}, fmt.Errorf("multiple enabled plugins provide stack installer %q", source)
+		}
+		action, err := manifest.FindAction(id)
+		if err != nil {
+			return stackInstaller{}, err
+		}
+		provider = stackInstaller{dir: filepath.Join(root, manifest.ID), action: action}
+	}
+	if provider.dir == "" {
+		return stackInstaller{}, fmt.Errorf("install and enable a plugin providing stack installer %q", source)
+	}
+	return provider, nil
+}
+
+func prepareStackScript(ctx context.Context, session *cliSession, node *api.Node, provider stackInstaller, ref string) (*stackScriptInstall, error) {
+	var result extensions.StackResult
+	if err := extensions.Run(ctx, provider.dir, provider.action, extensions.StackRequest{Reference: ref}, &result); err != nil {
 		return nil, err
 	}
-	if script.IsDev && !strings.HasPrefix(ref, "dev:") {
-		return nil, fmt.Errorf("development script %q requires an explicit dev:ct/ path", ref)
-	}
-	if (!isCommunityScriptPath(ref) && script.Slug != ref) || script.Type != "ct" || script.Privileged || script.SupportsGuestInstall() {
-		return nil, fmt.Errorf("script %q is not a supported unprivileged LXC installer", ref)
+	if len(result.Prepared) == 0 || string(result.Prepared) == "null" {
+		return nil, fmt.Errorf("stack installer returned no preflight data")
 	}
 	user, jump := session.resolveNodeSSHCreds(node)
 	if user == "" {
-		return nil, fmt.Errorf("SSH user not configured for Community Script installation")
+		return nil, fmt.Errorf("SSH user not configured for stack installation")
 	}
 	host := node.IP
 	if host == "" {
 		host = node.Name
 	}
-	return &core.InstallOptions{User: user, Host: host, JumpHost: jump, Keyfile: session.resolveNodeSSHKeyfile(node),
-		Script: script, NonInteractive: true, Stdout: os.Stderr, Stderr: os.Stderr}, nil
+	return &stackScriptInstall{provider: provider, prepared: result.Prepared, user: user, host: host,
+		jump: jump, keyfile: session.resolveNodeSSHKeyfile(node)}, nil
 }
 
 func (b stackBackend) InstallStackScript(ctx context.Context, m stacks.Manifest, a stacks.Action, owner, sourceTag string) error {
@@ -42,15 +79,25 @@ func (b stackBackend) InstallStackScript(ctx context.Context, m stacks.Manifest,
 	if install == nil {
 		return fmt.Errorf("community script was not preflighted")
 	}
+	pending := stacks.ScriptPendingTag(owner)
+	service := m.Services[a.Service]
+	req := extensions.StackRequest{Reference: a.Script, Prepared: install.prepared, SSHUser: install.user,
+		HostDefaults: service.ScriptHostDefaults, Overrides: service.ScriptVars, Guest: &extensions.StackGuest{
+			VMID: a.VMID, Hostname: a.Hostname, PendingTag: pending, RootStorage: m.RootStorage,
+			ImageStorage: m.ImageStorage, Bridge: service.Bridge, IPv4: service.Network.IPv4,
+			Gateway: service.Network.Gateway, VLAN: service.Network.VLAN, Cores: service.Cores,
+			MemoryMB: service.MemoryMB, RootSizeGB: service.RootSizeGB,
+		}}
+	var result extensions.StackResult
+	if err := extensions.Run(ctx, install.provider.dir, install.provider.action, req, &result); err != nil {
+		return fmt.Errorf("prepare stack installer: %w", err)
+	}
 	if err := b.CheckID(a.VMID); err != nil {
 		return fmt.Errorf("installer VMID is no longer available: %w", err)
 	}
-	opts := *install
-	opts.Preset = core.UnattendedPreset(opts.Script, m.Services[a.Service].ScriptHostDefaults)
-	pending := stacks.ScriptPendingTag(owner)
-	opts.Env = stackScriptEnv(m, a, pending)
-	if _, err := core.InstallScriptWithOptions(ctx, opts); err != nil {
-		return fmt.Errorf("community script did not complete; inspect VMID %d and tag %s before retrying: %w", a.VMID, pending, err)
+	if _, err := ssh.RunNodeCommand(ctx, ssh.NewDefaultExecutor(), install.user, install.host, install.jump, install.keyfile,
+		result.Command, true, os.Stderr, os.Stderr); err != nil {
+		return fmt.Errorf("stack installer did not complete; inspect VMID %d and tag %s before retrying: %w", a.VMID, pending, err)
 	}
 	guests, err := b.ListGuests(ctx)
 	if err != nil {
@@ -91,61 +138,9 @@ func (b stackBackend) InstallStackScript(ctx context.Context, m stacks.Manifest,
 	return b.SetTags(ctx, a.VMID, cfg.Digest, strings.Join(append(tags, sourceTag), ";"))
 }
 
-func validateStackScriptVars(vars map[string]string) error {
-	for _, name := range slices.Sorted(maps.Keys(vars)) {
-		switch name {
-		case "var_ctid", "var_hostname", "var_tags", "var_unprivileged", "var_protection",
-			"var_container_storage", "var_template_storage", "var_storage",
-			"var_brg", "var_bridge", "var_sdn_vnet", "var_net", "var_gateway", "var_vlan",
-			"var_cpu", "var_ram", "var_disk", "var_unattended", "var_external_installer", "var_post_install":
-			return fmt.Errorf("installer variable %q is reserved by stacks", name)
-		}
-		if err := core.ValidateEnvOverride(core.EnvOverride{Name: name, Value: vars[name]}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func matchesStackScriptGuest(cfg api.LXCVolumeConfig, hostname, pending, storage string) bool {
 	return cfg.Digest != "" && cfg.Hostname == hostname && cfg.Unprivileged && !cfg.Locked && !cfg.Protected &&
 		strings.HasPrefix(cfg.RootFS, storage+":") && len(cfg.Mounts) == 0 &&
 		strings.Contains(";"+cfg.Tags+";", ";"+pending+";") &&
 		!strings.Contains(";"+cfg.Tags, ";pvetui-stack-") && !strings.Contains(";"+cfg.Tags, ";pvetui-image-")
-}
-
-func stackScriptEnv(m stacks.Manifest, a stacks.Action, pending string) []core.EnvOverride {
-	s := m.Services[a.Service]
-	bridge, ip := s.Bridge, s.Network.IPv4
-	if bridge == "" {
-		bridge = "vmbr0"
-	}
-	if ip == "" {
-		ip = "dhcp"
-	}
-	env := []core.EnvOverride{
-		{Name: "var_ctid", Value: strconv.Itoa(a.VMID)},
-		{Name: "var_hostname", Value: a.Hostname},
-		{Name: "var_tags", Value: pending},
-		{Name: "var_unprivileged", Value: "1"},
-		{Name: "var_container_storage", Value: m.RootStorage},
-		{Name: "var_template_storage", Value: m.ImageStorage},
-		{Name: "var_brg", Value: bridge},
-		{Name: "var_net", Value: ip},
-	}
-	for _, option := range []struct {
-		name  string
-		value int
-	}{{"var_cpu", s.Cores}, {"var_ram", s.MemoryMB}, {"var_disk", s.RootSizeGB}, {"var_vlan", s.Network.VLAN}} {
-		if option.value != 0 {
-			env = append(env, core.EnvOverride{Name: option.name, Value: strconv.Itoa(option.value)})
-		}
-	}
-	if s.Network.Gateway != "" {
-		env = append(env, core.EnvOverride{Name: "var_gateway", Value: s.Network.Gateway})
-	}
-	for _, name := range slices.Sorted(maps.Keys(s.ScriptVars)) {
-		env = append(env, core.EnvOverride{Name: name, Value: s.ScriptVars[name]})
-	}
-	return env
 }

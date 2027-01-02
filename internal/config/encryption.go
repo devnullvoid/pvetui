@@ -52,13 +52,13 @@ func getAgeDir() string {
 
 // getOrCreateAgeIdentity returns an age identity for encryption/decryption.
 // Creates a new identity if one doesn't exist, storing it in the config directory.
-func getOrCreateAgeIdentity() (age.Identity, age.Recipient, error) {
-	configDir := getAgeDir()
+func getOrCreateAgeIdentity(configDir string) (age.Identity, age.Recipient, error) {
 	identityPath := filepath.Join(configDir, identityFileName)
 	recipientPath := filepath.Join(configDir, recipientFileName)
 
 	// Try to load existing identity
-	if data, err := os.ReadFile(identityPath); err == nil {
+	data, err := os.ReadFile(identityPath)
+	if err == nil {
 		identities, err := age.ParseIdentities(strings.NewReader(string(data)))
 		if err != nil {
 			return nil, nil, fmt.Errorf("parse existing identity: %w", err)
@@ -87,6 +87,9 @@ func getOrCreateAgeIdentity() (age.Identity, age.Recipient, error) {
 		return identity, recipient, nil
 	}
 
+	if !os.IsNotExist(err) {
+		return nil, nil, fmt.Errorf("read age identity: %w", err)
+	}
 	// Create new identity
 	identity, err := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: Keep new configs readable by older pvetui releases.
 	if err != nil {
@@ -95,20 +98,15 @@ func getOrCreateAgeIdentity() (age.Identity, age.Recipient, error) {
 
 	recipient := identity.Recipient()
 
-	// Ensure config directory exists
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
-		return nil, nil, fmt.Errorf("create config directory: %w", err)
-	}
-
-	// Save identity (private key)
-	identityStr := identity.String()
-	if err := os.WriteFile(identityPath, []byte(identityStr), 0o600); err != nil {
+	if err := writePrivateOnce(identityPath, identity.String()); err != nil {
+		if os.IsExist(err) {
+			return getOrCreateAgeIdentity(configDir)
+		}
 		return nil, nil, fmt.Errorf("save identity: %w", err)
 	}
 
-	// Save recipient (public key) for reference
-	recipientStr := recipient.String()
-	if err := os.WriteFile(recipientPath, []byte(recipientStr), 0o600); err != nil {
+	// Save recipient (public key) for reference.
+	if err := os.WriteFile(recipientPath, []byte(recipient.String()), 0o600); err != nil {
 		return nil, nil, fmt.Errorf("save recipient: %w", err)
 	}
 
@@ -123,6 +121,11 @@ func isEncrypted(value string) bool {
 // EncryptField encrypts a sensitive field value using age encryption.
 // Returns the encrypted value with the encryption prefix, or an error.
 func EncryptField(value string) (string, error) {
+	return EncryptFieldAt(getAgeDir(), value)
+}
+
+// EncryptFieldAt encrypts a setting using the identity in dir.
+func EncryptFieldAt(dir, value string) (string, error) {
 	if value == "" {
 		return "", nil
 	}
@@ -132,7 +135,7 @@ func EncryptField(value string) (string, error) {
 		return value, nil
 	}
 
-	_, recipient, err := getOrCreateAgeIdentity()
+	_, recipient, err := getOrCreateAgeIdentity(dir)
 	if err != nil {
 		return "", fmt.Errorf("get age identity: %w", err)
 	}
@@ -161,6 +164,11 @@ func EncryptField(value string) (string, error) {
 // DecryptField decrypts an encrypted field value.
 // Returns the decrypted value, or the original value if not encrypted.
 func DecryptField(value string) (string, error) {
+	return DecryptFieldAt(getAgeDir(), value)
+}
+
+// DecryptFieldAt decrypts a setting using the identity in dir.
+func DecryptFieldAt(dir, value string) (string, error) {
 	if value == "" {
 		return "", nil
 	}
@@ -177,7 +185,7 @@ func DecryptField(value string) (string, error) {
 		return "", fmt.Errorf("decode base64: %w", err)
 	}
 
-	identity, _, err := getOrCreateAgeIdentity()
+	identity, _, err := getOrCreateAgeIdentity(dir)
 	if err != nil {
 		return "", fmt.Errorf("get age identity: %w", err)
 	}
@@ -268,21 +276,6 @@ func EncryptConfigSensitiveFields(cfg *Config) error {
 		}
 	}
 
-	if cfg.Plugins.Ansible.DefaultPassword != "" && !isEncrypted(cfg.Plugins.Ansible.DefaultPassword) {
-		var err error
-		cfg.Plugins.Ansible.DefaultPassword, err = EncryptField(cfg.Plugins.Ansible.DefaultPassword)
-		if err != nil {
-			return fmt.Errorf("encrypt ansible default_password: %w", err)
-		}
-	}
-	if cfg.Plugins.Ansible.Bootstrap.Password != "" && !isEncrypted(cfg.Plugins.Ansible.Bootstrap.Password) {
-		var err error
-		cfg.Plugins.Ansible.Bootstrap.Password, err = EncryptField(cfg.Plugins.Ansible.Bootstrap.Password)
-		if err != nil {
-			return fmt.Errorf("encrypt ansible bootstrap password: %w", err)
-		}
-	}
-
 	return nil
 }
 
@@ -311,21 +304,6 @@ func DecryptConfigSensitiveFields(cfg *Config) error {
 		cfg.TokenSecret, err = DecryptField(cfg.TokenSecret)
 		if err != nil {
 			return fmt.Errorf("decrypt legacy token_secret: %w", err)
-		}
-	}
-
-	if cfg.Plugins.Ansible.DefaultPassword != "" {
-		var err error
-		cfg.Plugins.Ansible.DefaultPassword, err = DecryptField(cfg.Plugins.Ansible.DefaultPassword)
-		if err != nil {
-			return fmt.Errorf("decrypt ansible default_password: %w", err)
-		}
-	}
-	if cfg.Plugins.Ansible.Bootstrap.Password != "" {
-		var err error
-		cfg.Plugins.Ansible.Bootstrap.Password, err = DecryptField(cfg.Plugins.Ansible.Bootstrap.Password)
-		if err != nil {
-			return fmt.Errorf("decrypt ansible bootstrap password: %w", err)
 		}
 	}
 

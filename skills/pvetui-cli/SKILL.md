@@ -102,8 +102,9 @@ with `pvetui --startup-page guests` to override its configured initial view.
 | `pvetui community-scripts install <slug-or-name> --guest <vmid>` | Install a tools/addon script inside an existing LXC |
 | `pvetui community-scripts deploy <slug-or-name> --node <node>` | Alias for `install`, useful for agent deployment wording |
 
-For node-side LXC creation, `community-scripts plan` and `deploy` resolve
-`profiles.<name>.community_script_defaults` (`vlan`, `ssh`, `ssh_public_key_file`,
+For node-side LXC creation, `community-scripts plan` and `deploy` read the
+selected profile’s defaults from plugin storage. The plugin imports legacy
+`profiles.<name>.community_script_defaults` on first use (`vlan`, `ssh`, `ssh_public_key_file`,
 `template_storage`, `container_storage`, `bridge`, `ipv4`, `ipv6`, `dns_servers`,
 `search_domain`). Explicit `--set` values win. Review
 the plan first and provide both storage pools for `--yes`. Use

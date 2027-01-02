@@ -81,7 +81,6 @@ type App struct {
 
 	plugins        map[string]Plugin
 	pluginRegistry *pluginRegistry
-	pluginCatalog  []PluginInfo
 
 	hotkeyOverride func(*tcell.EventKey) *tcell.EventKey
 
@@ -459,23 +458,6 @@ func NewApp(ctx context.Context, client *api.Client, cfg *config.Config, configP
 	return app
 }
 
-// PluginInfo describes user-facing metadata for a plugin.
-type PluginInfo struct {
-	ID          string
-	Name        string
-	Description string
-}
-
-// SetPluginCatalog stores metadata about available plugins for later UI use.
-func (a *App) SetPluginCatalog(catalog []PluginInfo) {
-	a.pluginCatalog = append([]PluginInfo(nil), catalog...)
-}
-
-// pluginCatalogSnapshot returns a copy of the stored plugin catalog.
-func (a *App) pluginCatalogSnapshot() []PluginInfo {
-	return append([]PluginInfo(nil), a.pluginCatalog...)
-}
-
 // InitializePlugins wires the provided plugins into the application lifecycle.
 func (a *App) InitializePlugins(ctx context.Context, plugins []Plugin) error {
 	if a.pluginRegistry == nil {
@@ -539,11 +521,6 @@ func (a *App) ShutdownPlugins(ctx context.Context) error {
 // Config returns the application's active configuration.
 func (a *App) Config() *config.Config {
 	return &a.config
-}
-
-// Client exposes the underlying API client for plugin use.
-func (a *App) Client() *api.Client {
-	return a.client
 }
 
 // TaskManager returns the application task manager.

@@ -1,0 +1,334 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devnullvoid/pvetui/blob/main/docs/schemas/plugin-protocol-v1.schema.json",
+  "title": "pvetui external plugin protocol v1",
+  "description": "Newline-delimited JSON messages exchanged between pvetui and an external plugin executable on stdin/stdout.",
+  "oneOf": [
+    { "$ref": "#/$defs/request" },
+    { "$ref": "#/$defs/progress" },
+    { "$ref": "#/$defs/hostRequest" },
+    { "$ref": "#/$defs/resultFrame" },
+    { "$ref": "#/$defs/errorFrame" },
+    { "$ref": "#/$defs/hostResponse" },
+    { "$ref": "#/$defs/table" }
+  ],
+  "$defs": {
+    "request": {
+      "type": "object",
+      "required": ["protocol_version", "data_dir", "action", "input"],
+      "properties": {
+        "protocol_version": { "const": 1 },
+        "data_dir": { "type": "string" },
+        "action": { "type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$" },
+        "input": { "$ref": "#/$defs/input" }
+      },
+      "additionalProperties": false
+    },
+    "progress": {
+      "type": "object",
+      "required": ["type", "message"],
+      "properties": {
+        "type": { "const": "progress" },
+        "message": { "type": "string", "maxLength": 4096 }
+      },
+      "additionalProperties": false
+    },
+    "errorFrame": {
+      "type": "object",
+      "required": ["type", "message"],
+      "properties": {
+        "type": { "const": "error" },
+        "message": { "type": "string", "minLength": 1, "maxLength": 4096 }
+      },
+      "additionalProperties": false
+    },
+    "resultFrame": {
+      "type": "object",
+      "required": ["type", "result"],
+      "properties": {
+        "type": { "const": "result" },
+        "result": {}
+      },
+      "additionalProperties": false
+    },
+    "hostResponse": {
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "const": "host_response" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "result": {},
+        "error": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "hostRequest": {
+      "type": "object",
+      "required": ["type", "id", "operation"],
+      "properties": {
+        "type": { "const": "host_request" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "operation": { "enum": [
+          "ui.prompt", "node.guests", "target.exec", "target.terminal",
+          "settings.legacy", "settings.protect", "settings.unprotect",
+          "profile.connection", "local.terminal", "inventory.script",
+          "cli.ssh", "cache.get", "cache.set", "cache.delete", "cache.clear", "log.write"
+        ] },
+        "field": { "type": "string" },
+        "command": { "type": "string" },
+        "unattended": { "type": "boolean" },
+        "include_credentials": { "type": "boolean" },
+        "terminal": { "$ref": "#/$defs/localTerminalRequest" },
+        "inventory_script": { "$ref": "#/$defs/inventoryScriptRequest" },
+        "key": { "type": "string", "maxLength": 256 },
+        "value": {},
+        "ttl_ms": { "type": "integer", "minimum": 0, "maximum": 2592000000 },
+        "level": { "enum": ["debug", "info", "warn", "warning", "error"] },
+        "message": { "type": "string", "maxLength": 4096 }
+      },
+      "additionalProperties": false
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "inventory": { "$ref": "#/$defs/inventory" },
+        "values": { "type": "object", "additionalProperties": { "type": "string", "maxLength": 4096 } },
+        "ssh_user": { "type": "string" },
+        "legacy_profiles": { "type": "object", "additionalProperties": { "type": "string" } },
+        "profiles": { "type": "array", "items": { "type": "string" } },
+        "source_profile": { "type": "string" },
+        "node": { "type": "string" },
+        "guest": { "$ref": "#/$defs/guest" },
+        "guests": { "type": "array", "items": { "$ref": "#/$defs/guest" } }
+      },
+      "additionalProperties": false
+    },
+    "inventory": {
+      "type": "object",
+      "required": ["nodes", "guests", "node_ssh_user", "guest_ssh_user"],
+      "properties": {
+        "selected_node": { "$ref": "#/$defs/node" },
+        "selected_guest": { "$ref": "#/$defs/guest" },
+        "nodes": { "type": "array", "items": { "$ref": "#/$defs/node" } },
+        "guests": { "type": "array", "items": { "$ref": "#/$defs/guest" } },
+        "node_ssh_user": { "type": "string" },
+        "guest_ssh_user": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "node": {
+      "type": "object",
+      "required": ["name", "online"],
+      "properties": {
+        "name": { "type": "string" },
+        "ip": { "type": "string" },
+        "online": { "type": "boolean" },
+        "source_profile": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "guest": {
+      "type": "object",
+      "required": ["id", "name", "type", "status"],
+      "properties": {
+        "node": { "type": "string" },
+        "source_profile": { "type": "string" },
+        "id": { "type": "integer", "minimum": 1 },
+        "name": { "type": "string" },
+        "type": { "enum": ["qemu", "lxc"] },
+        "status": { "type": "string" },
+        "template": { "type": "boolean" },
+        "cpu": { "type": "number" },
+        "mem": { "type": "integer" },
+        "max_mem": { "type": "integer" },
+        "uptime": { "type": "integer" },
+        "ip": { "type": "string" },
+        "tags": { "type": "string" },
+        "os_type": { "type": "string" },
+        "agent_status": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "table": {
+      "type": "object",
+      "required": ["columns", "rows"],
+      "properties": {
+        "title": { "type": "string" },
+        "columns": { "type": "array", "items": { "type": "string" }, "maxItems": 64 },
+        "rows": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } },
+        "row_guests": { "type": "array", "items": { "$ref": "#/$defs/guestRef" }, "maxItems": 5000 },
+        "column_styles": { "type": "array", "items": { "enum": ["primary", "secondary", "status", "usage", "memory", "uptime", "info", "agent"] } },
+        "toggle": { "$ref": "#/$defs/tableToggle" },
+        "sort_keys": { "type": "array", "items": { "$ref": "#/$defs/tableSort" } },
+        "total_columns": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "output_view": { "type": "boolean" },
+        "failed": { "type": "boolean" },
+        "save": { "$ref": "#/$defs/actionCall" },
+        "repeat_on_close": { "type": "boolean" },
+        "repeat_fields": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": false
+    },
+    "guestRef": {
+      "type": "object",
+      "required": ["id", "type"],
+      "properties": { "id": { "type": "integer", "minimum": 1 }, "type": { "enum": ["qemu", "lxc"] } },
+      "additionalProperties": false
+    },
+    "tableToggle": {
+      "type": "object",
+      "required": ["column", "value", "label"],
+      "properties": {
+        "column": { "type": "integer", "minimum": 0 },
+        "value": { "type": "string" },
+        "label": { "type": "string" },
+        "default_on": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "tableSort": {
+      "type": "object",
+      "required": ["column", "key"],
+      "properties": {
+        "column": { "type": "integer", "minimum": 0 },
+        "key": { "type": "string" },
+        "descending": { "type": "boolean" },
+        "default": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "actionCall": {
+      "type": "object",
+      "required": ["action"],
+      "properties": {
+        "action": { "type": "string" },
+        "values": { "type": "object", "additionalProperties": { "type": "string" } }
+      },
+      "additionalProperties": false
+    },
+    "formField": {
+      "type": "object",
+      "required": ["id", "label", "value"],
+      "properties": {
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "value": { "type": "string" },
+        "choices": { "type": "array", "items": { "type": "string" } },
+        "password": { "type": "boolean" },
+        "multiline": { "type": "boolean" },
+        "checkbox": { "type": "boolean" },
+        "fill_field": { "type": "string" },
+        "fill_values": { "type": "object", "additionalProperties": { "type": "string" } },
+        "submit_choice": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "profileConnection": {
+      "type": "object",
+      "required": ["address", "user", "realm"],
+      "properties": {
+        "address": { "type": "string" },
+        "user": { "type": "string" },
+        "realm": { "type": "string" },
+        "token_id": { "type": "string" },
+        "password": { "type": "string" },
+        "token_secret": { "type": "string" },
+        "insecure": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "localTerminalRequest": {
+      "type": "object",
+      "required": ["executable", "timeout_ms"],
+      "properties": {
+        "executable": { "type": "string" },
+        "args": { "type": "array", "items": { "type": "string" } },
+        "env": { "type": "object", "additionalProperties": { "type": "string" } },
+        "timeout_ms": { "type": "integer", "minimum": 1, "maximum": 1800000 }
+      },
+      "additionalProperties": false
+    },
+    "inventoryScriptRequest": {
+      "type": "object",
+      "required": ["targets", "script", "parallelism", "timeout_ms"],
+      "properties": {
+        "targets": {
+          "type": "array", "minItems": 1, "maxItems": 32,
+          "items": {
+            "type": "object",
+            "required": ["node"],
+            "properties": {
+              "source_profile": { "type": "string" },
+              "node": { "type": "string" },
+              "guest_type": { "enum": ["qemu", "lxc"] },
+              "guest_id": { "type": "integer", "minimum": 1 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "script": { "type": "string", "minLength": 1, "maxLength": 65536 },
+        "parallelism": { "type": "integer", "minimum": 1, "maximum": 16 },
+        "timeout_ms": { "type": "integer", "minimum": 1, "maximum": 1800000 },
+        "elevated": { "type": "boolean" },
+        "guest_ssh": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "cliRequest": {
+      "type": "object",
+      "required": ["command"],
+      "properties": {
+        "target": { "type": "object" },
+        "command": { "type": "string" },
+        "args": { "type": "array", "items": { "type": "string" } },
+        "complete": { "type": "boolean" },
+        "flags": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
+        "prefix": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "cliResult": {
+      "type": "object",
+      "properties": {
+        "failure": { "type": "string" },
+        "json": {},
+        "columns": { "type": "array", "items": { "type": "string" } },
+        "rows": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } },
+        "message": { "type": "string" },
+        "candidates": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": false
+    },
+    "stackRequest": {
+      "type": "object",
+      "required": ["reference"],
+      "properties": {
+        "validate_only": { "type": "boolean" },
+        "guest": {
+          "type": "object",
+          "properties": {
+            "vmid": { "type": "integer" },
+            "hostname": { "type": "string" },
+            "pending_tag": { "type": "string" },
+            "root_storage": { "type": "string" },
+            "image_storage": { "type": "string" },
+            "bridge": { "type": "string" },
+            "ipv4": { "type": "string" },
+            "gateway": { "type": "string" },
+            "cores": { "type": "integer" },
+            "memory_mb": { "type": "integer" },
+            "root_size_gb": { "type": "integer" },
+            "vlan": { "type": "integer" }
+          },
+          "additionalProperties": false
+        },
+        "reference": { "type": "string" },
+        "prepared": {},
+        "ssh_user": { "type": "string" },
+        "overrides": { "type": "object", "additionalProperties": { "type": "string" } },
+        "host_defaults": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

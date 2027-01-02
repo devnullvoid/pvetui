@@ -1,0 +1,17 @@
+{
+  "protocol_version": 1,
+  "id": "python-greetings",
+  "name": "Python Greetings",
+  "actions": [
+    {
+      "id": "greet",
+      "label": "Python greeting",
+      "scope": "node",
+      "node_guests": true,
+      "host_operations": ["ui.prompt", "cache.get", "cache.set", "log.write"],
+      "fields": [
+        { "id": "name", "label": "Name" }
+      ]
+    }
+  ]
+}

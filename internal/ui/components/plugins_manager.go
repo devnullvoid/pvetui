@@ -7,21 +7,14 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 
+	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/ui/theme"
 )
 
-// showManagePluginsDialog displays a dialog for toggling plugins on or off.
-func (a *App) showManagePluginsDialog() {
-	a.lastFocus = a.GetFocus()
-
-	infos := a.pluginCatalogSnapshot()
-	if len(infos) == 0 {
-		a.header.ShowError("No plugins available.")
-		return
-	}
-
+func (m *pluginPackageMenu) showEnablement(infos []extensions.Manifest) {
+	a := m.app
 	type pluginEntry struct {
-		info    PluginInfo
+		info    extensions.Manifest
 		enabled bool
 	}
 
@@ -43,7 +36,12 @@ func (a *App) showManagePluginsDialog() {
 	}
 
 	originalEnabled := append([]string(nil), a.config.Plugins.Enabled...)
-	sort.Strings(originalEnabled)
+	var unavailable []string
+	for _, id := range originalEnabled {
+		if !slices.ContainsFunc(infos, func(info extensions.Manifest) bool { return info.ID == id }) {
+			unavailable = append(unavailable, id)
+		}
+	}
 
 	list := tview.NewList().
 		ShowSecondaryText(true)
@@ -61,7 +59,7 @@ func (a *App) showManagePluginsDialog() {
 			if entry.enabled {
 				marker = checkedMarker
 			}
-			list.AddItem(marker+" "+entry.info.Name, entry.info.Description, 0, nil)
+			list.AddItem(marker+" "+pluginMenuText(entry.info.Name), entry.info.ID, 0, nil)
 		}
 		if current >= 0 && current < len(entries) {
 			list.SetCurrentItem(current)
@@ -78,17 +76,12 @@ func (a *App) showManagePluginsDialog() {
 
 	updateList()
 
-	closeDialog := func() {
-		a.pages.RemovePage("pluginsManager")
-		if a.lastFocus != nil {
-			a.SetFocus(a.lastFocus)
-		}
-	}
+	closeDialog := m.home
 
 	var saveButton, cancelButton *tview.Button
 
 	saveChanges := func() {
-		enabledIDs := make([]string, 0, len(entries))
+		enabledIDs := append([]string(nil), unavailable...)
 		for _, entry := range entries {
 			if entry.enabled {
 				enabledIDs = append(enabledIDs, entry.info.ID)
@@ -96,22 +89,22 @@ func (a *App) showManagePluginsDialog() {
 		}
 
 		sort.Strings(enabledIDs)
-		changed := !slices.Equal(originalEnabled, enabledIDs)
+		before := slices.Clone(originalEnabled)
+		sort.Strings(before)
+		if slices.Equal(before, enabledIDs) {
+			closeDialog()
+			return
+		}
 
 		a.config.Plugins.Enabled = enabledIDs
 
 		if err := a.SaveConfigPreservingSOPS(); err != nil {
-			a.header.ShowError("Failed to save plugin configuration: " + err.Error())
+			a.config.Plugins.Enabled = originalEnabled
+			a.showMessageSafe("Failed to save plugin configuration: " + pluginMenuText(err.Error()))
 			return
 		}
 
-		closeDialog()
-
-		if changed {
-			a.header.ShowSuccess("Plugin configuration saved. Restart required for changes to take effect.")
-		} else {
-			a.header.ShowSuccess("Plugin configuration unchanged.")
-		}
+		m.notice("Plugin enablement saved. Restart pvetui to apply changes.", closeDialog)
 	}
 
 	list.SetSelectedFunc(func(index int, _ string, _ string, _ rune) {
@@ -146,7 +139,7 @@ func (a *App) showManagePluginsDialog() {
 		case tcell.KeyBacktab:
 			a.SetFocus(cancelButton)
 			return nil
-		case tcell.KeyEscape:
+		case tcell.KeyEscape, tcell.KeyBackspace, tcell.KeyBackspace2:
 			closeDialog()
 			return nil
 		}
@@ -167,7 +160,7 @@ func (a *App) showManagePluginsDialog() {
 
 	saveButton.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		switch event.Key() {
-		case tcell.KeyEscape:
+		case tcell.KeyEscape, tcell.KeyBackspace, tcell.KeyBackspace2:
 			closeDialog()
 			return nil
 		case tcell.KeyTab:
@@ -183,7 +176,7 @@ func (a *App) showManagePluginsDialog() {
 
 	cancelButton.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		switch event.Key() {
-		case tcell.KeyEscape:
+		case tcell.KeyEscape, tcell.KeyBackspace, tcell.KeyBackspace2:
 			closeDialog()
 			return nil
 		case tcell.KeyTab:
@@ -205,24 +198,16 @@ func (a *App) showManagePluginsDialog() {
 		AddItem(nil, 0, 1, false)
 
 	layout := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(list, len(entries)*2+2, 1, true).
+		AddItem(list, 0, 1, true).
 		AddItem(helpText, 1, 0, false).
 		AddItem(buttonBar, 1, 0, false)
 
 	frame := tview.NewFrame(layout)
 	frame.SetBorder(true)
-	frame.SetTitle(" Manage Plugins ")
+	frame.SetTitle(" Enable or Disable Plugins ")
 	frame.SetBorderColor(theme.Colors.Border)
 	frame.SetTitleColor(theme.Colors.Primary)
 
-	modal := tview.NewFlex().
-		AddItem(nil, 0, 1, false).
-		AddItem(tview.NewFlex().SetDirection(tview.FlexRow).
-			AddItem(nil, 0, 1, false).
-			AddItem(frame, len(entries)*2+7, 0, true).
-			AddItem(nil, 0, 1, false), 0, 8, true).
-		AddItem(nil, 0, 1, false)
-
-	a.pages.AddPage("pluginsManager", modal, true, true)
+	a.pages.AddPage(pluginPackagesPage, newCenteredCappedModal(frame, 76, min(28, len(entries)*2+7)), true, true)
 	a.SetFocus(list)
 }

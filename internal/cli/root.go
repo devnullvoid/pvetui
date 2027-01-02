@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/devnullvoid/pvetui/internal/bootstrap"
+	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/version"
 )
 
@@ -29,6 +30,9 @@ nodes, and other Proxmox resources directly from the terminal.`,
 
 // Execute adds all child commands to the root command and sets flags appropriately.
 func Execute() {
+	cfg := pluginRegistrationConfig(os.Args[1:])
+	autoInstallEnabledPlugins(cfg, os.Args[1:])
+	registerPluginCommands(RootCmd, cfg, extensions.Directory())
 	if cmd, err := RootCmd.ExecuteC(); err != nil {
 		if cmd == nil {
 			cmd = RootCmd
@@ -58,8 +62,9 @@ func init() {
 	RootCmd.AddCommand(newGuestsCmd())
 	RootCmd.AddCommand(newTasksCmd())
 	RootCmd.AddCommand(newStorageCmd())
-	RootCmd.AddCommand(newCommunityScriptsCmd())
+	RootCmd.ValidArgsFunction = completeCommandAliases
 	RootCmd.AddCommand(newStacksCmd())
+	RootCmd.AddCommand(newPluginCmd())
 
 	// Output format flag (inherited by all subcommands)
 	RootCmd.PersistentFlags().StringP("output", "o", outputJSON, "Output format: json, table")

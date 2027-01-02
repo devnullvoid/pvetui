@@ -53,6 +53,8 @@ func (c *Client) ListNodeGuestsContext(ctx context.Context, nodeName string) ([]
 				Status:   getString(row, "status"),
 				Tags:     getString(row, "tags"),
 				Template: getBool(row, "template"),
+				CPU:      getFloat(row, "cpu"),
+				Mem:      int64(getFloat(row, "mem")),
 				MaxMem:   int64(getFloat(row, "maxmem")),
 				MaxDisk:  int64(getFloat(row, "maxdisk")),
 				Uptime:   int64(getFloat(row, "uptime")),

@@ -94,6 +94,47 @@ git push origin v0.5.0
 # - Upload binaries and checksums
 ```
 
+## Release Candidates
+
+Use a semantic prerelease tag such as `v1.4.8-rc.1` for release candidates. Add
+the matching `## [1.4.8-rc.1] - YYYY-MM-DD` section to `CHANGELOG.md` (or let
+`create-release.sh` promote the current `[Unreleased]` entries), then run from
+`develop`:
+
+```bash
+make release-dry-run VERSION=v1.4.8-rc.1
+make release VERSION=v1.4.8-rc.1
+```
+
+`create-release.sh` detects hyphenated versions as prereleases (or accepts
+`--prerelease`). Prereleases update the changelog and fallback version
+constants, commit on `develop`, tag that commit, and push `develop` plus the
+tag without merging or pushing `master`. Package-manager publishing is skipped
+via GoReleaser `skip_upload: auto`; Cloudsmith publishing and release
+announcements are skipped by the release workflow. The host GitHub release is
+marked prerelease automatically and contains host assets and checksums only.
+
+Publish the matching first-party plugin packages from the
+[pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins) repository by
+running its release workflow with `version=1.4.8-rc.1` and
+`source_revision=<pvetui-plugins commit SHA>`. Update the official registry
+entries with the resulting archive digests and `min_pvetui` bounds. Registry
+prereleases require an explicit version selection during installation.
+Promote to a stable release later with the normal `make release
+VERSION=v1.4.8` flow from `develop`.
+
+## First-party Plugin Releases
+
+The pvetui host release does not build or attach first-party plugin ZIPs and its
+checksum file lists host assets only. First-party plugin sources and packages
+live in the [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins)
+repository. Its release workflow takes a plugin version and a pinned full
+`pvetui-plugins` commit SHA, runs tests and `make release-plugins` from that
+checkout, verifies the complete matrix with its `scripts/verify-plugin-release.py`,
+and publishes the ZIPs with `checksums_<version>.txt` and
+`release-metadata.json`. See the [pvetui-plugins README](https://github.com/devnullvoid/pvetui-plugins#readme)
+for local rehearsal commands.
+
 ## Release Checklist
 
 - [ ] Update `CHANGELOG.md` with new version

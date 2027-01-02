@@ -48,6 +48,7 @@ func (cm *ContextMenu) Show() *tview.List {
 	list.SetTitle(cm.title)
 	list.SetSelectedStyle(tcell.StyleDefault.Background(theme.Colors.Selection).Foreground(theme.Colors.Primary).Attributes(tcell.AttrReverse))
 
+	used := make(map[rune]bool)
 	for i, action := range cm.menuItems {
 		var shortcut rune
 
@@ -57,6 +58,11 @@ func (cm *ContextMenu) Show() *tview.List {
 				shortcut = cm.shortcuts[i]
 			}
 		}
+
+		if used[shortcut] {
+			shortcut = 0
+		}
+		used[shortcut] = true
 
 		// If shortcut is 0, tview will not display it.
 		list.AddItem(action, "", shortcut, nil)

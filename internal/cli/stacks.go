@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	core "github.com/devnullvoid/pvetui/internal/plugins/communityscripts"
+	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/stacks"
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
@@ -117,12 +117,18 @@ func runStacks(cmd *cobra.Command, args []string) error {
 	if session.group != nil {
 		return printError(fmt.Errorf("stacks requires a single connection profile, not an aggregate group"))
 	}
+	var provider stackInstaller
 	for name, service := range manifest.Services {
 		if service.Script != "" {
-			if err := ensureCommunityScriptsEnabled(session); err != nil {
-				return printError(err)
+			if provider.dir == "" {
+				provider, err = findStackInstaller(session.cfg, "community_script")
+				if err != nil {
+					return printError(err)
+				}
 			}
-			if err := validateStackScriptVars(service.ScriptVars); err != nil {
+			var validated extensions.StackResult
+			request := extensions.StackRequest{ValidateOnly: true, Overrides: service.ScriptVars}
+			if err := extensions.Run(cmd.Context(), provider.dir, provider.action, request, &validated); err != nil {
 				return printError(fmt.Errorf("service %s: %w", name, err))
 			}
 		}
@@ -145,7 +151,7 @@ func runStacks(cmd *cobra.Command, args []string) error {
 	if targetNode == nil {
 		return printError(fmt.Errorf("node %q is not online or visible in profile %q", manifest.Node, profile))
 	}
-	backend := stackBackend{client: client, node: manifest.Node, scriptInstalls: make(map[string]*core.InstallOptions)}
+	backend := stackBackend{client: client, node: manifest.Node, scriptInstalls: make(map[string]*stackScriptInstall)}
 	guests, err := backend.ListGuests(cmd.Context())
 	if err != nil {
 		return printError(err)
@@ -243,7 +249,7 @@ func runStacks(cmd *cobra.Command, args []string) error {
 		action := &actions[i]
 		if action.Script != "" && action.Action == "create" {
 			if backend.scriptInstalls[action.Script] == nil {
-				backend.scriptInstalls[action.Script], err = prepareStackScript(session, targetNode, action.Script)
+				backend.scriptInstalls[action.Script], err = prepareStackScript(cmd.Context(), session, targetNode, provider, action.Script)
 				if err != nil {
 					return printError(fmt.Errorf("service %s: %w", action.Service, err))
 				}
@@ -399,7 +405,7 @@ func printStackActions(cmd *cobra.Command, manifest stacks.Manifest, profile str
 type stackBackend struct {
 	client         *api.Client
 	node           string
-	scriptInstalls map[string]*core.InstallOptions
+	scriptInstalls map[string]*stackScriptInstall
 }
 
 func (b stackBackend) ListGuests(ctx context.Context) ([]*api.VM, error) {

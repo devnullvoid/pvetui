@@ -102,6 +102,8 @@ theme:
 plugins:
   enabled:
     - "community-scripts"  # Enable the default community scripts plugin
+  registry: "https://raw.githubusercontent.com/devnullvoid/pvetui-plugin-registry/main/index.json"
+  auto_install: true       # Install missing enabled plugin packages from the registry at startup
 ```
 
 `vm_ssh_user` lets you specify a different login for QEMU VM shells. If omitted, pvetui falls back to `ssh_user`, so you only need to set it when your VM accounts differ from the Proxmox host user. `ssh_jump_host` is optional and lets you route SSH connections through a bastion host when your Proxmox nodes or VMs are not directly reachable.
@@ -323,8 +325,8 @@ pvetui loads optional features through a plugin system. Plugins contribute UI ac
 - The `plugins.enabled` list controls which plugins are activated at startup.
 - When omitted or left empty, no plugins are loaded. Enable functionality explicitly to opt in.
 - Set `plugins.enabled: []` to keep all optional features disabled (e.g., in hardened environments).
-- Built-in plugin identifiers: `ansible`, `community-scripts`, `command-runner`, `guest-insights` (legacy alias: `demo-guest-list`).
-- See [PLUGINS.md](PLUGINS.md) for implementation details and authoring guidance.
+- The first-party package IDs are `ansible`, `community-scripts`, `command-runner`, and `guest-insights`.
+- Missing enabled packages are auto-installed from the configured registry by default; set `plugins.auto_install: false` to disable it. `plugins.registry` overrides the official registry index, with `PVETUI_PLUGIN_REGISTRY` taking precedence. See the [plugin guide](PLUGINS.md#installing-and-upgrading-plugins).
 
 ```yaml
 plugins:
@@ -332,17 +334,10 @@ plugins:
     - "ansible"            # Ansible toolkit (inventory + playbooks)
     - "community-scripts"  # Opt-in to the community script installer plugin
     - "command-runner"     # SSH command execution on hosts/guests
-    - "guest-insights"     # Optional Guest Insights plugin (legacy alias: demo-guest-list)
-  ansible:
-    inventory_format: "yaml"            # "yaml" (default) or "ini"
-    default_user: "ubuntu"              # Optional ansible_user override for all hosts
-    # default_password: "secret"        # Optional sensitive field; prefer encrypted configs
-    ssh_private_key_file: "~/.ssh/id_ed25519"
-    default_limit_mode: "selection"     # "selection" (default), "all", or "none"
-    ask_pass: false                     # Add --ask-pass by default
-    ask_become_pass: false              # Add --ask-become-pass by default
-    extra_args: []                      # Appended to ansible and ansible-playbook commands
+    - "guest-insights"     # Optional Guest Insights plugin
 ```
+
+Use **General Settings** and **Bootstrap Settings** in Ansible Toolkit to edit its settings. The plugin imports the legacy `plugins.ansible` mapping from existing configurations on first use. [Ansible Toolkit configuration](PLUGINS.md#configuration)
 
 ## Advanced Options
 

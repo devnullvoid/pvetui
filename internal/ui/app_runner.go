@@ -8,6 +8,7 @@ import (
 
 	"github.com/devnullvoid/pvetui/internal/config"
 	"github.com/devnullvoid/pvetui/internal/display"
+	"github.com/devnullvoid/pvetui/internal/extensions"
 	"github.com/devnullvoid/pvetui/internal/ui/components"
 	"github.com/devnullvoid/pvetui/internal/ui/plugins"
 	"github.com/devnullvoid/pvetui/pkg/api"
@@ -17,20 +18,17 @@ import (
 func RunApp(ctx context.Context, client *api.Client, cfg *config.Config, configPath string, initialGroup string) error {
 	app := components.NewApp(ctx, client, cfg, configPath, initialGroup)
 
-	metadata := plugins.AvailableMetadata()
-	catalog := make([]components.PluginInfo, len(metadata))
-	for i, entry := range metadata {
-		catalog[i] = components.PluginInfo{
-			ID:          entry.ID,
-			Name:        entry.Name,
-			Description: entry.Description,
-		}
+	installed, invalid, err := extensions.Discover(extensions.Directory())
+	for _, issue := range invalid {
+		fmt.Printf("Plugin discovery: %q\n", issue.Error())
 	}
-	app.SetPluginCatalog(catalog)
+	if err != nil {
+		fmt.Printf("Plugin discovery: %q\n", err.Error())
+	}
+	pluginInstances, missing := plugins.WithInstalled(cfg, installed)
 
-	pluginInstances, missing := plugins.EnabledFromConfig(cfg)
 	if len(missing) > 0 {
-		fmt.Println(display.IconText("⚠️", fmt.Sprintf("Unknown plugins requested: %s", strings.Join(missing, ", ")), cfg.ShowIcons))
+		fmt.Println(display.IconText("⚠️", fmt.Sprintf("Unavailable plugins: %s", strings.Join(missing, ", ")), cfg.ShowIcons))
 	}
 
 	if err := app.InitializePlugins(ctx, pluginInstances); err != nil {

@@ -609,6 +609,7 @@ func NewConfigWizardPage(app *tview.Application, cfg *config.Config, configPath 
 				SSHKeyfile:   sshKeyfile,
 				VMSSHKeyfile: vmSSHKeyfile,
 				Groups:       append([]string{}, profile.Groups...),
+				Extra:        profile.Extra,
 			}
 
 			// Add SSH jumphost if enabled

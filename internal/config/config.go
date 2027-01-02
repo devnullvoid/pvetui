@@ -76,6 +76,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -112,6 +113,8 @@ type Config struct {
 	// globalMenuConfigured indicates key_bindings.global_menu was explicitly set
 	// in config input, including an empty string to intentionally disable it.
 	globalMenuConfigured bool `yaml:"-"`
+	legacyPluginSettings map[string]any
+	legacySettingsSource string
 	// The following fields are global settings, not per-profile
 	Debug    bool   `yaml:"debug"`
 	CacheDir string `yaml:"cache_dir"`
@@ -198,67 +201,24 @@ type ThemeConfig struct {
 	Colors map[string]string `yaml:"colors"`
 }
 
+// DefaultPluginRegistryURL is the official HTTPS plugin registry index.
+const DefaultPluginRegistryURL = "https://raw.githubusercontent.com/devnullvoid/pvetui-plugin-registry/main/index.json"
+
 // PluginConfig holds plugin related configuration options.
 type PluginConfig struct {
 	// Enabled lists plugin identifiers that should be activated.
-	Enabled []string            `yaml:"enabled"`
-	Ansible AnsiblePluginConfig `yaml:"ansible,omitempty"`
+	Enabled []string `yaml:"enabled"`
+	// Registry overrides the default plugin registry index URL.
+	Registry string `yaml:"registry,omitempty"`
+	// AutoInstall controls automatic installation of missing enabled plugins. Nil means enabled.
+	AutoInstall *bool `yaml:"auto_install,omitempty"`
+	// Extra preserves legacy settings for packages that no longer have a built-in schema.
+	Extra map[string]any `yaml:",inline" json:"-"`
 }
 
-// AnsiblePluginConfig holds configuration for the ansible plugin.
-type AnsiblePluginConfig struct {
-	InventoryFormat   string                 `yaml:"inventory_format,omitempty"`
-	InventorySource   string                 `yaml:"inventory_source,omitempty"`
-	InventoryStyle    string                 `yaml:"inventory_style,omitempty"`
-	InventoryVars     map[string]string      `yaml:"inventory_vars,omitempty"`
-	DefaultUser       string                 `yaml:"default_user,omitempty"`
-	DefaultPassword   string                 `yaml:"default_password,omitempty"`
-	SSHPrivateKeyFile string                 `yaml:"ssh_private_key_file,omitempty"`
-	DefaultLimitMode  string                 `yaml:"default_limit_mode,omitempty"`
-	AskPass           bool                   `yaml:"ask_pass,omitempty"`
-	AskBecomePass     bool                   `yaml:"ask_become_pass,omitempty"`
-	ExtraArgs         []string               `yaml:"extra_args,omitempty"`
-	Env               map[string]string      `yaml:"env,omitempty"`
-	CommunityProxmox  CommunityProxmoxConfig `yaml:"community_proxmox,omitempty"`
-	Bootstrap         AnsibleBootstrapConfig `yaml:"bootstrap,omitempty"`
-}
-
-// CommunityProxmoxConfig holds options for the community.proxmox.proxmox
-// dynamic inventory plugin. Authentication defaults to the active pvetui
-// profile and is passed through environment variables.
-type CommunityProxmoxConfig struct {
-	URL                         string              `yaml:"url,omitempty"`
-	User                        string              `yaml:"user,omitempty"`
-	TokenID                     string              `yaml:"token_id,omitempty"`
-	ValidateCerts               *bool               `yaml:"validate_certs,omitempty"`
-	WantFacts                   bool                `yaml:"want_facts,omitempty"`
-	WantPostFilterFacts         bool                `yaml:"want_post_filter_facts,omitempty"`
-	WantProxmoxNodesAnsibleHost *bool               `yaml:"want_proxmox_nodes_ansible_host,omitempty"`
-	ExcludeNodes                bool                `yaml:"exclude_nodes,omitempty"`
-	Filters                     []string            `yaml:"filters,omitempty"`
-	Compose                     map[string]string   `yaml:"compose,omitempty"`
-	Groups                      map[string]string   `yaml:"groups,omitempty"`
-	KeyedGroups                 []map[string]string `yaml:"keyed_groups,omitempty"`
-}
-
-// AnsibleBootstrapConfig holds bootstrap access workflow settings for ansible.
-type AnsibleBootstrapConfig struct {
-	Enabled              bool   `yaml:"enabled,omitempty"`
-	Username             string `yaml:"username,omitempty"`
-	UID                  int    `yaml:"uid,omitempty"`
-	Shell                string `yaml:"shell,omitempty"`
-	CreateHome           bool   `yaml:"create_home,omitempty"`
-	ExcludeWindowsGuests bool   `yaml:"exclude_windows_guests,omitempty"`
-	SSHPublicKeyFile     string `yaml:"ssh_public_key_file,omitempty"`
-	InstallAuthorizedKey bool   `yaml:"install_authorized_key,omitempty"`
-	SetPassword          bool   `yaml:"set_password,omitempty"`
-	Password             string `yaml:"password,omitempty"`
-	GrantSudoNOPASSWD    bool   `yaml:"grant_sudo_nopasswd,omitempty"`
-	SudoersFileMode      string `yaml:"sudoers_file_mode,omitempty"`
-	DryRunDefault        bool   `yaml:"dry_run_default,omitempty"`
-	Parallelism          int    `yaml:"parallelism,omitempty"`
-	Timeout              string `yaml:"timeout,omitempty"`
-	FailFast             bool   `yaml:"fail_fast,omitempty"`
+// AutoInstallEnabled reports whether missing enabled plugins may be installed automatically.
+func (p PluginConfig) AutoInstallEnabled() bool {
+	return p.AutoInstall == nil || *p.AutoInstall
 }
 
 // DefaultKeyBindings returns a KeyBindings struct with the default key mappings.
@@ -405,16 +365,6 @@ func NewConfig() *Config {
 		Debug:       strings.ToLower(os.Getenv("PVETUI_DEBUG")) == trueString,
 		CacheDir:    ExpandHomePath(os.Getenv("PVETUI_CACHE_DIR")),
 		KeyBindings: DefaultKeyBindings(),
-		Plugins: PluginConfig{
-			Ansible: AnsiblePluginConfig{
-				Bootstrap: AnsibleBootstrapConfig{
-					CreateHome:           true,
-					ExcludeWindowsGuests: true,
-					InstallAuthorizedKey: true,
-					DryRunDefault:        true,
-				},
-			},
-		},
 		CLI: CLIConfig{
 			DefaultOutput: os.Getenv("PVETUI_CLI_DEFAULT_OUTPUT"),
 		},
@@ -497,7 +447,6 @@ func (c *Config) MergeWithFile(path string) error {
 			GlobalMenu          string `yaml:"global_menu"`
 			Shell               string `yaml:"shell"`
 			VNC                 string `yaml:"vnc"`
-			Scripts             string `yaml:"scripts"`
 			Refresh             string `yaml:"refresh"`
 			AutoRefresh         string `yaml:"auto_refresh"`
 			Search              string `yaml:"search"`
@@ -510,53 +459,10 @@ func (c *Config) MergeWithFile(path string) error {
 			Colors map[string]string `yaml:"colors"`
 		} `yaml:"theme"`
 		Plugins struct {
-			Enabled []string `yaml:"enabled"`
-			Ansible struct {
-				InventoryFormat   string            `yaml:"inventory_format"`
-				InventorySource   string            `yaml:"inventory_source"`
-				InventoryStyle    string            `yaml:"inventory_style"`
-				InventoryVars     map[string]string `yaml:"inventory_vars"`
-				DefaultUser       string            `yaml:"default_user"`
-				DefaultPassword   string            `yaml:"default_password"`
-				SSHPrivateKeyFile string            `yaml:"ssh_private_key_file"`
-				DefaultLimitMode  string            `yaml:"default_limit_mode"`
-				AskPass           *bool             `yaml:"ask_pass"`
-				AskBecomePass     *bool             `yaml:"ask_become_pass"`
-				ExtraArgs         []string          `yaml:"extra_args"`
-				Env               map[string]string `yaml:"env"`
-				CommunityProxmox  struct {
-					URL                         string              `yaml:"url"`
-					User                        string              `yaml:"user"`
-					TokenID                     string              `yaml:"token_id"`
-					ValidateCerts               *bool               `yaml:"validate_certs"`
-					WantFacts                   *bool               `yaml:"want_facts"`
-					WantPostFilterFacts         *bool               `yaml:"want_post_filter_facts"`
-					WantProxmoxNodesAnsibleHost *bool               `yaml:"want_proxmox_nodes_ansible_host"`
-					ExcludeNodes                *bool               `yaml:"exclude_nodes"`
-					Filters                     []string            `yaml:"filters"`
-					Compose                     map[string]string   `yaml:"compose"`
-					Groups                      map[string]string   `yaml:"groups"`
-					KeyedGroups                 []map[string]string `yaml:"keyed_groups"`
-				} `yaml:"community_proxmox"`
-				Bootstrap struct {
-					Enabled              *bool  `yaml:"enabled"`
-					Username             string `yaml:"username"`
-					UID                  *int   `yaml:"uid"`
-					Shell                string `yaml:"shell"`
-					CreateHome           *bool  `yaml:"create_home"`
-					ExcludeWindowsGuests *bool  `yaml:"exclude_windows_guests"`
-					SSHPublicKeyFile     string `yaml:"ssh_public_key_file"`
-					InstallAuthorizedKey *bool  `yaml:"install_authorized_key"`
-					SetPassword          *bool  `yaml:"set_password"`
-					Password             string `yaml:"password"`
-					GrantSudoNOPASSWD    *bool  `yaml:"grant_sudo_nopasswd"`
-					SudoersFileMode      string `yaml:"sudoers_file_mode"`
-					DryRunDefault        *bool  `yaml:"dry_run_default"`
-					Parallelism          *int   `yaml:"parallelism"`
-					Timeout              string `yaml:"timeout"`
-					FailFast             *bool  `yaml:"fail_fast"`
-				} `yaml:"bootstrap"`
-			} `yaml:"ansible"`
+			Enabled     []string       `yaml:"enabled"`
+			Registry    string         `yaml:"registry,omitempty"`
+			AutoInstall *bool          `yaml:"auto_install,omitempty"`
+			Extra       map[string]any `yaml:",inline"`
 		} `yaml:"plugins"`
 		CLI struct {
 			DefaultOutput string `yaml:"default_output"`
@@ -596,7 +502,7 @@ func (c *Config) MergeWithFile(path string) error {
 		c.QuietStartup = *fileConfig.QuietStartup
 	}
 	if isSOPSEncrypted && !c.QuietStartup {
-		fmt.Printf("Decrypted config file: %s\n", path)
+		fmt.Fprintf(os.Stderr, "Decrypted config file: %s\n", path)
 	}
 	if fileConfig.AutoRefresh.Enabled != nil {
 		c.AutoRefresh.Enabled = *fileConfig.AutoRefresh.Enabled
@@ -619,8 +525,6 @@ func (c *Config) MergeWithFile(path string) error {
 		fileConfig.Profiles,
 		fileConfig.Password,
 		fileConfig.TokenSecret,
-		fileConfig.Plugins.Ansible.DefaultPassword,
-		fileConfig.Plugins.Ansible.Bootstrap.Password,
 	) {
 		c.hasCleartextSensitive = true
 	}
@@ -688,8 +592,11 @@ func (c *Config) MergeWithFile(path string) error {
 					existingProfile.SSHJumpHost = fileProfile.SSHJumpHost
 				}
 
-				if fileProfile.CommunityScriptDefaults != (CommunityScriptDefaults{}) {
-					existingProfile.CommunityScriptDefaults = fileProfile.CommunityScriptDefaults
+				if len(fileProfile.Extra) != 0 {
+					extra := make(map[string]any, len(existingProfile.Extra)+len(fileProfile.Extra))
+					maps.Copy(extra, existingProfile.Extra)
+					maps.Copy(extra, fileProfile.Extra)
+					existingProfile.Extra = extra
 				}
 				c.Profiles[name] = existingProfile
 			}
@@ -756,7 +663,7 @@ func (c *Config) MergeWithFile(path string) error {
 
 	// Migrate legacy configuration to profile-based if needed
 	if migrated := c.MigrateLegacyToProfiles(); migrated && !c.QuietStartup {
-		fmt.Printf("Migrated legacy configuration to profile-based format\n")
+		fmt.Fprintln(os.Stderr, "Migrated legacy configuration to profile-based format")
 	}
 
 	// Merge key bindings if provided
@@ -778,7 +685,6 @@ func (c *Config) MergeWithFile(path string) error {
 		GlobalMenu          string `yaml:"global_menu"`
 		Shell               string `yaml:"shell"`
 		VNC                 string `yaml:"vnc"`
-		Scripts             string `yaml:"scripts"`
 		Refresh             string `yaml:"refresh"`
 		AutoRefresh         string `yaml:"auto_refresh"`
 		Search              string `yaml:"search"`
@@ -856,140 +762,23 @@ func (c *Config) MergeWithFile(path string) error {
 	}
 
 	// Merge plugin configuration if provided
+	if len(fileConfig.Plugins.Extra) != 0 {
+		extra := maps.Clone(c.Plugins.Extra)
+		if extra == nil {
+			extra = make(map[string]any)
+		}
+		maps.Copy(extra, fileConfig.Plugins.Extra)
+		c.Plugins.Extra = extra
+	}
 	if fileConfig.Plugins.Enabled != nil {
 		c.Plugins.Enabled = append([]string{}, fileConfig.Plugins.Enabled...)
 	}
-	if fileConfig.Plugins.Ansible.InventoryFormat != "" {
-		c.Plugins.Ansible.InventoryFormat = fileConfig.Plugins.Ansible.InventoryFormat
+	if fileConfig.Plugins.Registry != "" {
+		c.Plugins.Registry = strings.TrimSpace(fileConfig.Plugins.Registry)
 	}
-	if fileConfig.Plugins.Ansible.InventorySource != "" {
-		c.Plugins.Ansible.InventorySource = fileConfig.Plugins.Ansible.InventorySource
-	}
-	if fileConfig.Plugins.Ansible.InventoryStyle != "" {
-		c.Plugins.Ansible.InventoryStyle = fileConfig.Plugins.Ansible.InventoryStyle
-	}
-	if fileConfig.Plugins.Ansible.InventoryVars != nil {
-		c.Plugins.Ansible.InventoryVars = make(map[string]string, len(fileConfig.Plugins.Ansible.InventoryVars))
-		for k, v := range fileConfig.Plugins.Ansible.InventoryVars {
-			c.Plugins.Ansible.InventoryVars[k] = v
-		}
-	}
-	if fileConfig.Plugins.Ansible.DefaultUser != "" {
-		c.Plugins.Ansible.DefaultUser = fileConfig.Plugins.Ansible.DefaultUser
-	}
-	if fileConfig.Plugins.Ansible.DefaultPassword != "" {
-		c.Plugins.Ansible.DefaultPassword = fileConfig.Plugins.Ansible.DefaultPassword
-	}
-	if fileConfig.Plugins.Ansible.SSHPrivateKeyFile != "" {
-		c.Plugins.Ansible.SSHPrivateKeyFile = ExpandHomePath(fileConfig.Plugins.Ansible.SSHPrivateKeyFile)
-	}
-	if fileConfig.Plugins.Ansible.DefaultLimitMode != "" {
-		c.Plugins.Ansible.DefaultLimitMode = fileConfig.Plugins.Ansible.DefaultLimitMode
-	}
-	if fileConfig.Plugins.Ansible.AskPass != nil {
-		c.Plugins.Ansible.AskPass = *fileConfig.Plugins.Ansible.AskPass
-	}
-	if fileConfig.Plugins.Ansible.AskBecomePass != nil {
-		c.Plugins.Ansible.AskBecomePass = *fileConfig.Plugins.Ansible.AskBecomePass
-	}
-	if fileConfig.Plugins.Ansible.ExtraArgs != nil {
-		c.Plugins.Ansible.ExtraArgs = append([]string{}, fileConfig.Plugins.Ansible.ExtraArgs...)
-	}
-	if fileConfig.Plugins.Ansible.Env != nil {
-		c.Plugins.Ansible.Env = make(map[string]string, len(fileConfig.Plugins.Ansible.Env))
-		for k, v := range fileConfig.Plugins.Ansible.Env {
-			c.Plugins.Ansible.Env[k] = v
-		}
-	}
-	if fileConfig.Plugins.Ansible.CommunityProxmox.URL != "" {
-		c.Plugins.Ansible.CommunityProxmox.URL = fileConfig.Plugins.Ansible.CommunityProxmox.URL
-	}
-	if fileConfig.Plugins.Ansible.CommunityProxmox.User != "" {
-		c.Plugins.Ansible.CommunityProxmox.User = fileConfig.Plugins.Ansible.CommunityProxmox.User
-	}
-	if fileConfig.Plugins.Ansible.CommunityProxmox.TokenID != "" {
-		c.Plugins.Ansible.CommunityProxmox.TokenID = fileConfig.Plugins.Ansible.CommunityProxmox.TokenID
-	}
-	if fileConfig.Plugins.Ansible.CommunityProxmox.ValidateCerts != nil {
-		c.Plugins.Ansible.CommunityProxmox.ValidateCerts = fileConfig.Plugins.Ansible.CommunityProxmox.ValidateCerts
-	}
-	if fileConfig.Plugins.Ansible.CommunityProxmox.WantFacts != nil {
-		c.Plugins.Ansible.CommunityProxmox.WantFacts = *fileConfig.Plugins.Ansible.CommunityProxmox.WantFacts
-	}
-	if fileConfig.Plugins.Ansible.CommunityProxmox.WantPostFilterFacts != nil {
-		c.Plugins.Ansible.CommunityProxmox.WantPostFilterFacts = *fileConfig.Plugins.Ansible.CommunityProxmox.WantPostFilterFacts
-	}
-	if fileConfig.Plugins.Ansible.CommunityProxmox.WantProxmoxNodesAnsibleHost != nil {
-		c.Plugins.Ansible.CommunityProxmox.WantProxmoxNodesAnsibleHost = fileConfig.Plugins.Ansible.CommunityProxmox.WantProxmoxNodesAnsibleHost
-	}
-	if fileConfig.Plugins.Ansible.CommunityProxmox.ExcludeNodes != nil {
-		c.Plugins.Ansible.CommunityProxmox.ExcludeNodes = *fileConfig.Plugins.Ansible.CommunityProxmox.ExcludeNodes
-	}
-	if fileConfig.Plugins.Ansible.CommunityProxmox.Filters != nil {
-		c.Plugins.Ansible.CommunityProxmox.Filters = append([]string{}, fileConfig.Plugins.Ansible.CommunityProxmox.Filters...)
-	}
-	if fileConfig.Plugins.Ansible.CommunityProxmox.Compose != nil {
-		c.Plugins.Ansible.CommunityProxmox.Compose = make(map[string]string, len(fileConfig.Plugins.Ansible.CommunityProxmox.Compose))
-		for k, v := range fileConfig.Plugins.Ansible.CommunityProxmox.Compose {
-			c.Plugins.Ansible.CommunityProxmox.Compose[k] = v
-		}
-	}
-	if fileConfig.Plugins.Ansible.CommunityProxmox.Groups != nil {
-		c.Plugins.Ansible.CommunityProxmox.Groups = make(map[string]string, len(fileConfig.Plugins.Ansible.CommunityProxmox.Groups))
-		for k, v := range fileConfig.Plugins.Ansible.CommunityProxmox.Groups {
-			c.Plugins.Ansible.CommunityProxmox.Groups[k] = v
-		}
-	}
-	if fileConfig.Plugins.Ansible.CommunityProxmox.KeyedGroups != nil {
-		c.Plugins.Ansible.CommunityProxmox.KeyedGroups = append([]map[string]string{}, fileConfig.Plugins.Ansible.CommunityProxmox.KeyedGroups...)
-	}
-	if fileConfig.Plugins.Ansible.Bootstrap.Enabled != nil {
-		c.Plugins.Ansible.Bootstrap.Enabled = *fileConfig.Plugins.Ansible.Bootstrap.Enabled
-	}
-	if fileConfig.Plugins.Ansible.Bootstrap.Username != "" {
-		c.Plugins.Ansible.Bootstrap.Username = fileConfig.Plugins.Ansible.Bootstrap.Username
-	}
-	if fileConfig.Plugins.Ansible.Bootstrap.UID != nil {
-		c.Plugins.Ansible.Bootstrap.UID = *fileConfig.Plugins.Ansible.Bootstrap.UID
-	}
-	if fileConfig.Plugins.Ansible.Bootstrap.Shell != "" {
-		c.Plugins.Ansible.Bootstrap.Shell = fileConfig.Plugins.Ansible.Bootstrap.Shell
-	}
-	if fileConfig.Plugins.Ansible.Bootstrap.CreateHome != nil {
-		c.Plugins.Ansible.Bootstrap.CreateHome = *fileConfig.Plugins.Ansible.Bootstrap.CreateHome
-	}
-	if fileConfig.Plugins.Ansible.Bootstrap.ExcludeWindowsGuests != nil {
-		c.Plugins.Ansible.Bootstrap.ExcludeWindowsGuests = *fileConfig.Plugins.Ansible.Bootstrap.ExcludeWindowsGuests
-	}
-	if fileConfig.Plugins.Ansible.Bootstrap.SSHPublicKeyFile != "" {
-		c.Plugins.Ansible.Bootstrap.SSHPublicKeyFile = ExpandHomePath(fileConfig.Plugins.Ansible.Bootstrap.SSHPublicKeyFile)
-	}
-	if fileConfig.Plugins.Ansible.Bootstrap.InstallAuthorizedKey != nil {
-		c.Plugins.Ansible.Bootstrap.InstallAuthorizedKey = *fileConfig.Plugins.Ansible.Bootstrap.InstallAuthorizedKey
-	}
-	if fileConfig.Plugins.Ansible.Bootstrap.SetPassword != nil {
-		c.Plugins.Ansible.Bootstrap.SetPassword = *fileConfig.Plugins.Ansible.Bootstrap.SetPassword
-	}
-	if fileConfig.Plugins.Ansible.Bootstrap.Password != "" {
-		c.Plugins.Ansible.Bootstrap.Password = fileConfig.Plugins.Ansible.Bootstrap.Password
-	}
-	if fileConfig.Plugins.Ansible.Bootstrap.GrantSudoNOPASSWD != nil {
-		c.Plugins.Ansible.Bootstrap.GrantSudoNOPASSWD = *fileConfig.Plugins.Ansible.Bootstrap.GrantSudoNOPASSWD
-	}
-	if fileConfig.Plugins.Ansible.Bootstrap.SudoersFileMode != "" {
-		c.Plugins.Ansible.Bootstrap.SudoersFileMode = fileConfig.Plugins.Ansible.Bootstrap.SudoersFileMode
-	}
-	if fileConfig.Plugins.Ansible.Bootstrap.DryRunDefault != nil {
-		c.Plugins.Ansible.Bootstrap.DryRunDefault = *fileConfig.Plugins.Ansible.Bootstrap.DryRunDefault
-	}
-	if fileConfig.Plugins.Ansible.Bootstrap.Parallelism != nil && *fileConfig.Plugins.Ansible.Bootstrap.Parallelism > 0 {
-		c.Plugins.Ansible.Bootstrap.Parallelism = *fileConfig.Plugins.Ansible.Bootstrap.Parallelism
-	}
-	if fileConfig.Plugins.Ansible.Bootstrap.Timeout != "" {
-		c.Plugins.Ansible.Bootstrap.Timeout = fileConfig.Plugins.Ansible.Bootstrap.Timeout
-	}
-	if fileConfig.Plugins.Ansible.Bootstrap.FailFast != nil {
-		c.Plugins.Ansible.Bootstrap.FailFast = *fileConfig.Plugins.Ansible.Bootstrap.FailFast
+	if fileConfig.Plugins.AutoInstall != nil {
+		value := *fileConfig.Plugins.AutoInstall
+		c.Plugins.AutoInstall = &value
 	}
 	if fileConfig.CLI.DefaultOutput != "" {
 		c.CLI.DefaultOutput = fileConfig.CLI.DefaultOutput
@@ -1021,10 +810,17 @@ func (c *Config) MergeWithFile(path string) error {
 		if err := DecryptConfigSensitiveFields(c); err != nil {
 			// Log error but don't fail - allow cleartext to work
 			if DebugEnabled {
-				fmt.Println(display.IconText("⚠️", fmt.Sprintf("Warning: Failed to decrypt some fields: %v", err), c.ShowIcons))
+				fmt.Fprintln(os.Stderr, display.IconText("⚠️", fmt.Sprintf("Warning: Failed to decrypt some fields: %v", err), c.ShowIcons))
 			}
 		}
 	}
+
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return fmt.Errorf("resolve configuration path: %w", err)
+	}
+	c.legacyPluginSettings = fileConfig.Plugins.Extra
+	c.legacySettingsSource = absolute
 
 	return nil
 }
@@ -1032,17 +828,13 @@ func (c *Config) MergeWithFile(path string) error {
 func detectCleartextSensitive(
 	profiles map[string]ProfileConfig,
 	legacyPassword,
-	legacyTokenSecret,
-	ansibleDefaultPassword,
-	ansibleBootstrapPassword string,
+	legacyTokenSecret string,
 ) bool {
 	if hasCleartextSensitiveProfiles(profiles) {
 		return true
 	}
 	return hasCleartextSensitiveValue(legacyPassword) ||
-		hasCleartextSensitiveValue(legacyTokenSecret) ||
-		hasCleartextSensitiveValue(ansibleDefaultPassword) ||
-		hasCleartextSensitiveValue(ansibleBootstrapPassword)
+		hasCleartextSensitiveValue(legacyTokenSecret)
 }
 
 func hasCleartextSensitiveProfiles(profiles map[string]ProfileConfig) bool {
@@ -1440,39 +1232,6 @@ func (c *Config) SetDefaults() {
 		c.CLI.DefaultOutput = "json"
 	} else {
 		c.CLI.DefaultOutput = strings.ToLower(strings.TrimSpace(c.CLI.DefaultOutput))
-	}
-	if c.Plugins.Ansible.InventoryFormat == "" {
-		c.Plugins.Ansible.InventoryFormat = "yaml"
-	}
-	if c.Plugins.Ansible.InventorySource == "" {
-		c.Plugins.Ansible.InventorySource = "pvetui"
-	}
-	if c.Plugins.Ansible.InventoryStyle == "" {
-		c.Plugins.Ansible.InventoryStyle = "compact"
-	}
-	if c.Plugins.Ansible.DefaultLimitMode == "" {
-		c.Plugins.Ansible.DefaultLimitMode = "selection"
-	}
-	if c.Plugins.Ansible.SSHPrivateKeyFile != "" {
-		c.Plugins.Ansible.SSHPrivateKeyFile = ExpandHomePath(c.Plugins.Ansible.SSHPrivateKeyFile)
-	}
-	if c.Plugins.Ansible.Bootstrap.Username == "" {
-		c.Plugins.Ansible.Bootstrap.Username = "ansible"
-	}
-	if c.Plugins.Ansible.Bootstrap.Shell == "" {
-		c.Plugins.Ansible.Bootstrap.Shell = "/bin/bash"
-	}
-	if c.Plugins.Ansible.Bootstrap.SudoersFileMode == "" {
-		c.Plugins.Ansible.Bootstrap.SudoersFileMode = "0440"
-	}
-	if c.Plugins.Ansible.Bootstrap.Timeout == "" {
-		c.Plugins.Ansible.Bootstrap.Timeout = "2m"
-	}
-	if c.Plugins.Ansible.Bootstrap.Parallelism <= 0 {
-		c.Plugins.Ansible.Bootstrap.Parallelism = 10
-	}
-	if c.Plugins.Ansible.Bootstrap.SSHPublicKeyFile != "" {
-		c.Plugins.Ansible.Bootstrap.SSHPublicKeyFile = ExpandHomePath(c.Plugins.Ansible.Bootstrap.SSHPublicKeyFile)
 	}
 
 	// ShowIcons defaults to true (icons enabled).

@@ -20,6 +20,7 @@ GO_BUILD_FLAGS := -installsuffix cgo \
 	$(if $(filter 1 true yes,$(REBUILD)),-a,) \
 	$(if $(filter 1 true yes,$(TRIMPATH)),-trimpath,)
 
+
 # Package lists (computed once)
 PKGS_ALL := $(shell go list ./...)
 PKGS_NO_EXAMPLES := $(filter-out %/examples,$(PKGS_ALL))
@@ -76,6 +77,7 @@ build-fast: ## Fast local build (skip version ldflags)
 	@printf "$(GREEN)Building $(APP_NAME) (fast)...$(NC)\n"
 	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build $(GO_BUILD_FLAGS) \
 		-o ./bin/$(APP_NAME) ./cmd/pvetui
+
 
 install: ## Build and install the application from source
 	@printf "$(GREEN)Building and installing $(APP_NAME) from source...$(NC)\n"

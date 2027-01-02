@@ -131,7 +131,6 @@ func (a *App) setupKeyboardHandlers() {
 			a.pages.HasPage("profileWizard") ||
 			a.pages.HasPage("profileName") ||
 			a.pages.HasPage("applicationSettings") ||
-			a.pages.HasPage("pluginsManager") ||
 			a.pages.HasPage("contextMenu") ||
 			a.pages.HasPage("about") ||
 			a.pages.HasPage("advancedGuestFilter") ||

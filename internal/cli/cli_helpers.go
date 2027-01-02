@@ -17,7 +17,7 @@ import (
 	"github.com/devnullvoid/pvetui/internal/bootstrap"
 	"github.com/devnullvoid/pvetui/internal/cache"
 	"github.com/devnullvoid/pvetui/internal/config"
-	commandrunner "github.com/devnullvoid/pvetui/internal/plugins/command-runner"
+	"github.com/devnullvoid/pvetui/internal/ssh"
 	"github.com/devnullvoid/pvetui/pkg/api"
 )
 
@@ -431,12 +431,12 @@ func (s *cliSession) execLXC(ctx context.Context, vm *api.VM, cmdParts []string,
 
 	sshUser, sshKeyfile, jumpHost := s.resolveSSHCreds(vm)
 
-	sshClient := commandrunner.NewSSHClient(commandrunner.SSHClientConfig{
+	sshClient := ssh.NewCommandClient(ssh.SSHClientConfig{
 		Username: sshUser,
 		KeyPath:  sshKeyfile,
 		Timeout:  timeout,
 		Port:     22,
-		JumpHost: commandrunner.JumpHostConfig{
+		JumpHost: ssh.JumpHostConfig{
 			Addr:    jumpHost.Addr,
 			User:    jumpHost.User,
 			KeyPath: jumpHost.Keyfile,

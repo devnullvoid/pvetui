@@ -271,27 +271,41 @@ You can also edit these preferences in **Global Menu > Application Settings**. S
 
 ### Plugins
 
-pvetui includes an opt-in plugin system for optional features. Plugins are **disabled by default** and must be explicitly enabled.
+pvetui loads optional features from separately installed plugin packages. Install the packages for your OS and architecture, then enable the plugin IDs you want to use. Existing enablement settings carry over after you install the corresponding packages. First-party plugin source, ZIPs, offline bundles, and their checksum file live in [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins). See the [plugin installation and upgrade guide](docs/PLUGINS.md#installing-and-upgrading-plugins).
 
-#### Built-in Plugins
+#### External Guest Insights
 
-- **`ansible`**: Global-menu Ansible toolkit with pvetui YAML/INI inventory generation, optional `community.proxmox.proxmox` dynamic inventory support, ad-hoc module execution, playbook execution, and SSH setup guidance
-- **`community-scripts`**: Adds the popular Community Scripts installer to node context menus and CLI mode
-- **`command-runner`**: Execute whitelisted commands on Proxmox hosts via SSH (requires SSH key setup)
-- **`guest-insights`** *(legacy alias: `demo-guest-list`)*: Full guest insights modal (filter/sort/jump-to-guest)
+See the [external plugin API guide](docs/EXTERNAL_PLUGIN_API.md) to build or package a plugin.
+
+External plugins declare their actions and text inputs in a manifest. They can stream progress, request scoped host inventory, and return tables for pvetui to display. To try the Guest Insights reference plugin from a [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins) source checkout:
+
+1. Create `plugins/guest-insights` under the default pvetui configuration directory (`${XDG_CONFIG_HOME:-~/.config}/pvetui` on Linux and macOS, `%APPDATA%\pvetui` on Windows).
+2. Copy `cmd/pvetui-guest-insights/manifest.json` there. Build with `go build -o /path/to/plugins/guest-insights/pvetui-plugin-guest-insights ./cmd/pvetui-guest-insights` from that checkout. Use `pvetui-plugin-guest-insights.exe` on Windows.
+3. Enable `guest-insights` under `plugins.enabled`. Use the node menu in the TUI or run `pvetui plugin run guest-insights list --node NODE`. Run `pvetui plugin list` to inspect installed manifests.
+
+Guest Insights requires the external package. Use `guest-insights` in `plugins.enabled`. Replace the old `demo-guest-list` entry if present. In the node menu, press `I` to open Guest Insights. The report starts with running guests. Press `a` to include stopped guests or `r` to refresh metrics. The Agent column shows QEMU guest-agent status and uses N/A for LXC. Sort directly with `n` (name), `c` (CPU), `m` (memory), `u` (uptime), or `i` (ID). Uptime is displayed as days, hours, and minutes. In external reports, press `/` to filter, `s` to move the sort to the next column, `S` to reverse the sort, and Enter on a guest-linked row to open that guest. Pass an initial search from the CLI with `--set search=VALUE`. Plugin progress is written to stderr so JSON output can be piped to another command. Installed native plugins run with your local user's privileges.
+
+#### External Command Runner
+
+Install and enable `command-runner` to add **Run Command** to the node and guest context menus. [Command Runner guide](docs/PLUGINS.md#command-runner-plugin)
+
+#### External Ansible Toolkit and Community Scripts
+
+Install the packages with `make install-plugins` from a [pvetui-plugins](https://github.com/devnullvoid/pvetui-plugins) checkout.
+Ansible Toolkit keeps the `ansible` ID and the `A` shortcut in Global Actions.
+Community Scripts keeps the `community-scripts` ID, context menu entries, and
+CLI commands. See the [plugin guide](docs/PLUGINS.md).
 
 #### Enabling Plugins
 
-**Method 1: Manage Plugins Dialog (Recommended)**
+**Manage Plugins dialog**
 
-1. Press `g` to open the Global Menu
-2. Select **Manage Plugins**
-3. Use arrow keys or `j`/`k` to navigate the plugin list
-4. Press `Space` to toggle plugins on/off
-5. Press `Enter` to save changes
-6. Restart pvetui for changes to take effect
+1. Press `Ctrl+g` to open Global Actions.
+2. Select **Manage Plugins → Enable or Disable Plugins**.
+3. Highlight an installed package and press `Space` to toggle it.
+4. Press `s` to save, then restart pvetui to load the enabled packages.
 
-**Method 2: Configuration File**
+**Configuration file**
 
 Add plugin IDs to your config file:
 
@@ -301,11 +315,11 @@ plugins:
     - "ansible"
     - "community-scripts"
     - "command-runner"
-    - "guest-insights"     # Guest Insights plugin (legacy alias: demo-guest-list)
+    - "guest-insights"     # Guest Insights plugin
 ```
 
-The Ansible plugin defaults to pvetui's generated inventory. Advanced users can set
-`plugins.ansible.inventory_source: community_proxmox` to generate a temporary
+The Ansible plugin defaults to pvetui's generated inventory. Choose
+`community_proxmox` under **General Settings** to generate a temporary
 `.proxmox.yml` source for the `community.proxmox.proxmox` inventory plugin. pvetui
 derives non-secret connection fields (`url`, `user`, `token_id`) and password/token
 secret environment variables from the active profile when possible, so saved
@@ -660,7 +674,7 @@ pvetui community-scripts deploy grafana --node pve01 --yes \
 
 The upstream [configuration reference](https://community-scripts.org/docs/guides/configuration_reference) lists variable values, and the [defaults and install modes guide](https://community-scripts.org/docs/guides/defaults_system_guide) explains host versus per-app defaults.
 
-To reuse settings for new Community Scripts LXCs, enable the plugin, highlight a profile in **Connection Profiles**, and press **c** to edit its script defaults. Disabling the plugin hides the editor without removing saved settings. You can also set these fields in YAML:
+To reuse settings for new Community Scripts LXCs, install and enable the external plugin, then open **Community Scripts Defaults** from the global menu and select a connection profile. Settings are saved in plugin storage. Existing values from the legacy YAML fields below are imported on first use:
 
 ```yaml
 profiles:
